@@ -1,5 +1,9 @@
 # 接口索引
 
+Job Shop 续作沿原 `register-evidence` 和 `advance-recipe`，观测选择 ID 为 `jobshop-machine-observation`，JSON 绑定上一次排程 ID 和结果 SHA-256。 [字段与执行示例](../../docs/project/workbuddy/w04-ortools-jobshop-20261122.md#同项目接续新观测)
+
+M4 Hourly 通过 `run_research_project.py prepare-source/create/advance-recipe` 进入原项目。宿主 `--input` 指向已存在的官方预测归档，执行无路径或维度参数，报告保存来源和指标。 [命令示例](../../docs/project/workbuddy/local-loop-20261122.md#m4-官方评分进入项目控制器)
+
 计划 `saved_materials` 新增显式 `tabular_quality_feedback` 登记ID/SHA选择，v3材料保留真实三态和有限条件；recipe不接受。[字段](../../docs/host-model-selection.md#明确供应表格质量条件反馈)。
 
 普通工作台 POST `/api/local-workbench/model-quality-plan-adopt` 显式绑定原Host计划与质量登记；manager、Host及Project各保原ID/随机意图和claim，仅原终态可核后补manager回执。[字段及边界](../../docs/local-workbench.md#接口与只读边界)。
@@ -135,6 +139,7 @@ A64已在已有构造项目通过一次实际子代理候选v2和一次允许来
 
 - [project_workbench](../../src/autoresearch/project_workbench.py) / [serve_project_workbench.py](../../scripts/serve_project_workbench.py) 以`--workspace`挂载同一保存项目；材料/软件省略`--bundle`进入独立项目页，P02必须给匹配封存迭代并保留原五页。默认18785，不改变18784选择；`--check`只核验，不启动服务。
 - GET `/api/project`返回`active-project-view-v1`，含`primary_method/domain_scope`、真实行动/方法条件及`report.available/stale`；GET `/api/project/knowledge?need=...&point=...`只查已提取选区，point为clarification/design/preparation/interpretation；GET `/api/project/artifact/<action.id>`核对原工件身份后下载完整JSON。POST/PUT等研究写入为405。
+- 项目知识查询可成对传 `document_id` / `source_sha256`，在排序与截断前限于已读选区。成功返回 `source_scope`。身份错配或选区不可用返回 HTTP 400 `INVALID_SOURCE_SELECTION`。有效范围内无命中返回 HTTP 200 和空证据。 [精确来源对照](../../docs/project/workbuddy/p3-project-source-scope-20261122.md)
 - `--report <export-directory>`显式挂载同项目同`snapshot_ref`的报告，提供GET `/api/project/report.pdf`、`/api/project/report.json`、`/api/project/report.md`、`/api/project/input.json`。清单只允许这四文件，按SHA/大小核对；新导出同时绑定 `host_model_snapshot_sha256`。挂载时过期拒绝，运行后核心或宿主模型快照变化则拒绝下载，不回退旧报告。不挂载报告时相应下载不可用。
 - [export_project_report.py](../../scripts/export_project_report.py) / [project_report](../../src/autoresearch/project_report.py) 用`--workspace/--output`导出新目录；稳定快照包含完整结果、失败/unknown、来源坐标及Base64输入，`registered_inputs.read_status=registered_unread`不计为来源提取。导出不恢复/执行研究；命令及数据/许可边界见[本地项目说明](../../docs/project-slice.md)。
 

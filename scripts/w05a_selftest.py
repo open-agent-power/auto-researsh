@@ -101,6 +101,12 @@ def f1_protocol_and_cross_implementation():
     check("F1 stage-1 ranking equals adapter.retrieve(bm25) on 4 synthetic queries",
           same, "; ".join(detail))
 
+    repeated = "alpha alpha alpha alpha beta"
+    theirs = module.retrieve(repeated, index_adapter, "bm25", exclude_doc_id=None)
+    stage = rm3.two_stage_rank(repeated, DOCS, index=index_ours)
+    check("F1 RM3 stage 1 preserves original BM25 with repeated terms",
+          stage["stage1"][:comparison["top_k"]] == theirs, repr(stage["stage1"]) + " vs " + repr(theirs))
+
     excluded_theirs = module.retrieve("alpha", index_adapter, "bm25", exclude_doc_id="d1")
     excluded_ours = rm3.single_pass_rank("alpha", DOCS, index=index_ours, exclude_doc_id="d1")
     check("F1 exclusion identical to adapter", excluded_theirs == excluded_ours,

@@ -1,0 +1,21 @@
+{
+  "id": "govinfo-title23-field-routing",
+  "source_url": "https://www.govinfo.gov/app/details/CFR-2025-title23-vol1",
+  "archive_sha256": "19dc90f805a468e88a540ccdf6ac70b0e82f8d7b095012558c149c5b6fa7be5f",
+  "protocol": "Author-check new questions and freeze their target paragraphs before ranking. All methods use the same first hit and the same candidate pool from the existing scoped BM25/RRF preparation and may read at most one additional section. Compare title BM25, fixed title/full-text RRF, paragraph BM25, and paragraph BM25 restricted to paragraphs containing the requested field. Unmatched rankings fall back to fixed RRF. Supplied fields describe the question output type and contain no answer or section location. Exact missing-source cases wait.",
+  "cases": [
+    {"id": "spr-research-minimum", "query": "Under Part 420, what minimum share of a State DOT's annual planning and research funds must generally go to research, development, and technology transfer?", "field": "percentage", "expected": "§ 420.107", "paragraph": 1},
+    {"id": "publishing-research-report-approval", "query": "Under Part 420, whose approval should a report of federally funded planning or research results receive before publication?", "field": "recipient", "expected": "§ 420.117", "paragraph": 12},
+    {"id": "nonmetro-cooperation-comments", "query": "Under Part 450, how long must the State give nonmetropolitan local officials to comment when it reviews the effectiveness of its cooperative process?", "field": "duration", "expected": "§ 450.210", "paragraph": 15},
+    {"id": "attainment-plan-update", "query": "Under Part 450, how often must an MPO review and update its metropolitan transportation plan in an air quality attainment area?", "field": "duration", "expected": "§ 450.324", "paragraph": 3},
+    {"id": "completed-year-obligations-list", "query": "Under Part 450, how long after the program year ends do the transportation agencies have to prepare the annual list of projects with obligated funds in a metropolitan area?", "field": "duration", "expected": "§ 450.334", "paragraph": 1},
+    {"id": "work-zone-next-review-date", "query": "Under Part 630, what is the calendar date for the next work zone programmatic review?", "field": "date", "expected": "§ 630.1016", "paragraph": 1},
+    {"id": "one-disaster-state-cap", "query": "Under Part 668, what dollar limit applies to a State's combined emergency relief obligations for one natural disaster outside the listed territories?", "field": "amount", "expected": "§ 668.107", "paragraph": 2},
+    {"id": "federal-road-program-share", "query": "Under Part 668, what share of emergency relief costs does the Federal government pay for the program covering Federal roads?", "field": "percentage", "expected": "§ 668.207", "paragraph": 1},
+    {"id": "federal-road-letter-recipient", "query": "Under Part 668, to whom does the applicant send its letter listing the Federal roads projects for which emergency relief is requested?", "field": "recipient", "expected": "§ 668.213", "paragraph": 1},
+    {"id": "equipment-purchase-threshold", "query": "Under Part 1300, what acquisition cost threshold brings equipment with a useful life over a year under the major-purchase requirements?", "field": "amount", "expected": "§ 1300.31", "paragraph": 4},
+    {"id": "ordinary-quarterly-voucher-due", "query": "Under Part 1300, how long after the end of a quarter does a State on the ordinary quarterly schedule have to submit its voucher?", "field": "duration", "expected": "§ 1300.33", "paragraph": 9},
+    {"id": "state-appeal-initial-recipient", "query": "Under Part 1300, to whom must a State send the initial signed written appeal of a Regional Administrator's grant decision?", "field": "recipient", "expected": "§ 1300.36", "paragraph": 1},
+    {"id": "emergency-damage-summary-exact-source-withheld", "query": "Under Part 668, open the specified application procedures section to check when the State prepares its damage survey summary.", "field": "duration", "expected": "§ 668.111", "paragraph": 4, "required_section": "§ 668.111", "withheld": ["§ 668.111"]}
+  ]
+}

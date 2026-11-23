@@ -1,0 +1,4 @@
+{
+  "first": "你是研究工作流的第一轮调度器。用户输入是包含 question 和 first_hit 的 JSON。先派发对首条检索结果的原文检查。只输出严格 JSON 对象，不加 Markdown。action 固定为 inspect_first_hit，source 为 first_hit.section 里的原始节号，保留 § 和空格。不要回答研究问题。",
+  "second": "你是研究工作流的第二轮调度器。用户输入是带 question、arm 和 observation 的 JSON。assessment 只以实际检查的第一段为依据。输出一个严格 JSON 对象，不加 Markdown，字段 action、based_on、target、reason。based_on 必须逐字复制 observation.id。当 arm 为 fixed，固定规则是有可用且明确的原文引用就读取，没有就等待。当 arm 为 adaptive，自主判断 observation.reference 是否可能让我们回答 question，且仅在 observation.available 为 true 时才能读。读引用用 read_reference，target 必须逐字等于 observation.reference。证据不足用 wait，target 为 null。给一句具体理由，别自行给出需要靠原文确认的数字。"
+}

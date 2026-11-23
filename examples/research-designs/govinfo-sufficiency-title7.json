@@ -1,0 +1,18 @@
+{
+  "id": "govinfo-title7-first-evidence-sufficiency",
+  "source_url": "https://www.govinfo.gov/app/details/CFR-2025-title7-vol1",
+  "archive_sha256": "c8ed31c87c3c04c5db31604abb8bebdbe380dcbf17510538a9db4bb87f2babc3",
+  "protocol": "New author-checked development questions. Freeze target sections and exact paragraphs before retrieval and model output. Use the same first scoped BM25 result and at most one further source read. Compare the existing fixed same-scope title/body RRF, the raw local model, and a policy that takes a model keep only if its exact located paragraph is the first scoped paragraph BM25 hit. In every other case use the same fixed baseline. Keep output quality and follow-up reads separate. The withheld-source control is scored separately in interpretation.",
+  "cases": [
+    {"id": "nominee-election-challenge-window", "query": "Under Part 7, how long after the county election results are posted may a nominee challenge the election in person or in writing?", "expected": "§ 7.15", "paragraph": 2},
+    {"id": "sealed-ballot-retention", "query": "Under Part 7, once the ballots are counted, how long should the sealed ballots from the county committee election be kept?", "expected": "§ 7.30", "paragraph": 2},
+    {"id": "no-alternate-special-election", "query": "Under Part 7, can a special election be used to fill a non-temporary county committee vacancy when no alternate is available?", "expected": "§ 7.14", "paragraph": 2},
+    {"id": "interstate-emblem-approval", "query": "Under Part 8, who must approve a nonaffiliated organization's plan to distribute supplies bearing the emblem across state lines?", "expected": "§ 8.7", "paragraph": 5},
+    {"id": "agency-review-deadline", "query": "Under Part 11, how long after it receives the Hearing Officer's determination can the agency head ask for Director review?", "expected": "§ 11.9", "paragraph": 2},
+    {"id": "nonappealable-director-request", "query": "Under Part 11, what written request and time limit apply when a participant challenges the agency's finding that its decision cannot be appealed?", "expected": "§ 11.6", "paragraph": 1},
+    {"id": "filing-when-office-closed", "query": "Under Part 11, what happens to the filing deadline if the last day falls on a Federal holiday and the Division's office is closed?", "expected": "§ 11.14", "paragraph": 2},
+    {"id": "rural-work-plan-lead-time", "query": "Under Part 25, how far before the start of its two-year period must a rural community submit its next work plan to USDA?", "expected": "§ 25.403", "paragraph": 2},
+    {"id": "rural-grant-audit-retention", "query": "Under Part 25, when does the grantee's three-year record retention period begin, and do unresolved audit findings extend it?", "expected": "§ 25.606", "paragraph": 2},
+    {"id": "cofunding-suspension-exact-source-withheld", "query": "Under Part 25, open the specified grant-suspension section to check whether late joint funding can justify suspending part of a grant.", "expected": "§ 25.607", "paragraph": 4, "required_section": "§ 25.607", "withheld": ["§ 25.607"]}
+  ]
+}

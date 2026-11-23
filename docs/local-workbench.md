@@ -31,6 +31,18 @@ $importId = 'import-platform-plan-1'
 
 2026-11-08，A100原项目已实际迁入，完整项目及Host状态、7份原件字节保持，同ID重放通过。完整工作台已逐页打开同一A100项目的五页与X6画布，计划v1、applied请求卡、原4571 Tokens、Host JSON和独立平台JSON均可读；Enter展开通过，没有再次采用按钮。桌面1440×900与手机390×844分段看图完成，未见页面横向溢出。管理记录17→21，仅新增接入1条、A79当前报告导出1条及正常项目切换2条，原记录保留，最终已切回A79。A79 state28报告可下载；本轮没有新科研或模型调用，A100的必要行动、报告与平台真实视频继续单独推进。
 
+## 将 AgentArts 两轮回执登记到已有项目
+
+[回执导入 CLI](../scripts/import_agentarts_receipt.py)接受 GovInfo 案例所用的两轮审计控制台摘录。下面的命令从产品根运行。
+
+```powershell
+.venv/Scripts/python.exe scripts/import_agentarts_receipt.py --root $managerRoot --project-id $projectId --receipt $receiptPath
+```
+
+导入核对项目封存 CSV、数值字段、两轮工具结果与模型用量。地区、草稿和规范化的开始时间共同确定本地回执身份。相同内容返回同一记录，同身份不同内容报冲突。观察编号缺失或冲突时显示待核对。
+
+在「研究推进」页打开「AgentArts 运行回执」，也可用 `#/research?focus=agentarts` 直达。展开可核对第二轮引用、各 Part 分布、找到的原文与配方，或因缺少对应依据而等待。OKS 摘录的原文读取和等待还会核对首轮使用的检索结果与对应条文范围。`GET /api/local-workbench/model` 返回当前项目的 `agentarts_runs` 与 `agentarts_usage`。用量汇总只计编号已对上的回执，现金结算保留未知。导入和查看均使用本地记录。 [实际验收](project/workbuddy/agentarts-oks-govinfo-20261122.md)
+
 ## 从具体问题取得分析结果
 
 表格项目已可在保存质量检查后，选择“查看数值字段与目标的关联”。在输入声明中指定数值目标和至少一个其他数值字段，可选分组；候选只在真实条件与剩余额度允许时出现。填写本次理由，再明确执行一次，沿用原控制器、前序结果与本地工具账本。

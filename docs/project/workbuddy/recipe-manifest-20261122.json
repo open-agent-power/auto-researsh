@@ -1,0 +1,340 @@
+{
+  "schema_version": 1,
+  "purpose": "Current P2 intake using examined original artifacts. Call records include bounded stages and published-score recomputation. A verified minimum requires the complete operation named in the current card scope.",
+  "historical_baseline": "docs/project/workbuddy/recipe-manifest-20261120.json",
+  "source_index": "docs/project/workbuddy/recipe-library-index-20261120.md",
+  "p2_requirement": "continuous-plan.md:10 and :36 (ten or more versioned recipes, each with a re-runnable minimal example and a call record from this project, blockers with substitutes, and coverage of research/data-evaluation/engineering-computation)",
+  "declared_on": "2026-11-22",
+  "field_completeness_verified": false,
+  "field_completeness_note": "The previous card anchors remain for stable numbering. Current evidence, operation scope and status are recorded here and explained in the dated P2 intake report. The checker tests structure and presence of files.",
+  "recipes": [
+    {
+      "number": 1,
+      "title": "Matbench matbench_steels",
+      "category": "data_evaluation",
+      "source": {
+        "file": "docs/project/workbuddy/w04b-recipe-cards-20261120.md",
+        "card": 1
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "Matbench scoring source 2d69448adcdad77c074ffb87619e17ac14366f39; AMMExpress published v2020 archive",
+      "min_example": "partial",
+      "minimum_scope": "AMMExpress training on an official fold",
+      "min_example_evidence": [],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/matbench-steels-official-20261122/score/published-score-audit.json",
+          "runs/matbench-steels-official-20261122/score-replay/published-score-audit.json",
+          "runs/p3-matbench-source-20261122/live/result.json"
+        ],
+        "scope": "Published predictions rescored with the original scorer; native workbench audits and records the context."
+      },
+      "product_call_scope": "review_native",
+      "blockers": [
+        "Original AMMExpress fit and search were not executed."
+      ],
+      "substitute_or_next_acceptance": "Reproduce the original fold training with a pinned compatible environment or validate a separate scoring-only card for selection."
+    },
+    {
+      "number": 2,
+      "title": "Fairlearn plot_credit_loan_decisions",
+      "category": "data_evaluation",
+      "source": {
+        "file": "docs/project/workbuddy/w04b-recipe-cards-20261120.md",
+        "card": 2
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "Fairlearn 2fa7fec1eb2bb3b1adb34d8e41061a1940539533 / 0.16.0.dev0",
+      "min_example": "verified",
+      "minimum_scope": "Original Credit Loan workflow through its predictions and fairness scores",
+      "min_example_evidence": [
+        "runs/fairlearn-credit-loan-20261122/original/metrics.json",
+        "runs/fairlearn-credit-loan-20261122/original/audit.json"
+      ],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/fairlearn-credit-loan-20261122/original/metrics.json",
+          "runs/fairlearn-credit-loan-20261122/original/audit.json",
+          "runs/fairlearn-credit-loan-20261122/replay/audit.json",
+          "runs/fairlearn-credit-loan-20261122/workbench/reports/b16f654748793beb087258b22294d6d8239b3f56a582b6e1ca4cfc2ca383484a/manifest.json"
+        ],
+        "scope": "Original example run twice, validation-selected variant computed, then held-out prediction groups counted in the workbench."
+      },
+      "product_call_scope": "review_native",
+      "blockers": [
+        "Native start of the held-out Fairlearn intervention has not been verified."
+      ],
+      "substitute_or_next_acceptance": "Run and recover the freeze-first Fairlearn intervention from a registered project input, retaining separate population trade-offs."
+    },
+    {
+      "number": 3,
+      "title": "NumPy ASV version comparison",
+      "category": "engineering_computation",
+      "source": {
+        "file": "docs/project/workbuddy/w04b-recipe-cards-20261120.md",
+        "card": 3
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "NumPy 2b686f659642080e2fc708719385de6e8be0955f / c3d60fc8393f3ca3306b8ce8b6453d43737e3d90; ASV 0.6.5",
+      "min_example": "verified",
+      "minimum_scope": "One fixed benchmark suite across two releases and two run orders, with ASV comparison",
+      "min_example_evidence": [
+        "runs/numpy-asv-20261122/timing-audit.json",
+        "runs/numpy-asv-20261122/asv-compare-verified.txt"
+      ],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/numpy-asv-20261122/timing-audit.json",
+          "runs/numpy-asv-20261122/asv-compare-verified.txt",
+          "runs/numpy-asv-20261122/workbench/reports/049a142f381f1c8127327c820a87aca236ada16b50a456166138715d388f7c0a/manifest.json"
+        ],
+        "scope": "Official ASV timing and comparison ran against pinned releases; the workbench audits the raw timings."
+      },
+      "product_call_scope": "review_native",
+      "blockers": [
+        "Native dispatch of the ASV benchmark pair has not been verified."
+      ],
+      "substitute_or_next_acceptance": "Dispatch the benchmark pair from a registered project and preserve the environment and repeat comparison under the same request."
+    },
+    {
+      "number": 4,
+      "title": "BEIR SciFact evaluate_bm25.py",
+      "category": "data_evaluation",
+      "source": {
+        "file": "docs/project/workbuddy/w04b-recipe-cards-20261120.md",
+        "card": 4
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "BEIR ef83d29307061c65d04b035b4f4e7c18bd8374af / v2.2.0",
+      "min_example": "partial",
+      "minimum_scope": "Original Elasticsearch BM25 plus the BEIR scorer on SciFact",
+      "min_example_evidence": [],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/beir-scifact-upstream-20261122/official-evaluation.json",
+          "runs/beir-scifact-upstream-20261122/controller-replay.json",
+          "runs/beir-scifact-upstream-20261122/report/manifest.json"
+        ],
+        "scope": "Local ranking and error audit dispatched by the controller; the original BEIR evaluator scored the saved ranking."
+      },
+      "product_call_scope": "local_variant_native",
+      "blockers": [
+        "The isolated Elasticsearch launch was rejected by the execution environment."
+      ],
+      "substitute_or_next_acceptance": "Run the original engine only in an approved isolated index. Retain the native BM25 and upstream evaluator as a scoped alternative."
+    },
+    {
+      "number": 5,
+      "title": "OR-Tools minimal_jobshop_sat.py",
+      "category": "engineering_computation",
+      "source": {
+        "file": "docs/project/workbuddy/w04c-recipe-cards-20261120.md",
+        "card": 5
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "OR-Tools 100f66e6242ab8bf8d32feb8f3bf086db66ae2b5 / a79406febd49176474364c5697f41eee1d91e849 / 9.14.6206",
+      "min_example": "verified",
+      "minimum_scope": "Official Job Shop minimum and constraint-triggered CP-SAT solve on fixed FT06/LA01 inputs",
+      "min_example_evidence": [
+        "runs/ortools-jobshop-20261122/official-run.txt",
+        "runs/ortools-jobshop-20261122/verified-final.json"
+      ],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/ortools-jobshop-20261122/official-run.txt",
+          "runs/ortools-jobshop-20261122/verified-final.json",
+          "runs/ortools-jobshop-orlib-20261122/results-0.json",
+          "runs/ortools-jobshop-orlib-20261122/continuation/result.json",
+          "runs/ortools-jobshop-orlib-20261122/native-replay-without-solver.json"
+        ],
+        "scope": "The original job-shop script and the independent instances were reproduced. The project dispatch matches direct fixed-instance scheduling and preserves same-ID recovery."
+      },
+      "product_call_scope": "same_input_native",
+      "blockers": [],
+      "substitute_or_next_acceptance": ""
+    },
+    {
+      "number": 6,
+      "title": "OpenML-CC18 benchmark suite",
+      "category": "data_evaluation",
+      "source": {
+        "file": "docs/project/workbuddy/w04c-recipe-cards-20261120.md",
+        "card": 6
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "OpenML study 99 / task 3 / data 3 v1 / flows 77 and 58 / Weka 3.7.10 classifier revisions 9186 and 9785",
+      "min_example": "verified",
+      "minimum_scope": "Train and score an OpenML task under its actual folds, without publishing",
+      "min_example_evidence": [
+        "runs/openml-cc18-chess-20261122/weka-retrained-v1/retrain-audit.json",
+        "runs/openml-cc18-chess-20261122/weka-retrained-replay/retrain-audit.json"
+      ],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/openml-cc18-chess-20261122/weka-retrained-v1/retrain-audit.json",
+          "runs/openml-cc18-chess-20261122/weka-retrained-replay/retrain-audit.json",
+          "runs/openml-cc18-chess-20261122/weka-retrained-v1/workbench-with-evidence.json"
+        ],
+        "scope": "Both public classifiers were refitted across the ten official folds. The workbench consumes the actual refit predictions, confirms groups and reads the Weka evidence."
+      },
+      "product_call_scope": "review_native",
+      "blockers": [
+        "Native project dispatch of Weka training has not been verified."
+      ],
+      "substitute_or_next_acceptance": "Use the offline refit as a fixed execution target and connect it to one bounded project action with original-request replay."
+    },
+    {
+      "number": 7,
+      "title": "GPT Researcher Deep Agents",
+      "category": "research",
+      "source": {
+        "file": "docs/project/workbuddy/w04c-recipe-cards-20261120.md",
+        "card": 7
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "GPT Researcher 5cdad9cb434754188b78bd998df18dd8d502cf7e / 0.15.1",
+      "min_example": "verified",
+      "minimum_scope": "Fixed current GPTResearcher(report_source=local) conduct and report entry",
+      "min_example_evidence": [
+        "runs/gpt-researcher-local-20261122/grounded-v3/receipt.json",
+        "runs/gpt-researcher-local-20261122/withheld-v3/receipt.json"
+      ],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/gpt-researcher-local-20261122/grounded-v3/receipt.json",
+          "runs/gpt-researcher-local-20261122/withheld-v3/receipt.json",
+          "runs/gpt-researcher-local-20261122/workbench/reports/b14dfb36800aec7a90c78df1a57fa73d1d4adee28b1865390c4c71deab8dc2e9/manifest.json"
+        ],
+        "scope": "Two actual upstream local-document calls ran. The existing source recipe consumed both outputs, verified applicability and resolved the original missing text."
+      },
+      "product_call_scope": "review_native",
+      "blockers": [
+        "The project invokes the bounded source review, while GPT Researcher generation runs via the isolated local driver."
+      ],
+      "substitute_or_next_acceptance": "Run the source-aware upstream workflow from a registered request on a second independent task and preserve the original draft and failure branch."
+    },
+    {
+      "number": 8,
+      "title": "data-to-paper social_network",
+      "category": "research",
+      "source": {
+        "file": "docs/project/workbuddy/w04c-recipe-cards-20261120.md",
+        "card": 8
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "data-to-paper 81df14c4b9600466e645c3b2b336cc54daa3df3a / 1.1.22",
+      "min_example": "partial",
+      "minimum_scope": "Original social_network end-to-end research run with a watermarked manuscript and claim-to-code trace",
+      "min_example_evidence": [],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/data-to-paper-social-network-20261122/trace-v4/trace-summary.json",
+          "runs/data-to-paper-social-network-20261122/trace-replay/trace-summary.json",
+          "runs/data-to-paper-social-network-20261122/supplement-dcd6ff7/archive-audit-stats-final.json",
+          "runs/data-to-paper-social-network-20261122/supplement-dcd6ff7/v0-regression-replay.json",
+          "runs/data-to-paper-social-network-20261122/published-workbench-verified/workflow-result.json"
+        ],
+        "scope": "Both manuscripts and links were audited. Original B1 statistics and V0 regressions were reproduced using one pinned member file. Native project source reads led to a grouped comparison and recovery."
+      },
+      "product_call_scope": "review_native",
+      "blockers": [
+        "The published originals and one HTML history are available. The complete original study has not been regenerated from its recorded workflow."
+      ],
+      "substitute_or_next_acceptance": "Use the published run and preserved data to independently replay the recorded analysis, then verify the original study stages and generated artifact."
+    },
+    {
+      "number": 9,
+      "title": "Agent Laboratory YAML example",
+      "category": "research",
+      "source": {
+        "file": "docs/project/workbuddy/w04c-recipe-cards-20261120.md",
+        "card": 9
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "Agent Laboratory d9017d90e329112d2a80b7712f37ee9094d2cd27",
+      "min_example": "partial",
+      "minimum_scope": "Complete bounded original YAML research example beyond planning",
+      "min_example_evidence": [],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/agent-laboratory-reference-plan-20261122/live-v4/summary.json",
+          "runs/agent-laboratory-reference-plan-20261122/evidence-continuation/summary.json",
+          "runs/agent-laboratory-reference-plan-20261122/workbench/reports/41e93a3fff7d74b59bac7df9b2061f2161ffd1404a7de807871154d7947af614/manifest.json"
+        ],
+        "scope": "The original planning stage and local model executed; the workbench reads raw wrong choices and evidence-bound follow-up outcomes."
+      },
+      "product_call_scope": "review_native",
+      "blockers": [
+        "The complete original MATH500 YAML workflow has not been run."
+      ],
+      "substitute_or_next_acceptance": "Keep the failed planning decisions and verify a bounded original YAML research pipeline with all needed source stages and durable restart artifacts."
+    },
+    {
+      "number": 10,
+      "title": "M4 Hourly official scoring (L0 only)",
+      "category": "data_evaluation",
+      "source": {
+        "file": "docs/project/workbuddy/w04c-recipe-cards-20261120.md",
+        "card": 10
+      },
+      "ict_change": true,
+      "failure_conditions": true,
+      "feedback_branch": true,
+      "anchor_strength": "strong",
+      "anchor_value": "datasetsforecast 1.1.0 / M4 Hourly archived submissions 118 and 245",
+      "min_example": "verified",
+      "minimum_scope": "Run the official M4 Hourly scorer on the pinned public predictions",
+      "min_example_evidence": [
+        "runs/w03-m4-project-3tgjsb9p/comparison-verification.json",
+        "runs/oks-m4-demo-20261122/m4-oks-receipt.json"
+      ],
+      "call_record": {
+        "declared": "present",
+        "evidence": [
+          "runs/w03-m4-project-3tgjsb9p/comparison-verification.json",
+          "runs/oks-m4-demo-20261122/m4-oks-receipt.json"
+        ],
+        "scope": "Both original scoring runs agree with the registered project invocation, request replay and report. No refit is required for a scoring recipe."
+      },
+      "product_call_scope": "same_input_native",
+      "blockers": [],
+      "substitute_or_next_acceptance": ""
+    }
+  ]
+}

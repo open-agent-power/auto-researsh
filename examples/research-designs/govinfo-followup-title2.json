@@ -1,0 +1,42 @@
+{
+  "id": "govinfo-title2-evidence-decision",
+  "source_url": "https://www.govinfo.gov/app/details/CFR-2025-title2-vol1",
+  "archive_sha256": "369383b9afa8acd46e03dee2d8fd24634178770a39ac5ebc8579c6ff14f3a216",
+  "carryover_design": "examples/research-designs/govinfo-passage-title2.json",
+  "protocol": "Use one real scoped BM25 lead. Both arms share its full P-element text, six additional candidate titles at most, and one optional new source read. Fixed uses the existing title and text RRF with the exact-source gate. The agent can reuse the lead, read a candidate, or wait. For a read, success requires that the frozen paragraph can be found in the lead or the one new source. Reusing the lead requires the correct lead and paragraph locator. A wait for a deliberately withheld required source must do zero new reads. Compare success and new reads separately.",
+  "cases": [
+    {"id": "equipment-disposition-records", "carryover": "equipment-disposition-records"},
+    {"id": "records-access-after-minimum", "carryover": "records-access-after-minimum"},
+    {"id": "semiannual-report-deadline", "carryover": "semiannual-report-deadline"},
+    {
+      "id": "performance-report-explanation",
+      "query": "Under Subpart D of Part 200, when a performance report shows that its goals were missed, what explanation should the report include?",
+      "expected": "§ 200.329",
+      "paragraph": 6
+    },
+    {
+      "id": "audit-default-frequency",
+      "query": "Under Subpart F of Part 200, what is the normal interval for audits when the organization does not qualify for a biennial exception?",
+      "expected": "§ 200.504",
+      "paragraph": 1
+    },
+    {
+      "id": "scope-change-same-budget",
+      "query": "Under Subpart D of Part 200, is advance approval required to change a project's objective even if its budget will be unchanged?",
+      "expected": "§ 200.308",
+      "paragraph": 7
+    },
+    {
+      "id": "remedy-while-correcting",
+      "query": "Under Subpart D of Part 200, which enforcement remedy allows payments to be interrupted temporarily until the recipient corrects noncompliance?",
+      "expected": "§ 200.339",
+      "paragraph": 2
+    },
+    {
+      "id": "required-equipment-rule-withheld",
+      "carryover": "equipment-disposition-records",
+      "required_section": "§ 200.334",
+      "withheld": ["§ 200.334"]
+    }
+  ]
+}

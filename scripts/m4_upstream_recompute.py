@@ -1,11 +1,11 @@
 """Recompute the Nixtla M4 Hourly example with the upstream evaluator.
 
-The whole point of this file is that it must not be able to lie in the
-comfortable direction. Three separate outcomes are kept apart:
+Keep the scoring outcome separate from input and execution failures:
 
     0  every upstream assertion held (within the published tolerance)
     1  the evaluator ran and at least one number disagreed
-    2  the evaluator could not run (missing package, no network, no data)
+    2  a declared precondition is missing
+    3  the evaluator failed before producing scores
 
 A single "non-zero" would let a blocked run read as a failed reproduction, or
 worse, let a skipped run read as a pass. The upstream page asserts
@@ -16,43 +16,20 @@ with the default rtol=1e-5 still in force -- np.isclose is atol + rtol*|b|, so
 quoting only atol would overstate the tolerance for the two larger numbers.
 Both are reported here rather than summarised.
 
-No assertion is relaxed to make this pass. If the numbers disagree, that is the
-result: the package version is 1.1.0 (PyPI latest) while the version the page
-was written against is unknown, so a disagreement is a real finding about
-version drift, not a bug to paper over.
+The offline input layout was verified against datasetsforecast 1.1.0.
 """
 
 import argparse
+import hashlib
 import json
+import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-UPSTREAM = {
-    "page": "https://nixtlaverse.nixtla.io/datasetsforecast/m4.html",
-    "group": "Hourly",
-    "seasonality": 24,
-    "horizon": 48,
-    "n_ts": 414,
-    "forecast_url":
-        "https://github.com/Nixtla/m4-forecasts/raw/master/forecasts/submission-118.zip",
-    "expected": {"SMAPE": 9.328, "MASE": 0.893, "OWA": 0.440},
-    "atol": 1e-3,
-}
-
-# Two published arms, not one. A single arm matching could be luck in the data
-# or a scoring pipeline that happens to agree with one file; two independent
-# submissions matching the same page to the same tolerance is much harder to
-# get right by accident. The second arm costs one extra download.
-ARMS = {
-    "esrnn118": {"forecast_url": UPSTREAM["forecast_url"],
-                 "label": "ESRNN submission-118",
-                 "expected": {"SMAPE": 9.328, "MASE": 0.893, "OWA": 0.440}},
-    "fforma245": {"forecast_url":
-                  "https://github.com/Nixtla/m4-forecasts/raw/master/forecasts/submission-245.zip",
-                  "label": "FFForma submission-245",
-                  "expected": {"SMAPE": 11.506, "MASE": 0.819, "OWA": 0.484}},
-}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from autoresearch.m4_scoring import ARMS, UPSTREAM, compare, score
 
 
 def probe():
@@ -70,30 +47,43 @@ def probe():
 
 
 def evaluate(data_dir, forecast_url, group=UPSTREAM["group"]):
-    from datasetsforecast.m4 import M4Evaluation
     started = time.time()
-    result = M4Evaluation.evaluate(str(data_dir), group, forecast_url)
+    result = score(data_dir, forecast_url, group)
     return result, round(time.time() - started, 1)
 
 
-def compare(result, expected=None):
-    """Keep the two tolerances apart instead of inventing one blend."""
-    import numpy as np
-    expected = expected or UPSTREAM["expected"]
-    rows, held = [], True
-    for metric, wanted in expected.items():
-        got = float(result[metric].item())
-        atol_ok = bool(np.isclose(got, wanted, atol=UPSTREAM["atol"]))
-        strict_ok = bool(np.isclose(got, wanted, atol=UPSTREAM["atol"],
-                                    rtol=0.0))
-        held = held and atol_ok
-        rows.append({"metric": metric, "upstream": wanted,
-                     "recomputed": round(got, 6),
-                     "delta": round(got - wanted, 6),
-                     "abs_delta": round(abs(got - wanted), 6),
-                     "within_atol_only": strict_ok,
-                     "within_atol_and_default_rtol": atol_ok})
-    return rows, held
+class LocalInputsUnavailable(Exception):
+    """The local-only scorer's inputs or expected layout are unavailable."""
+
+
+def evaluate_local_inputs(data_dir, arm):
+    """Run the pinned scorer against staged local files and an empty derived cache."""
+    from datasetsforecast import __version__
+
+    if __version__ != "1.1.0":
+        raise LocalInputsUnavailable("Offline scoring requires datasetsforecast 1.1.0 with the verified local input layout.")
+    forecast_url = ARMS[arm]["forecast_url"]
+    files = [f"m4/datasets/{name}" for name in (
+        "Hourly-train.csv", "Hourly-test.csv", "M4-info.csv",
+        "submission-Naive2.zip", "submission-Naive2.csv",
+    )]
+    files.append(f"m4/benchmarks/{forecast_url.rsplit('/', 1)[-1]}")
+    missing = [name for name in files if not (data_dir / name).is_file()]
+    if missing:
+        raise LocalInputsUnavailable("Missing local inputs: " + ", ".join(missing))
+
+    with tempfile.TemporaryDirectory(prefix="m4-local-") as temporary:
+        staged_root = Path(temporary)
+        inputs = {}
+        for name in files:
+            staged = staged_root / name
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(data_dir / name, staged)
+            with staged.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            inputs[name] = {"sha256": digest, "bytes": staged.stat().st_size}
+        result, seconds = evaluate(staged_root, forecast_url)
+    return result, seconds, inputs
 
 
 def render(rows, seconds, packages, data_dir, arm_label="ESRNN submission-118"):
@@ -144,6 +134,8 @@ def main(argv=None):
     parser.add_argument("--arm", default="esrnn118", choices=sorted(ARMS))
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--probe-only", action="store_true")
+    parser.add_argument("--offline", action="store_true",
+                        help="Stage the local M4 Hourly files and rebuild the scorer cache in a temporary directory.")
     args = parser.parse_args(argv)
 
     arm = ARMS[args.arm]
@@ -158,9 +150,16 @@ def main(argv=None):
                       arm_label=arm["label"])
 
     data_dir = Path(args.data_dir)
-    data_dir.mkdir(parents=True, exist_ok=True)
+    inputs = None
     try:
-        result, seconds = evaluate(data_dir, arm["forecast_url"])
+        if args.offline:
+            result, seconds, inputs = evaluate_local_inputs(data_dir, args.arm)
+        else:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            result, seconds = evaluate(data_dir, arm["forecast_url"])
+    except LocalInputsUnavailable as exc:
+        print(str(exc))
+        return finish(2, packages=packages, data_dir=args.data_dir, arm_label=arm["label"])
     except Exception as exc:                        # noqa: BLE001 - reported
         print("evaluator raised %s: %s" % (type(exc).__name__, exc))
         return finish(3, packages=packages, data_dir=args.data_dir,
@@ -168,9 +167,11 @@ def main(argv=None):
 
     rows, held = compare(result, arm["expected"])
     if args.json:
-        print(json.dumps({"arm": args.arm, "packages": packages, "metrics": rows,
-                          "held": held, "seconds": seconds},
-                         indent=2, sort_keys=True))
+        receipt = {"arm": args.arm, "packages": packages, "metrics": rows,
+                   "held": held, "seconds": seconds}
+        if inputs is not None:
+            receipt["local_inputs"] = inputs
+        print(json.dumps(receipt, indent=2, sort_keys=True))
         print("EXIT %d (%s)" % (0 if held else 1, EXITS[0 if held else 1]))
     else:
         finish(0 if held else 1, rows, seconds, packages, args.data_dir,

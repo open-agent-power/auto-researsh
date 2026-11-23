@@ -31,6 +31,8 @@ result = index.search('AgentArts Runtime SDK HTTP 运行时', kinds=['official_d
 
 `read_source(document_id, source_sha256, start_chunk=0, count=2)`只读当前冻结数据库中的原片段。结果含`evidence`、实际`window`、`next_chunk`和最多40项标题导航；每次最多两段。片段顺序从原构建时的`document_id:ordinal`确定性引用ID恢复，不以行号或哈希字典序排序。导航项的`chunk_offset`可用于下一窗口，目录不是正文阅读证明。原source SHA与索引文本SHA分别保存，不能把正文前缀说成原文件全文。
 
+项目检索也可提供 `document_id` 与 `source_sha256`，直接取之前证据返回的 `source.id` 和 `source.sha256`。项目按来源行动打开对应冻结索引，再在词法排序及截断前限定该选区。返回 `source_scope` 保留文档、原件和提取文字身份。身份不符或未读过的选区返回 `INVALID_SOURCE_SELECTION`，有效范围词法无匹配则返回空证据。 [真实项目对照](project/workbuddy/p3-project-source-scope-20261122.md)
+
 这一步复用[PaperQA的检索／证据汇集分层](https://github.com/Future-House/paper-qa)和[ParentDocumentRetriever的小片段定位、较大上下文读取模式](https://reference.langchain.com/python/langchain-classic/retrievers/parent_document_retriever/ParentDocumentRetriever)，沿用现有SQLite与引用契约，没有安装另一套检索服务。新增操作会核对冻结库和sidecar，来源记录最多1MiB、单来源最多4096段；范围或SHA错误拒绝，不修复模型选择。它仍只证明读取一致性，不自动批准模型对原文的解释。
 
 ### 默认表格解释查询

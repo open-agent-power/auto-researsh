@@ -1,5 +1,7 @@
 # 知识、数据与记忆索引
 
+GovInfo 教育卷沿 § 32.4 的引用查 § 32.3。本机 OKS 检索命中 Raw 和配方 Wiki，工作台从固定年度 XML 对照原句。可复制的本机入口和平台接续见[教育卷演示](../../docs/project/workbuddy/govinfo-education-demo-20261122.md)。
+
 S057 plan-only opt-in `staged_retrieval_adverse_query`复用原v3供原query、完整保存rank/qrels/metrics及每臂top3节选，4selector/64KiB不扩，旧wire保持；recipe两入口拒绝，Host/Markdown/PDF报告只身份摘要。原source CODE_CHANGED不绕、0真实模型。见[材料合同](../../docs/host-model-selection.md#staged开发验证查询材料)。
 
 `staged_project_experience`以独立schema只读捕获原staged三行动/冻结与负结果，复用Memory/dispatcher/目标import/status/Controller refs/报告；final只聚合并明示离线需原件核来源。见[合同](../../docs/staged-project-experience.md)。
@@ -22,6 +24,7 @@ S057 plan-only opt-in `staged_retrieval_adverse_query`复用原v3供原query、�
 | 任务 | 正式设计/说明 | 实际复用入口与状态 |
 |---|---|---|
 | 原文检索、限定来源和继续阅读 | [资料进入研究](../../docs/knowledge.md) | [KnowledgeIndex](../../src/autoresearch/knowledge.py)：catalogue/search/read_source；已有 SQLite FTS5 |
+| OKS 来源与配方召回 | [GovInfo 本地接线](../../docs/project/workbuddy/w05-oks-pilot-20261122.md#实际-oks-检索配方执行与等待) · [实测 AgentArts 快照接入](../../docs/project/workbuddy/agentarts-oks-govinfo-20261122.md) | [本地演示入口](../../scripts/run_oks_govinfo_demo.py)调用原 OKS CLI，以固定 XML 清单核对原文及定位，再交给原控制器 |
 | 读取检索结果、来源身份与定位 | [知识工作台](../../docs/knowledge-workbench.md) | [knowledge_browser.py](../../src/autoresearch/knowledge_browser.py)；引用合法仍需核对解释 |
 | 带适用条件的历史经验 | [条件记忆](../../docs/research-memory.md) | [ResearchMemory](../../src/autoresearch/research_memory.py)：recall/set_status；不能把模型判断直接当事实 |
 | 经验进入后续模型请求 | [记忆接线](../../docs/c01-memory-loop.md) | [c01_memory_context.py](../../src/autoresearch/c01_memory_context.py)；已有案例接口不证明跨任务收益 |
@@ -33,6 +36,8 @@ S057 plan-only opt-in `staged_retrieval_adverse_query`复用原v3供原query、�
 A5 已把真实项目选区经 [project_knowledge](../../src/autoresearch/project_knowledge.py)送入现有 FTS，并在 [ResearchProject](../../src/autoresearch/research_project.py)保存四处查询与出处；[两方法目录](../../src/autoresearch/research_methods.py)据已读来源和未决项更新下一决定。当前是宿主检索/固定规则接线，不表示模型已读、ALP 已确认或跨域知识服务已完成。
 
 有多次已完成来源读取时，查询先合并最新索引的实际命中，再按原limit截断，避免旧来源占满默认5条后使新证据无法进入选择上下文。索引与已保存的决定不改写；旧来源仍参与查询。改变检索代码后，已有项目须显式升级代码身份，额度与历史不重置。
+
+当前工作台已支持在项目查询中指定既有选区 ID 及其原件 SHA。作用域在候选截断之前应用，仅打开其所属索引。六个实际项目的十一个相关片段都在限定范围内被成功召回，含一例被原有两条窗口挤出的表格。识别未知出处与判断原文够不够仍分别验证。 [当前回执](../../docs/project/workbuddy/p3-project-source-scope-20261122.md)
 
 项目新`pdf_page`选区的FTS命中保留原物理页码和选区字符范围/文本身份，沿原`project_knowledge.build`接线；旧冻结索引不重建。Yacht的一手手册读取保留了UCI描述与实验室模型试验语境的差异，未据图像表格补出原生hull映射或目标转换；见[真实任务记录](../../docs/research/yacht-geometry-study.md)。
 

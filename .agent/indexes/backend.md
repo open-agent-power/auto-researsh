@@ -1,5 +1,9 @@
 # 后端索引
 
+Job Shop 的 `scheduling.jobshop-availability` 执行初始检查，`scheduling.jobshop-observed-availability` 绑定同项目最新排程与已读设备观测。FT06 的冲突、沿用、约束放宽和过时材料等待均实跑，原 ID 在普通本机进程重放。 [派发与验证](../../docs/project/workbuddy/w04-ortools-jobshop-20261122.md#同项目接续新观测)
+
+M4 Hourly 公开预测由 `forecast.m4-hourly-recompute` 登记封存来源，每次在独立临时目录调用官方评分器，沿原控制器派发、预算和报告。 [执行与验证](../../docs/project/workbuddy/local-loop-20261122.md#m4-官方评分进入项目控制器)
+
 计划显式 `saved_materials` 可选择原质量登记ID/SHA，提供有界条件与原reader三态；计划漂移拒绝，Controller阶段unknown不证明未执行或未读取证据可信；recipe拒绝，默认不变。[合同](../../docs/host-model-selection.md#明确供应表格质量条件反馈)。
 
 S095 Workbench `save_plan` 在活动项目检查后先核同ID异body冲突，再仍执行原pending门；同body/新ID不能绕过未决，旧stale意图不自动清除。[Sprint](../../docs/execution/SPRINT-095.md)。

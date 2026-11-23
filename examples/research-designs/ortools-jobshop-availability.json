@@ -1,0 +1,9 @@
+{
+  "id": "jobshop-initial-machine-availability",
+  "upstream_source_sha256": "8294515355a8dc6929994e4ea08b4fee7b276088917c0f9a6b1b08a409e22f1c",
+  "protocol": "Use the saved official schedule as initial evidence. Check each edited availability condition. Continue without spending a solve when the saved plan remains feasible. For a conflict use one CP-SAT solve with a machine lower-bound constraint and verify against independent enumeration. No task durations, routes or precedence permits change.",
+  "cases": [
+    {"id": "no-change", "machine_ready": {}, "max_new_solves": 1},
+    {"id": "machine-1-starts-at-2", "machine_ready": {"1": 2}, "max_new_solves": 1}
+  ]
+}

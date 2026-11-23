@@ -1,20 +1,16 @@
 """P2 recipe-library gate: recompute the verdict instead of re-arguing it.
 
 `docs/project/workbuddy/recipe-library-index-20261120.md` concludes "P2 未通过"
-in prose. This script takes the same facts from
-`recipe-manifest-20261120.json` and decides again, mechanically, so the next
-round does not have to trust a paragraph.
+in prose. Pass the dated manifest to check that snapshot. The default input
+remains the historical 2026-11-20 manifest.
 
 What it does check: counts, numbering, that each declared source card really
 exists in the file it names, category spread, anchor strength, whether a claimed
 call record has a file behind it, whether a minimal example is more than a draft,
 and that blocked recipes name a substitute or a next acceptance step.
 
-What it does NOT check: whether the nine per-card fields are present in the
-prose. Grepping the cards for field labels produced false "missing" results
-because the same field is worded differently per card (原产物 appears only on the
-W04c cards). Those booleans are transcriptions, printed as such; the gate does
-not pretend to verify them.
+The gate checks the manifest structure and the referenced evidence paths.
+Full card field verification and evidence interpretation are separate.
 
 Exit codes
   0  PASS        every rule satisfied; P2 met as specified by this gate
@@ -30,7 +26,7 @@ import sys
 CATEGORIES = ("research", "data_evaluation", "engineering_computation")
 CATEGORY_ZH = {"research": "资料研究", "data_evaluation": "数据评测", "engineering_computation": "工程计算"}
 STRENGTHS = ("strong", "medium", "weak")
-MIN_EXAMPLE_STATES = ("verified", "draft_only", "absent")
+MIN_EXAMPLE_STATES = ("verified", "partial", "draft_only", "absent")
 CALL_STATES = ("present", "none")
 MIN_RECIPES = 10
 CARD_HEADING = re.compile(r"(?m)^### 卡 (\d+) · ")
@@ -112,6 +108,9 @@ def check(manifest, root):
         evidence = [str(path) for path in (item.get("min_example_evidence") or [])]
         if state not in MIN_EXAMPLE_STATES:
             example_problems.append("%s: min_example=%r not in %r" % (item.get("title"), state, MIN_EXAMPLE_STATES))
+        elif state == "partial":
+            example_problems.append("%s: only part of the minimal example ran (%s)"
+                                    % (item.get("title"), item.get("minimum_scope")))
         elif state != "verified":
             example_problems.append("%s: minimal example is %s, never run" % (item.get("title"), state))
         elif not evidence or any(not (root / path).is_file() for path in evidence):
@@ -198,6 +197,8 @@ MUTATIONS = [
         "call_record", {"declared": "present", "evidence": ["evidence/nope.txt"]}), {"R6_call_record"}),
     ("verified example without a log", lambda m, root: m["recipes"][0].__setitem__(
         "min_example_evidence", []), {"R7_min_example"}),
+    ("partial example with a call record", lambda m, root: m["recipes"][0].update(
+        min_example="partial", minimum_scope="full replay"), {"R7_min_example"}),
     ("blocked with no way forward", lambda m, root: (
         m["recipes"][0].__setitem__("blockers", ["needs a key"]),
         m["recipes"][0].__setitem__("substitute_or_next_acceptance", "")), {"R8_blocked_with_substitute"}),

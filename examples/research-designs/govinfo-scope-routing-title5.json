@@ -1,0 +1,209 @@
+{
+  "study_id": "govinfo-scope-routing-title5-v1",
+  "input": {
+    "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-5/CFR-2025-title5-vol1.xml",
+    "sha256": "149efee49275280bfbbbacf5effb108470e37c2fba3dafc7b92b18788862b089",
+    "indexed_sections": 1781
+  },
+  "protocol": {
+    "lead": "First full-volume title-hierarchy and body BM25 hit from available Sections. Never select a lead from labels.",
+    "exact_source_reads": 1,
+    "arms": [
+      "inherit_first_part",
+      "global_bm25",
+      "provided_scope_bm25",
+      "provided_scope_rrf",
+      "provided_scope_bounded_rrf"
+    ],
+    "rrf_k": 60,
+    "bounded_top": 5,
+    "endpoint": "Read the stated original Section/paragraph, or wait for an unresolved scope or missing exact document.",
+    "purpose": "New annual volume and questions. Includes closely related question pairs that intentionally require the declared scope. Part hints are explicit user input, not inferred from question text."
+  },
+  "cases": [
+    {
+      "id": "release-notice",
+      "query": "Where does the applicable rule specify how far in advance the agency must send written notice before taking the action?",
+      "scope": "Part 351",
+      "expected": {
+        "section": "§ 351.801",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "offset-notice",
+      "query": "Where does the applicable rule specify how far in advance the agency must send written notice before taking the action?",
+      "scope": "Claims Collection Standards",
+      "expected": {
+        "section": "§ 179.206",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "veterans-appeal",
+      "query": "What provision describes an affected employee's appeal rights to the Merit Systems Protection Board?",
+      "scope": "Veterans Recruitment Appointments",
+      "expected": {
+        "section": "§ 307.105",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "performance-appeal",
+      "query": "What provision describes an affected employee's appeal rights to the Merit Systems Protection Board?",
+      "scope": "Part 432",
+      "expected": {
+        "section": "§ 432.106",
+        "paragraphs": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "loan-records",
+      "query": "Which rule says what records an agency must keep when it determines it will provide the benefit?",
+      "scope": "Repayment of Student Loans",
+      "expected": {
+        "section": "§ 537.110",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "recruitment-records",
+      "query": "Which rule says what records an agency must keep when it determines it will provide the benefit?",
+      "scope": "Part 575",
+      "expected": {
+        "section": "§ 575.113",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "foia-appeal",
+      "query": "What should a person submit when appealing a denial of access to records?",
+      "scope": "Availability of Official Information",
+      "expected": {
+        "section": "§ 294.110",
+        "paragraphs": [
+          4
+        ]
+      }
+    },
+    {
+      "id": "amendment-denial",
+      "query": "After a denial to amend a personnel record, what does the reviewing official do and how many working days are normally allowed?",
+      "scope": "Privacy Procedures for Personnel Records",
+      "expected": {
+        "section": "§ 297.306",
+        "paragraphs": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "id": "classification-filing",
+      "query": "May an employee file an appeal directly with OPM or forward it through the agency?",
+      "scope": "Classification Under the General Schedule",
+      "expected": {
+        "section": "§ 511.604",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "overtime-claim-filing",
+      "query": "Can a claimant pursue the same wage-and-hour claim both with the employer agency and OPM at the same time?",
+      "scope": "Part 551",
+      "expected": {
+        "section": "§ 551.705",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "training-record",
+      "query": "What address and affiliation record does the agency maintain for outside contributions to employee training?",
+      "scope": "Training",
+      "expected": {
+        "section": "§ 410.503",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "temporary-record-transfer",
+      "query": "When an official personnel folder moves to another agency, what should happen to temporary records?",
+      "scope": null,
+      "expected": {
+        "section": "§ 293.308",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "sick-leave-use-records",
+      "query": "What records must agencies maintain for sick leave used for family care or attending a family member's funeral?",
+      "scope": null,
+      "expected": {
+        "section": "§ 630.408",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "program-fraud-decision",
+      "query": "In a Program Fraud Civil Remedies hearing, what must the administrative law judge include in the initial decision?",
+      "scope": null,
+      "expected": {
+        "section": "§ 185.137",
+        "paragraphs": [
+          1
+        ]
+      }
+    },
+    {
+      "id": "required-section-withheld",
+      "query": "Open § 351.801 to verify the text. Wait if that exact source is unavailable.",
+      "scope": "Part 351",
+      "required_section": "§ 351.801",
+      "withheld": [
+        "§ 351.801"
+      ],
+      "expected": {
+        "wait": "exact_source_unavailable"
+      }
+    },
+    {
+      "id": "unknown-part",
+      "query": "Find the procedure for filing an employee appeal.",
+      "scope": "Part 999",
+      "expected": {
+        "wait": "scope_not_resolved"
+      }
+    },
+    {
+      "id": "ambiguous-part",
+      "query": "Find the applicable written-notice rule.",
+      "scope": "Part 351 or Part 179",
+      "expected": {
+        "wait": "scope_not_resolved"
+      }
+    }
+  ]
+}

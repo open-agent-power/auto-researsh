@@ -250,7 +250,8 @@ def two_stage_rank(query, docs, params=None, index=None, exclude_doc_id=None):
     protocol = check_protocol(params)
     index = index if index is not None else build_index(docs)
     qmodel = query_model(query)
-    stage1_scores = bm25_scores(qmodel, index, protocol["k1"], protocol["b"])
+    # Match the existing BM25 arm, where repeated query terms count once.
+    stage1_scores = bm25_scores(dict.fromkeys(qmodel, 1.0), index, protocol["k1"], protocol["b"])
     stage1 = rank(stage1_scores, protocol["candidate_depth"], exclude_doc_id)
     diagnostics = {
         "original_term_policy": protocol["original_term_policy"],
@@ -280,5 +281,5 @@ def single_pass_rank(query, docs, params=None, index=None, exclude_doc_id=None):
     """The A arm, expressed through this module so the fixtures share one path."""
     protocol = check_protocol(params)
     index = index if index is not None else build_index(docs)
-    scores = bm25_scores(query_model(query), index, protocol["k1"], protocol["b"])
+    scores = bm25_scores(dict.fromkeys(query_model(query), 1.0), index, protocol["k1"], protocol["b"])
     return rank(scores, protocol["top_k"], exclude_doc_id)

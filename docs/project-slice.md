@@ -26,6 +26,10 @@ Set-Location 'D:/XiangMuLuoDi/Development/ICT/track2/auto-research'
 
 新增`data.tabular-quality-audit`复用`prepare-source`捕获同目录`spec.json`与CSV/TSV，再经同一create、selection-context/advance-selection执行；不接受维度参数，也不新建控制器。报告显示记录/列数、声明键/分组及逐数值列计数，CSV与spec原字节和SHA均保留。目标、单位、来源与许可只是声明，分组重复不自动作为错误或独立样本，Count=0不自动变成缺失。输入schema、边界、可复制命令及实际结果见[表格质量核对](tabular-quality.md)。
 
+## M4 Hourly 公开预测复算
+
+`forecast.m4-hourly-recompute` 每个项目固定一份 M4 公开提交，使用本机 `datasetsforecast 1.1.0`。宿主选择原版数据目录下的 `m4/benchmarks/submission-118.zip` 或 `submission-245.zip`。`prepare-source` 封存同目录布局中的训练、测试、元数据和 Naive2 原件，并从预测归档提取 414 条 Hourly 序列，保留归档 SHA 和投影 SHA。评分使用官方实现，报告可回查 SMAPE、MASE、OWA 与上游公布容差。输入包含本地基准数据。 [执行与验证](project/workbuddy/local-loop-20261122.md#m4-官方评分进入项目控制器)
+
 ## 创建与执行
 
 以下在产品根执行。`source.json`必须已经存在且可校验；普通源码克隆没有ignored runs，需先向主团队取得封存包。示例workspace必须是新目录，不修改原研究；`--source`仅由宿主在创建时登记，后续step/resume不能更换来源。

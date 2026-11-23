@@ -52,6 +52,8 @@
 
 ### 卡 7 · GPT Researcher Deep Agents（本地资料示例）
 
+2026-11-22 已在固定提交复核现行本地资料入口并完成两臂适配。下文保留原候选卡。 [现行入口与实跑](w04-gpt-researcher-local-20261122.md)
+
 - **原入口**：`https://github.com/assafelovic/gpt-researcher` `main` 分支 `deep_agents/README.md`；`pip install -r requirements.txt -r deep_agents/requirements.txt` → `python deep_agents/main.py`
 - **固定版本/提交**：仓库 main 分支（本轮命中；master 分支 README 404）；要求 Python 3.12+；**release 号与 commit 未固定 → unknown**
 - **数据与许可**：许可页面未声明 → **unknown**；`task.json` 配置；`source` 支持 `web|local|hybrid`，本地资料经 `DOC_PATH`；强依赖 `OPENAI_API_KEY` + `TAVILY_API_KEY` + 联网

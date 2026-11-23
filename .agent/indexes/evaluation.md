@@ -1,5 +1,45 @@
 # 研究推进与价值评测索引
 
+data-to-paper 真实社交网络例已复算计数，核对数值回链、符号错误、等值错引用及本机动作回放。 [上游入口与实跑](../../docs/project/workbuddy/w04-data-to-paper-social-network-20261122.md)
+
+data-to-paper 已取得两版原手稿和 B1 HTML，核对原页水印、原链接和补充数据，发现早版正文的互动数字绑定同值的观察数。 [手稿与原链审计](../../docs/project/workbuddy/w04-data-to-paper-social-network-20261122.md#已发布手稿源链)
+
+data-to-paper 两版原件与输入分歧已进入同一个原生项目。验证两条来源接续、按版本重计交叉表及 9 个原请求跨进程重放。两项早版回归复算通过一版成员输入，保留另一版及检索排序错位。 [项目与复算](../../docs/project/workbuddy/w04-data-to-paper-social-network-20261122.md#同一项目接续原档和数据版本)
+
+已知来源身份的项目检索已接 Python、CLI 与 HTTP。六项目十五新题中，十一相关题首条命中 6 / 10 / 11，分别对应原返回、截断后筛来源、检索前限来源。三错配拒绝，一有效范围无命中保留。已给选区的六题中，本机模型通过五题，错例涉及跨数据集误用。 [复跑和验证](../../docs/project/workbuddy/p3-project-source-scope-20261122.md)
+
+Agent Laboratory 本机原规划在有出处和缺出处条件均错误选择重数，依证据约束分别进行了真实引用核对和零追加读取的等待。 [原决定、接续和回放](../../docs/project/workbuddy/w04-agent-laboratory-reference-plan-20261122.md)
+
+SciFact 固定镜像已经原项目完成词法对照及保存错例审计，原请求重放后用固定 BEIR 评分器检查 300 道测试题。 [基准与证据](../../docs/project/workbuddy/w04-beir-scifact-20261122.md)
+
+GPT Researcher 本机资料对照保留了模型的正确引用和错对象引用。复核按实际文件、段落与研究对象拦截缺件错答，原报告仍可查。 [固定入口与两臂证据](../../docs/project/workbuddy/w04-gpt-researcher-local-20261122.md)
+
+同一项目实际保留相邻条文、等待原问题和后续 §450.324 第 3 段，两次读取后七个原请求重放一致。 [同项目接续](../../docs/project/workbuddy/w04-gpt-researcher-local-20261122.md#同一个工作台项目接续)
+
+Fairlearn 图库例程原版与两种留出切分均实跑。工作台按切分、分组和真实标签重计数，核对 48 个混淆矩阵单元并保留等待跨数据集验证的问题。 [Fairlearn 结果](../../docs/project/workbuddy/w04-fairlearn-credit-loan-20261122.md)
+
+Matbench 钢材 AMMExpress 的公开预测与官方五折已实际复算。训练折距离诊断在工作台保留命中和漏标，逐样本证据可复核。 [官方五折及诊断](../../docs/project/workbuddy/w04-matbench-steels-20261122.md)
+
+Matbench 两条最大漏标已回查到 Citrine 原档，按实测屈服强度与 13 元素重量百分比精确回连，另保留全量缺匹配和歧义统计。 [原档追溯](../../docs/project/workbuddy/w04-matbench-steels-20261122.md#两条漏标的原档追溯)
+
+Matbench 16 条新样本冻结后实际跑来源决策。固定批查、固定复核和按证据的规则均判对，读取量有差。原模型 7 / 16，事后同题限制选项 12 / 16，多重匹配仍等待。 [本机对照及原选择](../../docs/project/workbuddy/p3-matbench-source-decisions-20261122.md)
+
+OpenML-CC18 task 3 按公开 Weka 两配置各实际重训官方十折，3,196 条预测分别逐条对上，并比较拟合来源和工作台动作。P2 当前登记六张完整最小例。 [OpenML 复现](../../docs/project/workbuddy/w04-openml-chess-20261122.md) · [P2 验收](../../docs/project/workbuddy/p2-evidence-intake-20261122.md)
+
+NumPy 两个版本共用固定上游 ASV 基准。工作台审计 120 个原始计时样本并保存原比较、固定基准身份后的比较和广播复查理由，五个原请求重放一致。 [ASV 实测与比较](../../docs/project/workbuddy/w04-numpy-asv-20261122.md)
+
+Title 23 新卷同候选、同后续读取上限比较标题、融合、段落和字段筛选。原文及错例可复算，字段筛选的得失分开留存。 [结果](../../docs/project/workbuddy/govinfo-field-routing-title23-20261122.md)
+
+W05 新 Title 7 卷对比固定融合、模型单一动作及段落一致性核对。固定与核对同为 9 / 10，后续读取 9 与 3。报告保留失败题、模型耗用和原回执。 [新题和复跑](../../docs/project/workbuddy/govinfo-sufficiency-title7-20261122.md)
+
+Title 2 八道开发题使用实际排序产生的首证，与本机模型比较一次后续行动，保存原决定及实际取证结果。 [首证后的决策对照](../../docs/project/workbuddy/govinfo-followup-title2-20261122.md)
+
+Title 5 新卷从实际全文首条开始，比对继承首条范围、全卷 BM25 与明确范围下的正文和融合策略。原题、题标修正及工作台回执保留。 [评测与读取入口](../../docs/project/workbuddy/govinfo-scope-routing-20261122.md)
+
+证据追引试点冻结 13 道开发题，比对相同首轮材料与一次后续读取机会。结果保留正文/标题排名、逐条实际读取、负对照等待，以及四例云端选择后由本机执行的记录。 [追引与改查试点](../../docs/project/workbuddy/govinfo-followup-pilot-20261122.md)
+
+W05 GovInfo 八题先核原文和适用范围，再封存并进行 BM25 与 RM3 的同语料试点。逐题名次、查询漂移和可复算入口见[实跑记录](../../docs/project/workbuddy/w05-oks-pilot-20261122.md#w05-的八题试点)。正式检验需用独立题集。
+
 S097 合成 Host 提案经 Workbench 采用、宿主附原质量引用并驱动v2关联为工程接线；不证明真实模型看到、采纳或改善研究。[Sprint](../../docs/execution/SPRINT-097.md)。
 
 S087 质量反馈→结构化计划v2→Controller/Workbench HTTP闭环经隔离合成及独审；未做新真实研究/模型采纳，不能将工程闭环计作科研收益。[Sprint](../../docs/execution/SPRINT-087.md)。
