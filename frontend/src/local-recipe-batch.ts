@@ -10,7 +10,9 @@ type Host = {
   methodTitle(id: string): string;
   encode(bytes: Uint8Array): string;
 };
-type ActionSummary = { text: string; sourceIds: string[]; excerpts?: { label: string; text: string }[] };
+type MatbenchSelection = { id: string; sourceId: string; lines: string };
+type ActionSummary = { text: string; sourceIds: string[]; excerpts?: { label: string; text: string }[];
+  matbenchSelections?: MatbenchSelection[]; matbenchFields?: Obj };
 
 const object = (value: unknown): Obj => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Obj : {};
 const objects = (value: unknown): Obj[] => Array.isArray(value) ? value.map(object) : [];
@@ -20,6 +22,8 @@ const count = (value: unknown): string => typeof value === "number" && Number.is
 const isHash = (value: unknown): value is string => /^[a-f0-9]{64}$/.test(string(value));
 const isId = (value: unknown): value is string => /^[A-Za-z0-9_.:-]{1,160}$/.test(string(value));
 const maxFileBytes = 2.5 * 1024 * 1024;
+const matbenchSourceSnapshot = "38e6a6553f2a88d82e06aabdaf27ba15cc94f0854eb53207689f9d85d430230e";
+const citrineOriginalSha256 = "32603701bf9291cd525deee61e789a1c653c0932927dcec044c2947968cde7c5";
 const modeLabels: Record<Mode, string> = { fixed: "固定流程", adaptive: "按证据接续" };
 const statusLabels: Record<string, string> = {
   completed: "已完成", waiting: "等待补证", limit_reached: "达到授权上限", blocked: "当前条件阻断",
@@ -29,6 +33,8 @@ const statusLabels: Record<string, string> = {
 const stopLabels: Record<string, string> = {
   ACTION_LIMIT: "已执行到本次授权上限。", MISSING_EVIDENCE: "当前结果需要补齐原件才能继续。",
   SOURCE_ALREADY_EXTRACTED: "原选区已经读取，可以核对保存的摘录。", BUDGET_EXHAUSTED: "本次行动所需的项目额度已用完。",
+  MULTIPLE_EXACT_CITRINE_MATCHES: "Citrine 原档有多个精确匹配，试样身份待独立核对。",
+  NO_EXACT_CITRINE_MATCH: "Citrine 原档中没有精确匹配，待补原始试验记录。",
 };
 
 const batchOf = (record: Obj): Obj => object(object(record.result).batch);
@@ -66,7 +72,13 @@ function summarizeArtifact(artifact: Obj, actionId: string, resultSha: string, m
       const text = raw.length <= 1600 ? raw : raw.slice(0, 1600) + "…";
       return [{ label: `${string(object(selection.source).id)} · ${string(locator.value)}`, text }];
     });
-    return { text: `保存了 ${selections.length} 个原文选区。`, excerpts,
+    const matbenchSelections = method === "research.source-selection" && artifact.source_snapshot_sha256 === matbenchSourceSnapshot
+      ? selections.flatMap(selection => {
+        const source = object(selection.source), locator = object(selection.locator), lines = string(locator.value);
+        return source.sha256 === citrineOriginalSha256 && isId(source.id) && isId(selection.id) && locator.kind === "text_lines"
+          && /^[1-9]\d{0,5}(?:-[1-9]\d{0,5})?$/.test(lines) ? [{ id: selection.id, sourceId: source.id, lines }] : [];
+      }) : [];
+    return { text: `保存了 ${selections.length} 个原文选区。`, excerpts, matbenchSelections,
       sourceIds: [...new Set(selections.map(selection => object(selection.source).id).filter(isId))] };
   }
   if (method === "materials.matbench-steels-published-score") {
@@ -86,6 +98,31 @@ function summarizeArtifact(artifact: Obj, actionId: string, resultSha: string, m
     return { text: `官方预测评分 ${metrics.join("，")}，${status}`, sourceIds: [] };
   }
   return { text: progressFeedback(tool, false), sourceIds: [] };
+}
+
+function matbenchFieldReadback(data: Obj | undefined, selections: MatbenchSelection[], actionId: string): HTMLElement {
+  const readback = object(data), citation = object(readback.citation), locator = object(citation.locator);
+  const fields = object(readback.fields), temperature = object(fields.temperature), strength = object(fields.yield_strength);
+  const interpretation = object(readback.interpretation);
+  const selection = selections.find(item => item.id === citation.selection_id && item.sourceId === citation.source_id && item.lines === locator.value);
+  const valuesAvailable = [temperature, strength].every(field => /^\d+(?:\.\d+)?$/.test(string(field.value)));
+  if (readback.schema_version !== "matbench-original-field-verification-v1" || readback.status !== "supported"
+    || citation.action_id !== actionId || citation.source_sha256 !== citrineOriginalSha256 || citation.record_json_pointer !== "/542"
+    || !selection || locator.kind !== "text_lines" || !valuesAvailable || temperature.unit !== "°C" || strength.unit !== "MPa") {
+    return el("p", "detail-note", readback.status === "waiting" ? "原件字段待核验。" : "暂未读到原件字段核验。");
+  }
+  const read = el("section", "recipe-batch-field-readback"); read.setAttribute("aria-label", "已核对的原件字段");
+  const metrics = el("dl", "recipe-batch-metrics");
+  for (const [title, raw] of [["原件 Temperature", temperature], ["屈服强度", strength]] as const) {
+    const row = el("div", ""); row.append(el("dt", "", title), el("dd", "", `${string(raw.value)} ${string(raw.unit)}`)); metrics.append(row);
+  }
+  read.append(el("p", "recipe-batch-observation", "已核对的原件字段"), metrics,
+    el("p", "", `Citrine v3 · /542 · 第 ${selection.lines.replace("-", "–")} 行`));
+  const pending = [];
+  if (object(interpretation.temperature_stage).status === "waiting") pending.push("温度所属工艺或试验阶段待补证。");
+  if (object(interpretation.specimen_identity).status === "waiting") pending.push("试样身份待独立核对。");
+  if (pending.length) read.append(el("p", "", pending.join("")));
+  return read;
 }
 
 export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement; update(description: Obj, project: Obj): void; setLocked(value: boolean): void } {
@@ -190,10 +227,16 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
         let summary = summaries.get(path);
         if (!summary) {
           if (summaries.size >= 12) summaries.delete(summaries.keys().next().value!);
-          summary = host.read(path).then(artifact => summarizeArtifact(artifact, actionId, resultSha, method));
+          summary = host.read(path).then(async artifact => {
+            const result = summarizeArtifact(artifact, actionId, resultSha, method);
+            if (result.matbenchSelections?.length) {
+              result.matbenchFields = await host.read(`${batchPath}/matbench-fields/${encodeURIComponent(actionId)}.json`).catch(() => undefined);
+            }
+            return result;
+          });
           summaries.set(path, summary);
         }
-        const { text, sourceIds, excerpts } = await summary;
+        const { text, sourceIds, excerpts, matbenchSelections, matbenchFields } = await summary;
         if (!item.isConnected) return;
         value.textContent = text;
         for (const source of sourceIds) value.after(link("下载保存原件 ↓", `${batchPath}/originals/${encodeURIComponent(actionId)}/${encodeURIComponent(source)}`));
@@ -202,6 +245,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
           for (const excerpt of excerpts) details.append(el("p", "detail-note", excerpt.label), el("pre", "project-source-text", excerpt.text));
           value.after(details);
         }
+        if (matbenchSelections?.length) value.after(matbenchFieldReadback(matbenchFields, matbenchSelections, actionId));
       } catch {
         summaries.delete(path);
         value.textContent = "行动结果暂未读到，仍可下载原记录核对。";
@@ -257,7 +301,8 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
     const links = el("ul", "recipe-batch-evidence"); evidenceLinks(links, object(batch.knowledge));
     if (links.childElementCount) view.append(el("h5", "", `检索出处 · ${links.childElementCount} 条摘录`), links);
     if (isId(record.request_id)) view.append(link("下载原运行记录 JSON", recordPath(record.request_id)));
-    if (record.project_id === projectId && ["preparing", "incomplete"].includes(string(record.record_status)) && body.request_id === record.request_id) {
+    if (record.resume_via_research_start !== true && record.project_id === projectId
+      && ["preparing", "incomplete"].includes(string(record.record_status)) && body.request_id === record.request_id) {
       const resume = el("button", "action-button", "核对并继续原运行"); resume.type = "button";
       resume.addEventListener("click", () => { if (host.canRecover(body)) void host.submit(body, true); });
       view.append(resume); resumeButtons.push({ control: resume, body });
