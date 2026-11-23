@@ -188,11 +188,9 @@ def start(manager, body, *, catalog):
     request_id = body["request_id"]
     with manager._writer():
         with manager._connect(readonly=True) as con:
-            require(native.batch_owner(con, request_id) is None, "IDEMPOTENCY_CONFLICT",
-                    "This ID belongs to an original native child batch.")
-            row = con.execute("SELECT command FROM requests WHERE id=?", (request_id,)).fetchone()
-            if row is None and native.batch_owner(con, request_id) is not None:
+            if native.batch_owner(con, request_id) is not None:
                 raise native.PreflightRejected("IDEMPOTENCY_CONFLICT", "This identifier is reserved for a saved study batch.")
+            row = con.execute("SELECT command FROM requests WHERE id=?", (request_id,)).fetchone()
         if row is not None:
             require(row["command"] == native.COMMAND, "IDEMPOTENCY_CONFLICT", "The original ID belongs to another local command.")
             record = native.read_record(manager, request_id)
