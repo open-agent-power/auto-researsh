@@ -25,6 +25,7 @@ from .plan_readiness import review_plan_requests
 from .research_project import ResearchProject, safe_path, write_bytes_once, code_identity as project_code_identity
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
+from . import workbench_research_supply as research_supply
 
 MAX_PROJECTS = 32
 MAX_PLAN_RECOVERY_BYTES = 192 * 1024
@@ -101,6 +102,11 @@ def research_start_boot_identity():
         "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest()})
     _require(start == _RESEARCH_START_BOOT_SOURCE, "CODE_CHANGED", "Restart with the current study start implementation.")
     return research_start_code_identity()
+
+
+def research_supply_code_identity():
+    return fingerprint({"recipe_batch": recipe_batch_code_identity(), "project_runtime": project_code_identity(),
+                        "supply": hashlib.sha256(Path(research_supply.__file__).read_bytes()).hexdigest()})
 
 
 def _staged_source_tree_identity():
@@ -593,7 +599,7 @@ class LocalWorkbench:
                     except ResearchError:
                         item["recovery"] = "original_body_unavailable"
                     pending.append(item)
-            for row in con.execute("SELECT id,command,digest,record FROM requests WHERE command IN ('create','import','research_start','export','evidence','batch','recipe_batch','continue','design_bind','import_experience','set_experience_status','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','save_staged_feedback_plan','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt') ORDER BY rowid DESC"):
+            for row in con.execute("SELECT id,command,digest,record FROM requests WHERE command IN ('create','import','research_start','research_supply','export','evidence','batch','recipe_batch','continue','design_bind','import_experience','set_experience_status','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','save_staged_feedback_plan','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt') ORDER BY rowid DESC"):
                 if len(pending) == 8:
                     break
                 if any(item["request_id"] == row["id"] for item in pending):
@@ -603,6 +609,8 @@ class LocalWorkbench:
                 if not quality_terminal and record["status"] != "completed" and (row["command"] == "save_plan" or record["status"] != "rejected"):
                     item = {"request_id": row["id"], "command": row["command"], "status": record["status"],
                             "project_id": (record.get("result") or {}).get("project_id", record["intent"].get("project_id"))}
+                    if row["command"] == research_supply.COMMAND:
+                        item["adaptive_request_id"] = record["intent"]["adaptive_request_id"]
                     if row["command"] == "save_plan":
                         try:
                             self._check_plan_intent(row["id"], row["digest"], record)
@@ -632,7 +640,7 @@ class LocalWorkbench:
                     "max_tool_calls": [1, 2], "local_tool_limit_choices": [1, 2], "model_requests_allowed": 0, "new_fits": 0,
                     "existing_cash_cap_cny": 5, "historical_costs": "unknown", "automatic_retry": False}}
         if not self.read_only:
-            result["research_start"] = research_start.discovery()
+            result["research_start"] = {**research_start.discovery(), "supply_enabled": True}
         if active_plan_pending > 8:
             result["pending_plan_summary"] = {"project_id": active, "total": active_plan_pending, "shown": 8, "truncated": True}
         if active_staged_pending:
@@ -3383,11 +3391,11 @@ class LocalWorkbench:
     @staticmethod
     def _no_pending_batch(con, project_id, except_id=None, *, evidence=False, plan_request_id=None, start_request_id=None):
         quality_commands = ("advance_synthetic_time_quality_primary", "register_synthetic_time_report", "save_staged_feedback_plan", "advance_staged_feedback", "advance_staged_primary", "advance_tabular_quality_primary", "register_staged_hypothesis", "register_tabular_quality_conditions", "advance_tabular_quality_feedback", "save_quality_plan", "advance_tabular_quality_feedback_v2", "model_quality_plan_adopt", "model_supplied_quality_plan_adopt")
-        commands = (("evidence",) if evidence else ()) + ("batch", "recipe_batch", "research_start", "continue", "register_holdout", "freeze_retrieval_strategy", "continue_staged", "save_plan") + quality_commands
-        rows = list(con.execute("SELECT id,command,record FROM requests WHERE command IN ('batch','recipe_batch','research_start','evidence','continue','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','advance_synthetic_time_quality_primary','register_synthetic_time_report','save_staged_feedback_plan','advance_staged_feedback','advance_staged_primary','advance_tabular_quality_primary','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt')"))
+        commands = (("evidence",) if evidence else ()) + ("batch", "recipe_batch", "research_start", "research_supply", "continue", "register_holdout", "freeze_retrieval_strategy", "continue_staged", "save_plan") + quality_commands
+        rows = list(con.execute("SELECT id,command,record FROM requests WHERE command IN ('batch','recipe_batch','research_start','research_supply','evidence','continue','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','advance_synthetic_time_quality_primary','register_synthetic_time_report','save_staged_feedback_plan','advance_staged_feedback','advance_staged_primary','advance_tabular_quality_primary','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt')"))
         owned = set()
         for row in rows:
-            if row["command"] == "research_start" and row["id"] == start_request_id:
+            if row["command"] in (research_start.COMMAND, research_supply.COMMAND) and row["id"] == start_request_id:
                 record = tabular._parse(row["record"].encode("utf-8"))
                 intent = record.get("intent", {})
                 if intent.get("project_id") == project_id and intent.get("batch_request_id") == except_id:
@@ -3673,7 +3681,21 @@ class LocalWorkbench:
                                     adaptive_request_id=adaptive_request_id)
 
     def research_start_record(self, request_id):
-        return research_start.read_record(self, request_id)
+        return research_supply.add_link(self, research_start.read_record(self, request_id))
+
+    def supply_research_start(self, body):
+        try:
+            digest = _body(body, research_supply.FIELDS)
+        except ResearchError as error:
+            raise research_start.PreflightRejected(error.code, str(error)) from error
+        return research_supply.submit(self, body, digest, identity=research_supply_code_identity)
+
+    def research_supply_record(self, request_id):
+        return research_supply.read_record(self, request_id)
+
+    def resume_research_supply(self, body):
+        _body(body, ("request_id",))
+        return self.supply_research_start(research_supply.original_body(self, body["request_id"]))
 
     def compare_research_start(self, body):
         _body(body, ("request_id", "adaptive_request_id"))

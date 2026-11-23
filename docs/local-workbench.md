@@ -494,3 +494,9 @@ Matbench 新项目和固定伴随项目会在受理前验证评分环境。`MATB
 `POST /api/local-workbench/research-start-compare` 接收新 `request_id` 与收据已封存的 `adaptive_request_id`。这一步是单独确认的本机授权，会创建一个固定流程伴随项目。服务从原受理记录读取同一问题、原包、证据、工具与额度，在派发前核对两个项目的比较摘要。原项目的执行记录和用量继续保留。
 
 一个自主研究开始请求只有一个固定伴随请求。已受理时，原 `research-start/<request_id>.json` 返回 `comparison_request_id`。按此 ID 可读取固定臂的回执和工件，也可调用原 `research-start-resume` 恢复处于 `preparing` 或 `incomplete` 的固定臂。提交其他 ID 会返回 `COMPARISON_ALREADY_ACCEPTED`。规范比较摘要与至少一个已提交动作是配对条件。自主流程完成或因 `MISSING_EVIDENCE` 等待时可以确认固定伴随。两臂的具体执行、停止与用量以各自回执为准。
+
+### 补交原件并继续原项目
+
+自主运行因 `MISSING_EVIDENCE` 等待时，启用原项目，再向 `POST /api/local-workbench/research-start-supply` 提交 `request_id`、`adaptive_request_id` 与 `evidence`。`evidence` 使用上文的原件和定位格式，只接受一份与原授权 `knowledge_scope.source_sha256` 精确一致的文件。工作台核对等待快照及剩余授权，在同一个项目内读取原件一次。首轮工件、原回执及原来用掉的额度继续用于核对；接续回执的 `batch.usage` 是这次用量，`batch.budget` 是项目累计。
+
+原等待授权可受理一次补交。原 `research-start/<request_id>.json` 会带 `supply_request_id`，保存的运行结果继续按原快照读取。`GET /api/local-workbench/research-start-supply/<request_id>.json` 返回补交状态；`POST /api/local-workbench/research-start-supply-resume` 只需原补交 `request_id`。项目已变化、SHA 不符或没有剩余原件读取授权时，提交不会产生补交意图。有运行结果待核时，原请求停在 `EXECUTION_UNKNOWN`，使用原记录对账。

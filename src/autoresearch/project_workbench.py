@@ -726,6 +726,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/research-start": "start_research",
                             "/api/local-workbench/research-start-resume": "resume_research_start",
                             "/api/local-workbench/research-start-compare": "compare_research_start",
+                            "/api/local-workbench/research-start-supply": "supply_research_start",
+                            "/api/local-workbench/research-start-supply-resume": "resume_research_supply",
                             "/api/local-workbench/continue": "continue_research",
                             "/api/local-workbench/staged-continue": "continue_staged",
                             "/api/local-workbench/continuation-preview": "preview_continuation",
@@ -780,9 +782,11 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                               "CONDITION_NOT_SATISFIED", "INTAKE_INCOMPLETE", "REPORT_INCOMPLETE", "OPERATION_INCOMPLETE", "PROJECT_LIMIT",
                               "HOST_GRANT_CHANGED", "HOST_DECISION_LIMIT", "HOST_SELECTION_PENDING", "HOST_USAGE_UNKNOWN",
                               "HOST_CLI_BUDGET_EXHAUSTED", "NO_HOST_CANDIDATES", "WORKBENCH_RESTART_REQUIRED",
-                              "COMPARISON_NOT_AVAILABLE", "COMPARISON_ALREADY_ACCEPTED", "COMPARISON_INPUT_MISMATCH"} else 400)
+                              "COMPARISON_NOT_AVAILABLE", "COMPARISON_ALREADY_ACCEPTED", "COMPARISON_INPUT_MISMATCH",
+                              "SUPPLY_NOT_AVAILABLE", "SUPPLY_ALREADY_ACCEPTED"} else 400)
                 details = ({"preflight_rejected": True} if getattr(error, "research_start_preflight", False)
-                           and parsed.path in ("/api/local-workbench/research-start", "/api/local-workbench/research-start-compare") else {})
+                           and parsed.path in ("/api/local-workbench/research-start", "/api/local-workbench/research-start-compare",
+                                               "/api/local-workbench/research-start-supply") else {})
                 message = "Local command rejected; saved inputs and execution history were preserved."
                 if error.code == "WORKBENCH_RESTART_REQUIRED":
                     message = _RESTART_REQUIRED_MESSAGE
@@ -915,15 +919,16 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         raise ResearchError("INVALID_REQUEST", "Invalid batch identifier encoding.") from None
                     identifier(request_id)
                     return self.send_json(200, local_workspace.batch_record(request_id), request_id + ".json")
-                if parsed.path.startswith("/api/local-workbench/research-start/") and local_workspace is not None:
+                if parsed.path.startswith(("/api/local-workbench/research-start/", "/api/local-workbench/research-start-supply/")) and local_workspace is not None:
                     _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved research start identifier.")
-                    encoded = parsed.path.removeprefix("/api/local-workbench/research-start/")[:-5]
+                    route, _, encoded = parsed.path.removeprefix("/api/local-workbench/").partition("/")
                     try:
-                        request_id = unquote(encoded, encoding="utf-8", errors="strict")
+                        request_id = unquote(encoded[:-5], encoding="utf-8", errors="strict")
                     except UnicodeError:
                         raise ResearchError("INVALID_REQUEST", "Invalid research start identifier encoding.") from None
                     identifier(request_id)
-                    return self.send_json(200, local_workspace.research_start_record(request_id), request_id + ".json")
+                    lookup = local_workspace.research_supply_record if route == "research-start-supply" else local_workspace.research_start_record
+                    return self.send_json(200, lookup(request_id), request_id + ".json")
                 if parsed.path.startswith("/api/local-workbench/recipe-batch/") and local_workspace is not None:
                     path = parsed.path.removeprefix("/api/local-workbench/recipe-batch/")
                     if "/originals/" in path:
