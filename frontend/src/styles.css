@@ -207,11 +207,14 @@ body[data-case="p02"] #main-content:focus { outline: none; box-shadow: none; }
 .recipe-batch-steps,.recipe-batch-evidence{margin:8px 0 16px;padding-left:24px}
 .recipe-batch-steps>li{margin:0 0 12px;padding-left:2px}
 .recipe-batch-steps p{margin:4px 0}
+.recipe-batch-observation{font-weight:600}
 .recipe-batch-arm .text-button{display:inline-flex;align-items:center;min-height:44px}
 .recipe-batch-questions{margin:0 0 12px}
 .recipe-batch-questions summary{font-weight:600;cursor:pointer}
 .recipe-batch-evidence li>.detail-note{white-space:nowrap}
 @media(max-width:720px){.recipe-batch-columns.paired{grid-template-columns:minmax(0,1fr)}}
+.local-research-start>.local-advanced{margin:0;padding-top:0;border-top:0}
+.research-start-receipt .local-actions{margin:10px 0}
 .agentarts-rounds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));list-style:none;padding:0;margin:20px 0;gap:24px}
 .agentarts-rounds>li+li{border-inline-start:1px solid var(--ar-content-border);padding-inline-start:24px}
 .agentarts-rounds h3{font-size:18px;margin:4px 0 8px}.agentarts-meta,.agentarts-reason p{font-size:14px;line-height:1.8;color:var(--ar-content-text);margin:6px 0 12px}

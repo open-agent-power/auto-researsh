@@ -1,13 +1,16 @@
-import { el, safeUrl } from "./dom";
+import { el, numeric, safeUrl } from "./dom";
+import { progressFeedback } from "./project-view";
 
 type Obj = Record<string, unknown>;
 type Mode = "fixed" | "adaptive";
 type Host = {
+  read(path: string): Promise<Obj>;
   submit(body: Obj, recover: boolean): Promise<Obj | null>;
   canRecover(body: Obj): boolean;
   methodTitle(id: string): string;
   encode(bytes: Uint8Array): string;
 };
+type ActionSummary = { text: string; sourceIds: string[] };
 
 const object = (value: unknown): Obj => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Obj : {};
 const objects = (value: unknown): Obj[] => Array.isArray(value) ? value.map(object) : [];
@@ -51,6 +54,22 @@ function link(title: string, href: string, external = false): HTMLAnchorElement 
   return anchor;
 }
 
+function summarizeArtifact(artifact: Obj, actionId: string, resultSha: string, method: string): ActionSummary {
+  const tool = object(artifact.tool_result), result = object(tool.result);
+  if (artifact.action_id !== actionId || artifact.sha256 !== resultSha || tool.tool_id !== method || tool.status !== "completed")
+    throw Error("原行动工件身份不一致。");
+  if (["research.source-selection", "p02.source-mapping-check"].includes(method)) {
+    const selections = objects(result.selections);
+    return { text: `保存了 ${selections.length} 个原文选区。`, sourceIds: [...new Set(selections.map(selection => object(selection.source).id).filter(isId))] };
+  }
+  if (method === "materials.matbench-steels-published-score") {
+    const summary = object(result.summary), mae = object(object(summary.aggregates).mae), worst = objects(summary.worst_rows)[0];
+    const discrepancy = worst ? `最大误差 ${numeric(worst.absolute_error_mpa)} MPa，样本 ${string(worst.row_id)}。` : "";
+    return { text: `复算 ${count(summary.rows)} 条预测和 ${count(summary.verified_scores)} 项官方折内分数。五折 MAE ${numeric(mae.mean)} MPa。${discrepancy}`, sourceIds: [] };
+  }
+  return { text: progressFeedback(tool, false), sourceIds: [] };
+}
+
 export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement; update(description: Obj, project: Obj): void; setLocked(value: boolean): void } {
   const section = el("section", "local-panel content-section recipe-batch"); section.hidden = true;
   section.append(el("h2", "section-title", "配方运行与对照"));
@@ -87,6 +106,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
 
   let current: Obj = {}, projectId = "", locked = true, readingFile = false;
   const allowed = new Set<string>(), receipts = new Set<string>();
+  const summaries = new Map<string, Promise<ActionSummary>>();
   let resumeButtons: { control: HTMLButtonElement; body: Obj }[] = [];
 
   function controls(): void {
@@ -144,7 +164,34 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
     }
   }
 
-  function arm(record: Obj): HTMLElement {
+  function showActionResult(item: HTMLElement, path: string, batchPath: string, actionId: string, resultSha: string, method: string, eager: boolean): void {
+    const value = el("p", "recipe-batch-observation");
+    const display = (): void => { void (async () => {
+      value.textContent = "正在读取保存的结果…";
+      try {
+        let summary = summaries.get(path);
+        if (!summary) {
+          if (summaries.size >= 12) summaries.delete(summaries.keys().next().value!);
+          summary = host.read(path).then(artifact => summarizeArtifact(artifact, actionId, resultSha, method));
+          summaries.set(path, summary);
+        }
+        const { text, sourceIds } = await summary;
+        if (!item.isConnected) return;
+        value.textContent = text;
+        for (const source of sourceIds) value.after(link("下载保存原件 ↓", `${batchPath}/originals/${encodeURIComponent(actionId)}/${encodeURIComponent(source)}`));
+      } catch {
+        summaries.delete(path);
+        value.textContent = "行动结果暂未读到，仍可下载原记录核对。";
+      }
+    })(); };
+    if (eager) { item.append(value); display(); }
+    else {
+      const details = el("details", ""); details.append(el("summary", "", "查看保存结果"), value);
+      details.addEventListener("toggle", () => { if (details.open && !value.textContent) display(); }); item.append(details);
+    }
+  }
+
+  function arm(record: Obj, eager: boolean): HTMLElement {
     const view = el("section", "recipe-batch-arm"), body = object(record.body), batch = batchOf(record);
     const mode = string(body.mode) as Mode, status = string(record.status), stop = object(batch.stop), usage = object(batch.usage);
     view.append(el("h4", "", modeLabels[mode] ?? "保存运行"),
@@ -164,8 +211,12 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
       if (rationale) item.append(el("p", "", rationale));
       const stepArtifact = child.id || child.action_id || object(child.action).id || step.action_id;
       if (state === "completed" && isId(record.request_id) && isId(stepArtifact)) {
-        const href = `/api/local-workbench/recipe-batch/${encodeURIComponent(record.request_id)}/artifacts/${encodeURIComponent(stepArtifact)}.json`;
+        const batchPath = `/api/local-workbench/recipe-batch/${encodeURIComponent(record.request_id)}`;
+        const href = `${batchPath}/artifacts/${encodeURIComponent(stepArtifact)}.json`;
+        if (isHash(child.result_sha256)) showActionResult(item, href, batchPath, stepArtifact, child.result_sha256, method, eager);
         item.append(link("下载原行动 JSON", href));
+      } else if (state === "failed" && string(object(child.failure).code)) {
+        item.append(el("p", "detail-note", "执行回执 · " + string(object(child.failure).code)));
       }
       steps.append(item);
     }
@@ -200,15 +251,15 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
       const id = string(record.request_id);
       if (shown.has(id)) continue;
       shown.add(id);
-      const other = matchingRecipeBatch(record, records), group = el("section", "recipe-batch-result");
+      const other = matchingRecipeBatch(record, records), group = el("section", "recipe-batch-result"), eager = !history.childElementCount;
       group.append(el("h3", "", string(object(record.body).question) || "保存的研究问题"));
       const columns = el("div", other ? "recipe-batch-columns paired" : "recipe-batch-columns");
       if (other) {
         shown.add(string(other.request_id));
         group.append(el("p", "detail-note", "两次运行的输入、资料、工具和起始额度已核对一致。"));
         const [fixed, adaptive] = modeOf(record) === "fixed" ? [record, other] : [other, record];
-        columns.append(arm(fixed), arm(adaptive));
-      } else columns.append(arm(record));
+        columns.append(arm(fixed, eager), arm(adaptive, eager));
+      } else columns.append(arm(record, eager));
       group.append(columns); history.append(group);
     }
   }
@@ -254,7 +305,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
       const goal = string(project.goal);
       projectId = id; question.value = goal.length <= question.maxLength ? goal : ""; scopeHash.value = ""; scopeId.value = ""; limit.value = "";
       file.value = ""; sourceUrl.value = ""; license.value = ""; locator.value = ""; need.value = ""; uploadStatus.textContent = ""; upload.open = false;
-      allowed.clear(); receipts.clear();
+      allowed.clear(); receipts.clear(); summaries.clear();
       newRun.open = !objects(description.recipe_batches).some(record => record.project_id === id);
     }
     updateScope(); savedRuns(objects(description.recipe_batches)); controls();

@@ -1,0 +1,317 @@
+import { el, safeUrl } from "./dom";
+
+type Obj = Record<string, unknown>;
+type Marker = { id: string; bodySha256: string | null; comparisonId?: string };
+type StartRoute = "research-start" | "research-start-resume" | "research-start-compare";
+type Host = {
+  command(route: StartRoute, body: Obj): Promise<Obj>;
+  read(id: string): Promise<Obj | null>;
+  changed(): void;
+  methodTitle(id: string): string;
+  encode(bytes: Uint8Array): string;
+  sha256(bytes: Uint8Array): Promise<string>;
+  requestId(): string;
+};
+
+export class ResearchStartError extends Error {
+  constructor(message: string, readonly preflightRejected: boolean) { super(message); }
+}
+
+const key = "autoresearch.local-research-start.v1";
+const hashPattern = /^[0-9a-f]{64}$/;
+const requestPattern = /^[A-Za-z0-9_.:-]{1,160}$/;
+const localSourcePattern = /^(?:urn|local):[^\s]+$/;
+const object = (value: unknown): Obj => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Obj : {};
+const string = (value: unknown): string => typeof value === "string" ? value : "";
+const statuses: Record<string, string> = {
+  completed: "已保存结果", waiting: "等待所需原件", limit_reached: "达到授权上限", blocked: "当前条件阻断",
+  failed: "执行失败", needs_review: "原请求待核查", interrupted: "原运行中断", incomplete: "原运行待接续", preparing: "原请求已登记",
+};
+
+function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
+  const wrapper = el("label", "local-field"); wrapper.append(el("span", "local-label", label), control);
+  if (hint) wrapper.append(el("small", "detail-note", hint));
+  return wrapper;
+}
+
+function input(maxLength: number): HTMLInputElement {
+  const control = el("input"); control.type = "text"; control.maxLength = maxLength; return control;
+}
+
+function amount(value: number, minimum: number): HTMLInputElement {
+  const control = el("input"); control.type = "number"; control.defaultValue = String(value);
+  control.min = String(minimum); control.required = true; control.step = "1"; return control;
+}
+
+function readMarker(): Marker | null {
+  try {
+    const value = object(JSON.parse(sessionStorage.getItem(key) ?? "null"));
+    const id = string(value.id), bodySha256 = value.bodySha256 === null ? null : string(value.bodySha256);
+    if (!requestPattern.test(id) || bodySha256 !== null && !hashPattern.test(bodySha256)) return null;
+    const comparisonId = string(value.comparisonId);
+    return { id, bodySha256, ...(requestPattern.test(comparisonId) ? { comparisonId } : {}) };
+  } catch { return null; }
+}
+
+export function createLocalResearchStart(host: Host): {
+  element: HTMLElement; update(config: Obj, project: Obj, pendingRequests?: Obj[]): void;
+  setLocked(start: boolean, recover: boolean): void; pending(): boolean;
+} {
+  const section = el("section", "local-panel content-section local-research-start"); section.hidden = true;
+  const editor = el("details", "local-advanced"), summary = el("summary", "section-title", "从问题和资料开始研究"); editor.append(summary);
+  const form = el("form"), fields = el("fieldset", "local-fieldset");
+  const question = el("textarea"); question.rows = 3; question.required = true;
+  const source = el("input"); source.type = "file"; source.accept = ".json,application/json"; source.required = true;
+  const sourceHint = el("p", "detail-note");
+  const capTools = amount(2, 1), capReads = amount(1, 0), capActions = amount(2, 1);
+  const budget = input(500); budget.required = true; budget.defaultValue = "local-research:cpu-only";
+  const limits = el("div", "local-form-grid");
+  limits.append(field("工具调用上限", capTools), field("原件读取上限", capReads), field("连续行动上限", capActions));
+  const options = el("details", "local-advanced"), methodList = el("div", "local-batch-methods");
+  options.append(el("summary", "", "本次许可的工具与预算归属"), field("预算归属", budget), methodList);
+
+  const more = el("details", "local-advanced"), original = el("input"), originalUrl = input(2000);
+  original.type = "file"; original.accept = ".txt,.md,.json,.csv,text/plain";
+  const license = input(500), lines = input(32), purpose = input(400), knowledgeHash = input(64);
+  lines.pattern = "[1-9][0-9]*(?:-[1-9][0-9]*)?"; lines.placeholder = "12-18";
+  knowledgeHash.pattern = "[0-9a-f]{64}";
+  const originalFields = [originalUrl, license, lines, purpose];
+  more.append(el("summary", "", "限定本次可读取的原件（可选）"), field("资料库原件 SHA-256", knowledgeHash),
+    field("也可随请求附原件", original, "UTF-8 文本，最大 2.5 MiB。"), field("原件出处 URL 或本地标识", originalUrl), field("使用许可或访问说明", license),
+    field("允许读取的行号范围", lines), field("希望用原件核对什么", purpose));
+  fields.append(field("研究问题", question), field("已登记格式的资料包", source), sourceHint, limits, options, more);
+  const note = el("p", "detail-note"), submit = el("button", "action-button primary", "授权并开始研究"); submit.type = "submit";
+  form.append(fields, note, submit); editor.append(form); section.append(editor);
+  const resultView = el("div", "research-start-receipt"), status = el("p", "detail-note");
+  status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
+  const actions = el("div", "local-actions"), check = el("button", "text-button", "核对原运行"), resume = el("button", "action-button", "继续原运行");
+  check.type = resume.type = "button";
+  const openResult = el("a", "text-button", "查看两轮结果和原件 →"); openResult.href = "#/research?focus=recipe-batch";
+  const compare = el("button", "action-button", "按同等预算运行固定对照"), checkComparison = el("button", "text-button", "核对固定对照");
+  const comparisonNote = el("p", "detail-note"); comparisonNote.setAttribute("role", "status");
+  compare.type = checkComparison.type = "button";
+  actions.append(check, resume, compare, checkComparison, openResult); resultView.append(status, actions, comparisonNote); resultView.hidden = true; section.append(resultView);
+
+  let config: Obj = {}, projectId = "", marker = readMarker(), record: Obj = {}, receipt: Obj = {};
+  let busy = false, locked = true, recoverLocked = true, notFound = false, terminal = false, lookedUp = "", optionsKey = "", initialized = false;
+  let comparisonRecord: Obj | null = null, comparisonReceipt: Obj = {}, comparisonChecked = false;
+  const chosen = new Set<string>();
+  const originalPending = (): boolean => !!marker && !terminal;
+  const comparisonPending = (): boolean => !!marker?.comparisonId && !comparisonReceipt.project_id;
+  const pending = (): boolean => originalPending() || comparisonPending();
+  const recoverable = (): boolean => record.resumable === true || ["preparing", "incomplete", "interrupted"].includes(string(record.status));
+
+  function store(next: Marker | null): void {
+    marker = next;
+    try { if (marker) sessionStorage.setItem(key, JSON.stringify(marker)); else sessionStorage.removeItem(key); }
+    catch { /* Accepted requests remain available in the manager. */ }
+  }
+
+  function controls(): void {
+    const allowOriginalRetry = originalPending() && notFound && !!marker?.bodySha256;
+    fields.disabled = busy || locked || pending() && !allowOriginalRetry;
+    for (const control of originalFields) { control.disabled = !original.files?.length; control.required = !control.disabled; }
+    submit.disabled = fields.disabled || !chosen.size || !question.value.trim() || !source.files?.length;
+    submit.textContent = allowOriginalRetry ? "用原资料重试同一请求" : "授权并开始研究";
+    check.hidden = !marker || terminal; check.disabled = busy || config.enabled !== true;
+    resume.hidden = !originalPending() || !recoverable(); resume.disabled = busy || recoverLocked;
+    const batch = object(receipt.batch), steps = Array.isArray(batch.steps) ? batch.steps.map(object) : [];
+    const stoppedForMissing = receipt.status === "waiting" && object(batch.stop).code === "MISSING_EVIDENCE"
+      && steps.length > 0 && steps.every(step => step.status === "completed");
+    const comparable = config.compare_enabled === true && terminal && (receipt.status === "completed" || stoppedForMissing)
+      && hashPattern.test(string(batch.comparison_sha256));
+    compare.hidden = !comparable || !!comparisonReceipt.project_id;
+    compare.disabled = busy || (comparisonPending() ? recoverLocked || !comparisonChecked : locked);
+    compare.textContent = comparisonPending() ? "按原 ID 继续固定对照" : "按同等预算运行固定对照";
+    checkComparison.hidden = !comparisonPending(); checkComparison.disabled = busy;
+    openResult.hidden = !projectId || ![receipt.project_id, comparisonReceipt.project_id].includes(projectId);
+    openResult.textContent = comparisonReceipt.project_id ? "查看固定与接续对照 →" : "查看两轮结果和原件 →";
+    resultView.hidden = !status.textContent;
+  }
+
+  async function attachment(): Promise<Obj | null> {
+    const file = original.files?.[0]; if (!file) return null;
+    if (!file.size || file.size > 2.5 * 1024 * 1024) throw Error("请选择 2.5 MiB 内的非空原件。");
+    const locator = lines.value.trim(), [first, last = first] = locator.split("-").map(Number);
+    const declaredUrl = originalUrl.value.trim(), url = safeUrl(declaredUrl) ?? (localSourcePattern.test(declaredUrl) ? declaredUrl : null);
+    const licenseNote = license.value.trim(), claim = purpose.value.trim();
+    if (!url || !licenseNote || !claim || !Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first || last - first >= 256)
+      throw Error("请填写出处、使用说明、核对目的和最多 256 行的原件选区。");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let decoded: string;
+    try { decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+    catch { throw Error("随附原件必须是 UTF-8 文本。"); }
+    if (last > decoded.split(/\r\n?|\n/).length) throw Error("选区超出了原件实际行数。");
+    return { sources: [{ id: "run-original", file_name: file.name, bytes_base64: host.encode(bytes), url, media_type: "text/plain", license_note: licenseNote }],
+      selections: [{ id: "run-selection", source_id: "run-original", locator: { kind: "text_lines", value: locator }, claim }], remaining_questions: [] };
+  }
+
+  function showReceipt(next: Obj): void {
+    if (next.request_id !== marker?.id || !next.project_id) throw Error("回执身份待核对。请保留原请求 ID。");
+    receipt = next; terminal = true; notFound = false;
+    const selection = object(receipt.selection), outcome = string(receipt.status);
+    const title = host.methodTitle(string(selection.method_id));
+    status.textContent = `${statuses[outcome] ?? outcome} · 已选${title ? "「" + title + "」" : "配方"}。`;
+  }
+
+  function showComparison(next: Obj): void {
+    const comparison = string(object(next.batch).comparison_sha256);
+    if (next.request_id !== marker?.comparisonId || next.adaptive_request_id !== marker?.id || !next.project_id
+        || !hashPattern.test(comparison) || comparison !== object(receipt.batch).comparison_sha256)
+      throw Error("两个运行的来源、工具与起始额度有待核对。");
+    comparisonReceipt = next;
+    comparisonNote.textContent = "固定对照已保存。两次运行使用相同问题、资料、工具和起始额度。";
+  }
+
+  async function reconcileComparison(): Promise<void> {
+    if (!marker?.comparisonId) return;
+    const saved = await host.read(marker.comparisonId);
+    if (saved && object(saved.intent).request_id !== marker.comparisonId) throw Error("固定对照的记录身份有待核对。");
+    comparisonRecord = saved; comparisonChecked = true;
+    if (saved?.status === "completed") showComparison(object(saved.result));
+    else comparisonNote.textContent = saved ? "固定对照待接续。" : "尚未读到固定对照的回执，可按原 ID 核对或继续。";
+  }
+
+  async function reconcile(): Promise<void> {
+    if (!marker) return;
+    const saved = await host.read(marker.id);
+    record = saved ?? {}; notFound = !saved;
+    if (!saved) {
+      status.textContent = marker.bodySha256 ? "尚未读到原运行。可再次核对，或重新选择相同资料并用原 ID 重试。" : "尚未读到原运行。可按原 ID 再次核对。";
+      if (marker.bodySha256) editor.open = true;
+      return;
+    }
+    const intent = object(saved.intent);
+    if (intent.request_id !== marker.id) throw Error("保存记录与原 ID 不一致，需核对。");
+    const adaptiveId = string(intent.adaptive_request_id);
+    if (requestPattern.test(adaptiveId) && adaptiveId !== marker.id && adaptiveId !== marker.comparisonId) {
+      store({ id: adaptiveId, bodySha256: null, comparisonId: marker.id });
+      lookedUp = adaptiveId;
+      await reconcile();
+      return;
+    }
+    const result = object(saved.result);
+    if (saved.status === "completed" && result.request_id === marker.id) {
+      showReceipt(result);
+      const fixedId = string(saved.comparison_request_id);
+      if (requestPattern.test(fixedId)) store({ ...marker, comparisonId: fixedId });
+      if (marker?.comparisonId) await reconcileComparison();
+    }
+    else {
+      const current = string(saved.status);
+      status.textContent = `${statuses[current] ?? "原运行待核对"} · 原请求 ${marker.id}`;
+    }
+  }
+
+  async function checkOriginal(): Promise<void> {
+    if (!marker || busy) return;
+    lookedUp = marker.id; busy = true; controls();
+    try { await reconcile(); }
+    catch { status.textContent = "未取得原运行状态，可继续核对原请求。"; }
+    finally { busy = false; controls(); host.changed(); }
+  }
+
+  async function execute(route: "research-start" | "research-start-resume", body: Obj): Promise<void> {
+    try {
+      const result = await host.command(route, body);
+      if (["preparing", "incomplete", "interrupted", "needs_review"].includes(string(result.status))) await reconcile();
+      else showReceipt(result);
+      if (terminal) {
+        form.reset(); editor.open = false;
+        for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) chosen.add(checkbox.value);
+      }
+    } catch (error) {
+      try { await reconcile(); } catch { notFound = false; }
+      if (!terminal) {
+        const message = error instanceof Error ? error.message : "没有取得完整回执。";
+        if (route === "research-start" && notFound && error instanceof ResearchStartError && error.preflightRejected) {
+          store(null); notFound = false;
+          status.textContent = message + " 可修改资料或授权再提交。";
+        } else status.textContent = message + " 保留原请求核对。";
+      }
+    }
+  }
+
+  form.addEventListener("input", controls);
+  form.addEventListener("submit", event => { event.preventDefault(); void (async () => {
+    const file = source.files?.[0];
+    if (submit.disabled || !file || !form.reportValidity()) return;
+    const retrying = originalPending() && notFound;
+    const id = retrying && marker ? marker.id : host.requestId();
+    const authorization = { budget_ref: budget.value.trim(), max_tool_calls: capTools.valueAsNumber,
+      max_evidence_reads: capReads.valueAsNumber, max_actions: capActions.valueAsNumber, allowed_methods: [...chosen].sort() };
+    const submittedQuestion = question.value.trim(), knowledge = knowledgeHash.value.trim();
+    busy = true; controls();
+    try {
+      if (!file.size || file.size > Number(config.max_packet_bytes)) throw Error("请选择符合大小上限的非空资料包。");
+      const bytes = new Uint8Array(await file.arrayBuffer()), evidence = await attachment();
+      const body: Obj = { request_id: id, question: submittedQuestion,
+        source: { sha256: await host.sha256(bytes), packet_base64: host.encode(bytes) }, authorization, evidence,
+        knowledge_scope: knowledge ? { source_sha256: knowledge, document_id: null } : null };
+      const encoded = new TextEncoder().encode(JSON.stringify(body));
+      if (encoded.byteLength > Number(config.max_request_bytes)) throw Error("资料包与原件的总请求超过上传上限。");
+      const bodySha256 = await host.sha256(encoded);
+      if (retrying && bodySha256 !== marker?.bodySha256) throw Error("所选资料、问题或授权与原请求不同，需恢复原内容。");
+      if (locked) throw Error("工作台状态已变化，请先核对已有请求。");
+      store({ id, bodySha256 }); receipt = {}; record = {}; terminal = notFound = false; lookedUp = id;
+      comparisonRecord = null; comparisonReceipt = {}; comparisonChecked = false; comparisonNote.textContent = "";
+      status.textContent = "已提交本次授权，等待真实运行回执。"; controls(); host.changed();
+      await execute("research-start", body);
+    } catch (error) { status.textContent = error instanceof Error ? error.message : "资料准备未完成。"; }
+    finally { busy = false; controls(); host.changed(); }
+  })(); });
+
+  check.addEventListener("click", () => { void checkOriginal(); });
+  checkComparison.addEventListener("click", () => { void checkOriginal(); });
+  resume.addEventListener("click", () => { void (async () => {
+    if (resume.disabled || !marker || busy) return;
+    busy = true; controls();
+    try { await execute("research-start-resume", { request_id: marker.id }); }
+    finally { busy = false; controls(); host.changed(); }
+  })(); });
+
+  compare.addEventListener("click", () => { void (async () => {
+    if (compare.disabled || !marker || busy) return;
+    const adaptiveId = marker.id, fixedId = marker.comparisonId ?? host.requestId();
+    store({ ...marker, comparisonId: fixedId });
+    busy = true; controls(); host.changed();
+    comparisonNote.textContent = "已授权固定流程，等待对照回执。";
+    try {
+      const result = comparisonRecord ? await host.command("research-start-resume", { request_id: fixedId })
+        : await host.command("research-start-compare", { request_id: fixedId, adaptive_request_id: adaptiveId });
+      if (["preparing", "incomplete", "interrupted", "needs_review"].includes(string(result.status))) await reconcileComparison();
+      else showComparison(result);
+    } catch (error) {
+      try { await reconcile(); }
+      catch { comparisonChecked = false; }
+      if (!comparisonReceipt.project_id) comparisonNote.textContent = error instanceof Error ? error.message : "固定对照待核对。";
+    } finally { busy = false; controls(); host.changed(); }
+  })(); });
+
+  return { element: section, pending, setLocked(start, recover) { locked = start; recoverLocked = recover; controls(); }, update(nextConfig, project, pendingRequests = []) {
+    config = nextConfig; section.hidden = config.enabled !== true; projectId = string(project.id);
+    if (section.hidden) return;
+    if (!initialized) { editor.open = !projectId; initialized = true; }
+    question.maxLength = Number(config.max_question_chars); capTools.max = String(config.max_tool_calls);
+    capReads.max = String(config.max_evidence_reads); capActions.max = String(config.max_actions);
+    sourceHint.textContent = `支持 Matbench 钢材评分包和表格质量包。单包上限 ${Number(config.max_packet_bytes) / (1024 * 1024)} MiB。`;
+    note.textContent = "工作台会核验资料并选择配方，按反馈继续。最多使用上方授权次数。";
+    const methods = Array.isArray(config.allowed_methods) ? config.allowed_methods.filter((id): id is string => typeof id === "string") : [];
+    if (optionsKey !== JSON.stringify(methods)) {
+      optionsKey = JSON.stringify(methods); chosen.clear(); methodList.replaceChildren();
+      for (const id of methods) {
+        const row = el("label", "local-checkbox"), checkbox = el("input"); checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = checkbox.defaultChecked = true;
+        chosen.add(id);
+        checkbox.addEventListener("change", () => { if (checkbox.checked) chosen.add(id); else chosen.delete(id); controls(); });
+        row.append(checkbox, el("span", "", host.methodTitle(id))); methodList.append(row);
+      }
+    }
+    if (!marker) {
+      const pendingStart = pendingRequests.filter(item => item.command === "research_start");
+      const id = pendingStart.length === 1 ? string(pendingStart[0].request_id) : "";
+      if (requestPattern.test(id)) store({ id, bodySha256: null });
+    }
+    controls();
+    if (marker && lookedUp !== marker.id) void checkOriginal();
+  } };
+}

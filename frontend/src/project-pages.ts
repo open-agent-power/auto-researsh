@@ -13,7 +13,7 @@ const subtitles: Record<ActiveProjectPage, string> = {
 export type ProjectOperation = "action" | "evidence" | "continuation" | "model" | "recipe";
 
 export function createProjectPages(host: HTMLElement, options: {
-  shared: HTMLElement[]; management: HTMLElement[]; operations: Record<ProjectOperation, HTMLElement>; planning: HTMLElement[];
+  shared: HTMLElement[]; management: HTMLElement[]; researchStart: HTMLElement; operations: Record<ProjectOperation, HTMLElement>; planning: HTMLElement[];
   feedback: HTMLElement; agentArts: HTMLElement; recipeBatch: HTMLElement; design: HTMLElement; designLibrary: HTMLElement; experience: HTMLElement; reportButton: HTMLButtonElement;
   announce(message: string, error?: boolean): void;
 }): { update(project: Obj, context: Obj | null, readOnly?: boolean): Promise<void>; revealOperation(name: ProjectOperation, recoveryKey: string): void } {
@@ -26,6 +26,7 @@ export function createProjectPages(host: HTMLElement, options: {
   }
   const manage = el("details", "project-management content-section"), managementSummary = el("summary", "", "切换项目或创建课题");
   manage.append(managementSummary, ...options.management); panes.get("overview")?.insertBefore(manage, content.get("overview")!);
+  manage.before(options.researchStart);
   const original = el("section", "project-original-entry content-section");
   const originalLink = el("a", "text-button", "进入 P02 研究工作区 ↗"); originalLink.href = "http://127.0.0.1:18785/#/overview"; originalLink.target = "_blank"; originalLink.rel = "noopener";
   original.append(el("h2", "section-title", "原研究工作区"), el("p", "", "P02 · ChemoTopoChip：细胞与材料表面研究。该入口保留原课题五页与记录，与当前研究项目分别阅读。"), originalLink); panes.get("overview")?.append(original);
@@ -111,7 +112,7 @@ export function createProjectPages(host: HTMLElement, options: {
       else if (readOnly) {
         const empty = el("div", "empty-state"), link = el("a", "text-button", "查看保存研究与项目摘要 →"); link.href = "#/saved-study";
         empty.append(el("p", "", "只读宿主未加载当前项目页面。"), link); target.replaceChildren(empty);
-      } else target.replaceChildren(el("p", "empty-state", page === "overview" ? "尚无活动课题。展开下方入口创建或选择已有项目。" : "先在项目总览创建或选择课题；此页不会填入其他课题的示例结果。"));
+      } else target.replaceChildren(el("p", "empty-state", page === "overview" ? "尚无活动课题。可创建课题或打开已保存项目。" : "先在项目总览创建或选择课题；此页不会填入其他课题的示例结果。"));
       if (page === "outputs" && project.id) target.querySelector(".project-report-actions")!.prepend(options.reportButton);
     }
     if (readOnly) caseLink.remove();

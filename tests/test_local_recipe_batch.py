@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import urlopen
 
 import test_local_workbench_http as fixtures
 from autoresearch import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular
@@ -82,6 +83,13 @@ class LocalRecipeBatchTests(unittest.TestCase):
         self.assertEqual(artifact["action_id"], source_action_id)
         self.assertEqual(artifact["sha256"], second["response"]["result"]["child"]["result_sha256"])
         self.assertEqual(self.request(self.server, source_path.replace("/adapt/", "/fixed/"))[0], 404)
+        original_path = f"/api/local-workbench/recipe-batch/adapt/originals/{source_action_id}/original"
+        with urlopen(f"http://127.0.0.1:{self.server.server_port}{original_path}", timeout=5) as downloaded:
+            self.assertEqual(downloaded.headers.get_content_type(), "application/octet-stream")
+            self.assertEqual(downloaded.read(), base64.b64decode(body["evidence"]["sources"][0]["bytes_base64"]))
+        for wrong in (original_path.replace("/adapt/", "/fixed/"), original_path.replace(source_action_id, first["response"]["result"]["child"]["id"]),
+                      original_path.removesuffix("original") + "another"):
+            self.assertEqual(self.request(self.server, wrong)[0], 404)
         replay = self.post("recipe-batch-resume", {key: body[key] for key in ("request_id", "project_id")})
         self.assertEqual(replay, {**result, "replayed": True})
         self.assertEqual(project.status(), state)

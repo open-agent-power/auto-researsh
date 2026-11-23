@@ -524,6 +524,28 @@ def _registered_receipt(project, state, receipt_sha):
     return receipt, assets
 
 
+def _source_download(project, state, receipt_sha, source_id):
+    identifier(source_id, "source_id")
+    receipt, assets = _registered_receipt(project, state, receipt_sha)
+    source = next((item for item in receipt["sources"] if item["id"] == source_id), None)
+    _require(source is not None, "ARTIFACT_NOT_FOUND", "Source is not registered in this receipt.")
+    extension = {"application/pdf": ".pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+                 "text/plain": ".txt", "text/markdown": ".md", "text/html": ".html", "application/json": ".json",
+                 "text/csv": ".csv", "text/tab-separated-values": ".tsv"}.get(source["media_type"], ".bin")
+    return assets[source_id], source_id + extension
+
+
+def _batch_source_download(project, state, action_id, source_id):
+    identifier(source_id, "source_id")
+    artifact = snapshot_viewer._json(_artifact(project, state, action_id))
+    tool = artifact["tool_result"]
+    _require(method_registry.is_source(tool["tool_id"]), "ARTIFACT_NOT_FOUND", "This action has no captured original source.")
+    result = tool["result"]
+    _require(any(selection["source"]["id"] == source_id for selection in result["selections"]),
+             "ARTIFACT_NOT_FOUND", "This original was not read by the saved action.")
+    return _source_download(project, state, result["receipt_snapshot_sha256"], source_id)
+
+
 def _evidence_task_view(project, before):
     task = project.evidence_task()
     # An unread source proposal temporarily replaces the displayed next task.
@@ -860,8 +882,21 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     identifier(request_id)
                     return self.send_json(200, local_workspace.research_start_record(request_id), request_id + ".json")
                 if parsed.path.startswith("/api/local-workbench/recipe-batch/") and local_workspace is not None:
+                    path = parsed.path.removeprefix("/api/local-workbench/recipe-batch/")
+                    if "/originals/" in path:
+                        encoded_request, _, original = path.partition("/originals/")
+                        parts = original.split("/")
+                        _require(not parsed.query and len(parts) == 2, "INVALID_QUERY", "Use a saved batch, a completed source action and one original identifier.")
+                        try:
+                            request_id, action_id, source_id = (unquote(part, encoding="utf-8", errors="strict")
+                                                                 for part in (encoded_request, *parts))
+                        except UnicodeError:
+                            raise ResearchError("INVALID_REQUEST", "Invalid saved original identifier encoding.") from None
+                        project, state = local_workspace.recipe_batch_action_binding(request_id, action_id)
+                        raw, filename = _batch_source_download(project, state, action_id, source_id)
+                        return self.send_data(200, raw, "application/octet-stream", filename)
                     _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved recipe batch JSON identifier.")
-                    encoded, separator, action = parsed.path.removeprefix("/api/local-workbench/recipe-batch/")[:-5].partition("/artifacts/")
+                    encoded, separator, action = path[:-5].partition("/artifacts/")
                     try:
                         request_id = unquote(encoded, encoding="utf-8", errors="strict")
                         action_id = unquote(action, encoding="utf-8", errors="strict")
@@ -947,15 +982,9 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         source_id = unquote(parts[1], encoding="utf-8", errors="strict")
                     except UnicodeError:
                         raise ResearchError("INVALID_REQUEST", "Invalid source identifier encoding.") from None
-                    identifier(source_id, "source_id")
                     state = _bound_state(project, iteration_snapshot)
-                    receipt, assets = _registered_receipt(project, state, parts[0])
-                    source = next((item for item in receipt["sources"] if item["id"] == source_id), None)
-                    _require(source is not None, "ARTIFACT_NOT_FOUND", "Source is not registered in this receipt.")
-                    extension = {"application/pdf": ".pdf", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
-                                 "text/plain": ".txt", "text/markdown": ".md", "text/html": ".html", "application/json": ".json",
-                                 "text/csv": ".csv", "text/tab-separated-values": ".tsv"}.get(source["media_type"], ".bin")
-                    return self.send_data(200, assets[source_id], "application/octet-stream", source_id + extension)
+                    raw, filename = _source_download(project, state, parts[0], source_id)
+                    return self.send_data(200, raw, "application/octet-stream", filename)
                 if parsed.path == "/api/project/plan-context.json":
                     try:
                         values = parse_qs(parsed.query, keep_blank_values=True, strict_parsing=True,
