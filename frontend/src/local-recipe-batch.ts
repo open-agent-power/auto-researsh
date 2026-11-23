@@ -129,7 +129,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
       const title = string(hit.title || source.title || hit.document_id || source.document_id) || "原件";
       const entry = el("li", "");
       entry.append(href ? link(title, href, true) : el("span", "", title));
-      const position = original.kind === "text_lines" && string(original.value) ? `原件选区 ${string(original.value)} 行`
+      const position = original.kind === "text_lines" && string(original.value) ? `登记选区 ${string(original.value)} 行`
         : typeof locator.line_start === "number" ? `摘录内第 ${locator.line_start}–${locator.line_end ?? locator.line_start} 行`
         : typeof locator.page === "number" ? `第 ${locator.page} 页` : string(locator.label || locator.value || hit.anchor);
       if (position) entry.append(el("span", "detail-note", " · " + position));

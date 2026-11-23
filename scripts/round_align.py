@@ -43,7 +43,8 @@ import sys
 import time
 
 GATES = (
-    ("P2 recipe gate", "scripts/p2_recipe_check.py", []),
+    ("P2 recipe gate", "scripts/p2_recipe_check.py",
+     ["--manifest", "docs/project/workbuddy/recipe-manifest-20261122.json"]),
     ("recipe transcript", "scripts/recipe_transcript_check.py", []),
     ("blocker probe", "scripts/p2_blockers_check.py", []),
     ("W05 card", "scripts/w05_card_check.py",

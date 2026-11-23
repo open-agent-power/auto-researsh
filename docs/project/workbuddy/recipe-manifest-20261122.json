@@ -28,13 +28,12 @@
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/matbench-steels-official-20261122/score/published-score-audit.json",
-          "runs/matbench-steels-official-20261122/score-replay/published-score-audit.json",
-          "runs/p3-matbench-source-20261122/live/result.json"
+          "runs/continuous-20261123/matbench-native/verification.json",
+          "runs/continuous-20261123/matbench-native/verification-replay.json"
         ],
-        "scope": "Published predictions rescored with the original scorer; native workbench audits and records the context."
+        "scope": "Official scoring of the released predictions ran natively in a Workbench project; original Citrine source read and same-ID replay were verified. The original AMMExpress fit remains outside this result."
       },
-      "product_call_scope": "review_native",
+      "product_call_scope": "official_published_score_native",
       "blockers": [
         "Original AMMExpress fit and search were not executed."
       ],
@@ -56,18 +55,19 @@
       "min_example": "verified",
       "minimum_scope": "Original Credit Loan workflow through its predictions and fairness scores",
       "min_example_evidence": [
-        "runs/fairlearn-credit-loan-20261122/original/metrics.json",
-        "runs/fairlearn-credit-loan-20261122/original/audit.json"
+        "runs/continuous-20261123/fairlearn/original-metrics.json",
+        "runs/continuous-20261123/fairlearn/original-audit.json",
+        "runs/continuous-20261123/fairlearn/replay-audit.json"
       ],
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/fairlearn-credit-loan-20261122/original/metrics.json",
-          "runs/fairlearn-credit-loan-20261122/original/audit.json",
-          "runs/fairlearn-credit-loan-20261122/replay/audit.json",
-          "runs/fairlearn-credit-loan-20261122/workbench/reports/b16f654748793beb087258b22294d6d8239b3f56a582b6e1ca4cfc2ca383484a/manifest.json"
+          "runs/continuous-20261123/fairlearn/original-metrics.json",
+          "runs/continuous-20261123/fairlearn/replay-audit.json",
+          "runs/continuous-20261123/fairlearn/workbench-receipt.json",
+          "runs/continuous-20261123/fairlearn/hmda-workbench-receipt.json"
         ],
-        "scope": "Original example run twice, validation-selected variant computed, then held-out prediction groups counted in the workbench."
+        "scope": "Re-ran the original fixed UCI workflow twice; audited two validation-selected splits and new HMDA source identity in the workbench."
       },
       "product_call_scope": "review_native",
       "blockers": [
@@ -91,17 +91,17 @@
       "min_example": "verified",
       "minimum_scope": "One fixed benchmark suite across two releases and two run orders, with ASV comparison",
       "min_example_evidence": [
-        "runs/numpy-asv-20261122/timing-audit.json",
-        "runs/numpy-asv-20261122/asv-compare-verified.txt"
+        "runs/continuous-20261123/numpy/timing-audit.json",
+        "runs/continuous-20261123/numpy/asv-compare-verified.txt"
       ],
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/numpy-asv-20261122/timing-audit.json",
-          "runs/numpy-asv-20261122/asv-compare-verified.txt",
-          "runs/numpy-asv-20261122/workbench/reports/049a142f381f1c8127327c820a87aca236ada16b50a456166138715d388f7c0a/manifest.json"
+          "runs/continuous-20261123/numpy/timing-audit.json",
+          "runs/continuous-20261123/numpy/asv-compare-verified.txt",
+          "runs/continuous-20261123/numpy/tracked-workbench-verify.json"
         ],
-        "scope": "Official ASV timing and comparison ran against pinned releases; the workbench audits the raw timings."
+        "scope": "Measured two upstream releases in both orders and rechecked the comparison. The Linux broadcast result differed in direction from the older Windows timing."
       },
       "product_call_scope": "review_native",
       "blockers": [
@@ -160,19 +160,18 @@
       "min_example": "verified",
       "minimum_scope": "Official Job Shop minimum and constraint-triggered CP-SAT solve on fixed FT06/LA01 inputs",
       "min_example_evidence": [
-        "runs/ortools-jobshop-20261122/official-run.txt",
-        "runs/ortools-jobshop-20261122/verified-final.json"
+        "runs/continuous-20261123/ortools/official-run.txt",
+        "runs/continuous-20261123/ortools/verified-final.json"
       ],
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/ortools-jobshop-20261122/official-run.txt",
-          "runs/ortools-jobshop-20261122/verified-final.json",
-          "runs/ortools-jobshop-orlib-20261122/results-0.json",
-          "runs/ortools-jobshop-orlib-20261122/continuation/result.json",
-          "runs/ortools-jobshop-orlib-20261122/native-replay-without-solver.json"
+          "runs/continuous-20261123/ortools/verified-final.json",
+          "runs/continuous-20261123/ortools/native-receipt.json",
+          "runs/continuous-20261123/ortools/native-replay.json",
+          "runs/continuous-20261123/ortools/continuation-replay.json"
         ],
-        "scope": "The original job-shop script and the independent instances were reproduced. The project dispatch matches direct fixed-instance scheduling and preserves same-ID recovery."
+        "scope": "The official Job Shop example and fixed-input native calls ran. Same-ID replays settled without an installed solver, including the four-round feedback continuation."
       },
       "product_call_scope": "same_input_native",
       "blockers": [],
@@ -194,17 +193,17 @@
       "min_example": "verified",
       "minimum_scope": "Train and score an OpenML task under its actual folds, without publishing",
       "min_example_evidence": [
-        "runs/openml-cc18-chess-20261122/weka-retrained-v1/retrain-audit.json",
-        "runs/openml-cc18-chess-20261122/weka-retrained-replay/retrain-audit.json"
+        "runs/continuous-20261123/openml/retrain-audit.json",
+        "runs/continuous-20261123/openml/cloud-verification-summary.json"
       ],
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/openml-cc18-chess-20261122/weka-retrained-v1/retrain-audit.json",
-          "runs/openml-cc18-chess-20261122/weka-retrained-replay/retrain-audit.json",
-          "runs/openml-cc18-chess-20261122/weka-retrained-v1/workbench-with-evidence.json"
+          "runs/continuous-20261123/openml/retrain-audit.json",
+          "runs/continuous-20261123/openml/workbench-receipt.json",
+          "runs/continuous-20261123/openml/cloud-verification-summary.json"
         ],
-        "scope": "Both public classifiers were refitted across the ten official folds. The workbench consumes the actual refit predictions, confirms groups and reads the Weka evidence."
+        "scope": "Retrained the two published Weka configurations on the OpenML folds; the saved-prediction workbench replay independently audited the same rows."
       },
       "product_call_scope": "review_native",
       "blockers": [
@@ -265,13 +264,10 @@
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/data-to-paper-social-network-20261122/trace-v4/trace-summary.json",
-          "runs/data-to-paper-social-network-20261122/trace-replay/trace-summary.json",
-          "runs/data-to-paper-social-network-20261122/supplement-dcd6ff7/archive-audit-stats-final.json",
-          "runs/data-to-paper-social-network-20261122/supplement-dcd6ff7/v0-regression-replay.json",
-          "runs/data-to-paper-social-network-20261122/published-workbench-verified/workflow-result.json"
+          "runs/continuous-20261123/data-to-paper/b1-stage-receipt.json",
+          "runs/continuous-20261123/data-to-paper/b1-stage-replay.json"
         ],
-        "scope": "Both manuscripts and links were audited. Original B1 statistics and V0 regressions were reproduced using one pinned member file. Native project source reads led to a grouped comparison and recovery."
+        "scope": "Archived B1 exploration, analysis and table stages executed through the historical upstream runners. The full original model and citation session remains unavailable."
       },
       "product_call_scope": "review_native",
       "blockers": [
@@ -298,11 +294,9 @@
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/agent-laboratory-reference-plan-20261122/live-v4/summary.json",
-          "runs/agent-laboratory-reference-plan-20261122/evidence-continuation/summary.json",
-          "runs/agent-laboratory-reference-plan-20261122/workbench/reports/41e93a3fff7d74b59bac7df9b2061f2161ffd1404a7de807871154d7947af614/manifest.json"
+          "runs/continuous-20261123/agent-laboratory/evaluator-receipt.json"
         ],
-        "scope": "The original planning stage and local model executed; the workbench reads raw wrong choices and evidence-bound follow-up outcomes."
+        "scope": "Pinned MATH-500, upstream configuration parsing, and offline original answer scoring were verified on the new cloud. The historical planning and write-side workflow is a separate local receipt."
       },
       "product_call_scope": "review_native",
       "blockers": [
@@ -326,16 +320,18 @@
       "min_example": "verified",
       "minimum_scope": "Run the official M4 Hourly scorer on the pinned public predictions",
       "min_example_evidence": [
-        "runs/w03-m4-project-3tgjsb9p/comparison-verification.json",
-        "runs/oks-m4-demo-20261122/m4-oks-receipt.json"
+        "runs/continuous-20261123/m4/esrnn118-direct.json",
+        "runs/continuous-20261123/m4/fforma245-direct.json",
+        "runs/continuous-20261123/m4/fresh-score-comparison.json"
       ],
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/w03-m4-project-3tgjsb9p/comparison-verification.json",
-          "runs/oks-m4-demo-20261122/m4-oks-receipt.json"
+          "runs/continuous-20261123/m4/fresh-score-comparison.json",
+          "runs/continuous-20261123/m4/esrnn118-first.json",
+          "runs/continuous-20261123/m4/fforma245-first.json"
         ],
-        "scope": "Both original scoring runs agree with the registered project invocation, request replay and report. No refit is required for a scoring recipe."
+        "scope": "Both official scores were recomputed directly and in native projects with identically pinned inputs; original requests replayed and their four report files passed checks."
       },
       "product_call_scope": "same_input_native",
       "blockers": [],
