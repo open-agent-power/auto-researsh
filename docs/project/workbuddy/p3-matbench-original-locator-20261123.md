@@ -24,3 +24,20 @@ PYTHONPATH=src MATBENCH_ORIGINAL_LOCATOR_INPUTS="$r" \
 ```
 
 实际重新启动命令后，最大误差定位回执逐字节相同。原追溯脚本迁移复用匹配代码后，输出逐字节相同，仍为 156 条零匹配、152 条唯一匹配、4 条多重匹配。改写某条公开预测并重新封存外层指纹的控制仍被固定预测摘要拦下。
+
+## 原件读取后的字段核对
+
+`verify_saved_matbench_fields` 使用宿主已保存的项目快照、原件读取工件、映射收据和原始字节，连同定位回执，核对固定五折预测的最大误差样本。定位回执中的动作、方案、行和 JSON Pointer 必须与已保存评分、来源动作及原文一致。
+
+- `fields.yield_strength` 保存 **1233.3 MPa**，原值在 `/542/properties/0/scalars`。
+- `fields.temperature` 保存 **816 °C**，原值在 `/542/properties/0/conditions/0/scalars`，属于同一屈服强度属性附带的条件。
+- `citation` 绑定原文 SHA-256、51047–51141 行、已保存的评分及原件读取动作。`interpretation` 同时保留工艺或试验阶段与试样身份待证。
+
+独立项目在同一原版 Citrine 档案实际读取 `/83`。该条也有 816 °C，实测屈服强度为 2356.4 MPa；以它提交目标样本的字段核对返回 `identity_unconfirmed`，没有字段投影或引用。改写原件 SHA 同样等待；已核原件上的错误单位和数值主张返回 `rejected`。这些核对的新增工具动作和新增来源动作均为 0。
+
+用保存了 `preview-stock.json` 和 `manager/` 的真实项目复核。`manager/` 中需有同项目已完成的源动作。
+
+```bash
+PYTHONPATH=src MATBENCH_FIELD_VERIFICATION_INPUTS="$r" \
+  python -B -m unittest discover -s tests -p test_matbench_field_verification.py
+```
