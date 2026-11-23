@@ -33,11 +33,15 @@ _EXCEPTION_BRANCH = re.compile(r"\b(?:unless|in\s+which\s+case)\b", re.I)
 _RELATIONS = {
     "no later than": "lte", "not later than": "lte", "not to exceed": "lte", "does not exceed": "lte",
     "no more than": "lte", "not more than": "lte", "at most": "lte", "within": "lte",
+    "no greater than": "lte", "not greater than": "lte", "no longer than": "lte", "not longer than": "lte",
     "no less than": "gte", "not less than": "gte", "at least": "gte",
+    "no fewer than": "gte", "not fewer than": "gte", "no shorter than": "gte", "not shorter than": "gte",
     "less than": "lt", "fewer than": "lt", "shorter than": "lt",
     "more than": "gt", "longer than": "gt", "greater than": "gt", "exceeds": "gt",
 }
 _RELATION_PREFIX = re.compile(r"\b(" + "|".join(r"\s+".join(phrase.split()) for phrase in _RELATIONS) + r")\s+$", re.I)
+# Preserve explicit negation; an unrecognized nearby negation leaves the relation unresolved.
+_NEGATED_RELATION_CONTEXT = re.compile(r"\b(?:no|not|never|cannot|without)(?:[ \t]+[a-z]+){0,3}[ \t]+$", re.I)
 _SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 
 
@@ -233,7 +237,7 @@ def _verify_quantity(extraction, claim):
     origin = extraction["start_char"]
     if "relation" in claim:
         marker = _RELATION_PREFIX.search(sentence[:match.start()])
-        if marker is None:
+        if marker is None or _NEGATED_RELATION_CONTEXT.search(sentence[:marker.start()]):
             return {**_wait("duration_relation_unstated"), **decision}
         phrase = " ".join(marker[1].casefold().split())
         observed = _RELATIONS[phrase]

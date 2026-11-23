@@ -31,12 +31,15 @@ class SavedSourceClaimTests(unittest.TestCase):
             "paid leave is 8 hours.\r\n"
             "On a written request, confirmation is due within five business days, absent severe weather.\r\n"
             "On an oral request, written confirmation uses the next cycle, unless the next cycle starts less than one week after the request, in which case confirmation is due on the subsequent cycle.\r\n"
+            "After an outage, archives are retained for no greater than 12 months.\r\n"
+            "For restoration, a reviewer retains reports for no fewer than 6 weeks.\r\n"
+            "For a review, an auditor cannot assume it is more than two months.\r\n"
         )
         self.original = self.text.encode()
         body = evidence_fixtures.LocalEvidenceTests.body(self)
         body["sources"][0]["bytes_base64"] = base64.b64encode(self.original).decode()
         locators = {"overtime": "2", "ambiguous": "3", "fraction": "4", "mismatch": "5", "overflow": "6", "split": "7-8",
-                    "absence": "9", "exception": "10"}
+                    "absence": "9", "exception": "10", "comparisons": "11-13"}
         body["selections"] = [{**body["selections"][0], "id": name, "locator": {"kind": "text_lines", "value": line}}
                               for name, line in locators.items()]
         registered = self.manager.register_evidence(body)
@@ -126,6 +129,21 @@ class SavedSourceClaimTests(unittest.TestCase):
         self.assertEqual((unspecified["status"], unspecified["reason"], unspecified["span"]), ("waiting", "duration_relation_unstated", None))
         self.assertNotIn("source_relation", self.verify("exception", claim=claim))
         self.assertEqual(self.project.status(), self.state)
+
+    def test_relation_keeps_its_negation_and_waits_on_an_unknown_negated_form(self):
+        for amount, unit, condition, anchor, relation, wrong, quote in (
+            (12, "month", "after an outage", "archives are retained", "lte", "gt", "no greater than 12 months"),
+            (6, "week", "for restoration", "a reviewer retains reports", "gte", "lt", "no fewer than 6 weeks"),
+        ):
+            with self.subTest(claim=quote):
+                claim = {"proposal": [amount, unit], "conditions": [condition], "claim_anchors": [anchor]}
+                accepted = self.verify("comparisons", claim={**claim, "relation": relation})
+                rejected = self.verify("comparisons", claim={**claim, "relation": wrong})
+                self.assertEqual((accepted["status"], accepted["relation_text"]), ("supported", quote))
+                self.assertEqual((rejected["status"], rejected["reason"]), ("rejected", "duration_relation_mismatch"))
+        unknown = self.verify("comparisons", claim={"proposal": [2, "month"], "conditions": ["for a review"],
+                              "claim_anchors": ["an auditor"], "relation": "gt"})
+        self.assertEqual((unknown["status"], unknown["reason"], unknown["span"]), ("waiting", "duration_relation_unstated", None))
 
     def test_tamper_or_unknown_action_never_yields_a_citation(self):
         rewrites = {"locator": {"kind": "text_lines", "value": "3"},
