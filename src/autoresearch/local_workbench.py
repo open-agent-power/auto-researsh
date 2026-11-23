@@ -635,10 +635,13 @@ class LocalWorkbench:
                 for row in con.execute("SELECT id,digest,record FROM requests WHERE command=? ORDER BY rowid DESC LIMIT 8", (command,)):
                     record = tabular._parse(row["record"].encode("utf-8"))
                     self._check_batch_record(record, row["digest"])
-                    collection.append({"request_id": row["id"], "project_id": record["body"]["project_id"],
-                                       "status": (record.get("result") or {}).get("status", record["status"]),
-                                       "record_status": record["status"], "body": self._batch_public_body(record["body"]),
-                                       "result": copy.deepcopy(record["result"])})
+                    item = {"request_id": row["id"], "project_id": record["body"]["project_id"],
+                            "status": (record.get("result") or {}).get("status", record["status"]),
+                            "record_status": record["status"], "body": self._batch_public_body(record["body"]),
+                            "result": copy.deepcopy(record["result"])}
+                    if "deferred_matbench" in record["intent"]:
+                        item["resume_via_research_start"] = True
+                    collection.append(item)
             continuations = []
             for row in con.execute("SELECT id,digest,record FROM requests WHERE command='continue' ORDER BY rowid DESC LIMIT 8"):
                 record = tabular._parse(row["record"].encode("utf-8"))
