@@ -1,0 +1,272 @@
+"""Resolve an approved GovInfo entry with real local OKS before native research start."""
+
+from base64 import b64encode
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+import os
+import re
+import selectors
+import subprocess
+from time import monotonic
+from xml.etree import ElementTree
+
+from . import tabular_quality_adapter as tabular, workbench_recipe_batch as recipes, workbench_research_start as start
+from .contracts import ResearchError, fingerprint, identifier
+from .research_project import require
+from .research_recipe import parse_json
+from .source_evidence_adapter import _read_file
+
+
+OKS_VERSION = "oks 0.6.23"
+RECALL_LIMIT = 4
+MAX_RECALL_BYTES = 256 * 1024
+MAX_ARCHIVE_BYTES = 32 * 1024 * 1024
+MAX_EXCERPT_BYTES = 60_000
+MAX_CARD_BYTES = 32_768
+MAX_CATALOG_BYTES = 128 * 1024
+TIMEOUT_SECONDS = 20
+_SCHEMA = "local-oks-source-resolution-v1"
+_SECTION = re.compile(r"(?<![\w.])\d{1,4}\.\d+(?![\d.])(?:[ \t]*\([a-z0-9]+\))*", re.I)
+_YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+_TITLE = re.compile(r"\btitle\s+(\d+)\b", re.I)
+_CFR_TITLE = re.compile(r"\b(\d{1,3})\s+C\.?\s*F\.?\s*R\.?(?=\W|$)", re.I)
+_PART = re.compile(r"\bpart\s+(\d+)\b", re.I)
+_VOLUME = re.compile(r"\b(?:vol\.?|volume)\s*(\d+)\b", re.I)
+
+
+def _sha(raw):
+    return sha256(raw).hexdigest()
+
+
+def _encode(raw):
+    return b64encode(raw).decode("ascii")
+
+
+def _text(node):
+    return " ".join("".join(node.itertext()).split()) if node is not None else ""
+
+
+@dataclass(frozen=True)
+class RecipeCard:
+    recipe_id: str
+    wiki_path: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class GovInfoEntry:
+    edition: int
+    title: int
+    volume: int
+    section: str
+    archive_path: str
+    archive_sha256: str
+    raw_path: str
+    raw_sha256: str
+    native_packet_path: str
+    native_packet_sha256: str
+    recipe_cards: tuple[RecipeCard, ...]
+
+    @property
+    def archive_url(self):
+        return (f"https://www.govinfo.gov/bulkdata/CFR/{self.edition}/title-{self.title}/"
+                f"CFR-{self.edition}-title{self.title}-vol{self.volume}.xml")
+
+
+@dataclass(frozen=True)
+class Resolution:
+    receipt: dict
+    materials: dict | None = None
+    raw_recall: dict | None = None
+
+    def start_body(self, request_id, authorization):
+        """Prepare the existing start contract for an explicit caller-supplied grant."""
+        identifier(request_id)
+        require(self.materials is not None, "OKS_ENTRY_UNRESOLVED", "Resolve the approved source before starting research.")
+        return {"request_id": request_id, "question": self.receipt["question"],
+                "authorization": authorization, **self.materials}
+
+
+def _check_scope(question, entry):
+    sections = {re.sub(r"\s+", "", match.group()) for match in _SECTION.finditer(question)}
+    explicit = ((_YEAR, entry.edition), (_TITLE, entry.title), (_CFR_TITLE, entry.title),
+                (_VOLUME, entry.volume), (_PART, entry.section.split(".")[0]))
+    return sections == {entry.section} and all(set(pattern.findall(question)) <= {str(value)} for pattern, value in explicit)
+
+
+def _bounded_command(args, cwd, *, byte_limit):
+    deadline = monotonic() + TIMEOUT_SECONDS
+    env = {"OKS_ROOT": str(cwd), "PYTHONUTF8": "1"}
+    with subprocess.Popen(args, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as process, selectors.DefaultSelector() as output:
+        output.register(process.stdout, selectors.EVENT_READ)
+        raw = bytearray()
+        try:
+            while output.select(timeout=max(0, deadline - monotonic())):
+                block = os.read(process.stdout.fileno(), min(8192, byte_limit - len(raw) + 1))
+                if not block:
+                    break
+                raw.extend(block)
+                require(len(raw) <= byte_limit, "OKS_RESPONSE_TOO_LARGE", "Local OKS exceeded its output ceiling.")
+            else:
+                raise ResearchError("OKS_TIMEOUT", "Local OKS exceeded its time ceiling.")
+            status = process.wait(timeout=max(0, deadline - monotonic()))
+            require(status == 0, "OKS_FAILED", "Local OKS returned an error.")
+            return bytes(raw)
+        except subprocess.TimeoutExpired:
+            raise ResearchError("OKS_TIMEOUT", "Local OKS exceeded its time ceiling.") from None
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def _hit(channel, item, default):
+    return (item.get("schema_version") == "recall-hit/v1" and item.get("channel") == channel
+            and type(item.get("rank")) is int and 1 <= item["rank"] <= RECALL_LIMIT
+            and item.get("uri") == "oks://" + default)
+
+
+class LocalOKSSourceCatalog:
+    """Trusted startup configuration. Lookup callers provide an entry ID and question."""
+
+    def __init__(self, *, kb_root, executable, executable_sha256, entries):
+        require(os.name == "posix", "OKS_HOST_UNSUPPORTED", "Use the reviewed POSIX host for local OKS.")
+        self.root = Path(kb_root).absolute()
+        self.executable = Path(executable).absolute()
+        self.executable_sha256 = executable_sha256
+        self.entries = dict(entries)
+        self._check_executable()
+        require(_bounded_command([str(self.executable), "--version"], self.root, byte_limit=128).strip()
+                == OKS_VERSION.encode(), "OKS_VERSION_MISMATCH", "Select the reviewed local OKS version.")
+
+    @classmethod
+    def open(cls, catalog_path, executable):
+        """Load an administrator-selected manifest. Asset paths are relative to it."""
+        catalog = Path(catalog_path).absolute()
+        record = parse_json(_read_file(catalog, MAX_CATALOG_BYTES), maximum=MAX_CATALOG_BYTES,
+                            code="OKS_INVALID_CATALOG")
+        require(set(record) == {"schema_version", "executable_sha256", "entries"}
+                and record["schema_version"] == "local-oks-source-catalog-v1"
+                and type(record["entries"]) is dict and 1 <= len(record["entries"]) <= 32,
+                "OKS_INVALID_CATALOG", "Use a bounded, administrator-approved catalog.")
+        try:
+            entries = {}
+            for name, item in record["entries"].items():
+                identifier(name, "entry_id")
+                cards = tuple(RecipeCard(**card) for card in item["recipe_cards"])
+                entry = GovInfoEntry(**{**item, "recipe_cards": cards})
+                require(all(type(value) is int and 1 <= value <= 2099 for value in (entry.edition, entry.title, entry.volume))
+                        and type(entry.section) is str and re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,12}", entry.section) is not None,
+                        "OKS_INVALID_CATALOG", "The approved GovInfo coordinate is malformed.")
+                entries[name] = entry
+        except (KeyError, TypeError, ValueError):
+            raise ResearchError("OKS_INVALID_CATALOG", "Malformed approved catalog entry.") from None
+        return cls(kb_root=catalog.parent, executable=executable, executable_sha256=record["executable_sha256"], entries=entries)
+
+    def _check_executable(self):
+        require(_sha(_read_file(self.executable, MAX_CARD_BYTES)) == self.executable_sha256,
+                "OKS_EXECUTABLE_CHANGED", "The host-approved OKS launcher changed.")
+
+    def _file(self, path, expected_sha256, limit, prefix=None):
+        relative = PurePosixPath(path)
+        require(relative.parts and not relative.is_absolute() and ".." not in relative.parts and "\\" not in path and ":" not in path
+                and relative.as_posix() == path and (prefix is None or relative.parts[0] == prefix),
+                "OKS_UNSAFE_PATH", "The configured asset path is outside the approved catalog.")
+        raw = _read_file(self.root.joinpath(*relative.parts), limit)
+        require(_sha(raw) == expected_sha256, "OKS_ASSET_CHANGED", "The configured source or recipe digest changed.")
+        return raw
+
+    def _recall(self, question):
+        self._check_executable()
+        arguments = [str(self.executable), "recall", "--search-backend", "native", "--goal", "none",
+                     "--limit", str(RECALL_LIMIT), "--format", "json", "--", question]
+        raw = _bounded_command(arguments, self.root, byte_limit=MAX_RECALL_BYTES)
+        value = parse_json(raw, maximum=MAX_RECALL_BYTES, code="OKS_INVALID_RESPONSE")
+        require(value.get("schema_version") == "recall-response/v1" and value.get("query") == question
+                and value.get("limit") == RECALL_LIMIT and type(value.get("goal")) is dict
+                and value["goal"].get("mode") == "none", "OKS_INVALID_RESPONSE", "Unexpected local OKS response identity.")
+        for channel in ("episodic", "knowledge"):
+            rows = value.get(channel)
+            require(type(rows) is list and len(rows) <= RECALL_LIMIT and all(type(item) is dict for item in rows),
+                    "OKS_INVALID_RESPONSE", "Unexpected local OKS result channels.")
+        return value
+
+    def _original(self, entry, raw_hit):
+        archive = self._file(entry.archive_path, entry.archive_sha256, MAX_ARCHIVE_BYTES)
+        document = ElementTree.fromstring(archive)
+        title = _text(document.find("./FMTR/TITLEPG/TITLENUM"))
+        date = _text(document.find("./FMTR/TITLEPG/DATE"))
+        require(title == f"Title {entry.title}" and str(entry.edition) in _YEAR.findall(date),
+                "OKS_WRONG_ARCHIVE", "The fixed GovInfo title or annual edition differs.")
+        number = f"§ {entry.section}"
+        sections = [node for node in document.iter("SECTION") if _text(node.find("SECTNO")) == number]
+        require(len(sections) == 1, "OKS_SOURCE_MISSING", "The archive does not uniquely identify the approved section.")
+        section = sections[0]
+        heading = _text(section.find("SUBJECT")) or _text(section.find("RESERVED"))
+        raw = self._file(entry.raw_path, entry.raw_sha256, MAX_EXCERPT_BYTES, "raw")
+        quote = f"# {number} {heading}"
+        require(bool(heading) and raw == (quote + "\n").encode() and type(raw_hit.get("snippet")) is str
+                and quote.casefold() in raw_hit["snippet"].casefold(), "OKS_WRONG_SOURCE", "OKS Raw differs from the exact original heading.")
+        return raw, quote
+
+    def resolve(self, *, entry_id, question):
+        identifier(entry_id, "entry_id")
+        require(type(question) is str and 1 <= len(question) <= 512 and question.strip() == question
+                and not any(ord(char) < 32 for char in question), "INVALID_REQUEST", "Provide one bounded research question.")
+        receipt = {"schema_version": _SCHEMA, "entry_id": entry_id, "question": question,
+                   "oks_version": OKS_VERSION, "lookup_limit_per_channel": RECALL_LIMIT, "lookup_count": 0}
+        entry = self.entries.get(entry_id)
+        if entry is None:
+            return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNKNOWN"})
+        if not _check_scope(question, entry):
+            return Resolution({**receipt, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH",
+                               "required_section": entry.section})
+        recall = None
+        try:
+            receipt["lookup_count"] = 1
+            recall = self._recall(question)
+            return self._resolved(entry, receipt, recall)
+        except ResearchError as error:
+            return Resolution({**receipt, "status": "waiting", "code": error.code}, raw_recall=recall)
+        except (OSError, ValueError, ElementTree.ParseError):
+            return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNAVAILABLE"}, raw_recall=recall)
+
+    def _resolved(self, entry, receipt, recall):
+        matches = [item for item in recall["episodic"] if _hit("episodic", item, entry.raw_path)
+                   and item.get("type") == "raw" and item.get("source_path") == entry.raw_path]
+        require(len(matches) == 1, "OKS_SOURCE_MISSING", "OKS did not return the exact authorized Raw excerpt.")
+        raw, quote = self._original(entry, matches[0])
+        packet = self._file(entry.native_packet_path, entry.native_packet_sha256, start.MAX_PACKET_BYTES)
+        native = tabular.load_source(packet)
+        require(native["spec"]["source_url"] == entry.archive_url
+                and native["spec"]["provenance"]["origin_sha256"] == entry.archive_sha256,
+                "OKS_WRONG_PACKET", "The native source packet belongs to a different archive.")
+        primary = recipes.PRIMARY_RECIPES[tabular.TOOL_ID]
+        require(tuple(card.recipe_id for card in entry.recipe_cards) == (primary, recipes.SOURCE_REVIEW),
+                "OKS_RECIPE_UNREVIEWED", "Only the two reviewed native dispatch references may be used.")
+        references = []
+        for card in entry.recipe_cards:
+            hits = [hit for hit in recall["knowledge"] if _hit("knowledge", hit, card.wiki_path)
+                    and hit.get("type") == "strategy" and hit.get("slug") == card.recipe_id]
+            require(len(hits) == 1, "OKS_RECIPE_MISSING", "OKS did not return the reviewed native recipe reference.")
+            content = self._file(card.wiki_path, card.sha256, MAX_CARD_BYTES, "wiki").decode()
+            require(card.recipe_id in content and type(hits[0].get("body_preview")) is str
+                    and card.recipe_id in hits[0]["body_preview"] and hits[0]["body_preview"].strip() in content,
+                    "OKS_RECIPE_CHANGED", "The returned recipe text differs from its approved local card.")
+            references.append({"recipe_id": card.recipe_id, "uri": hits[0]["uri"], "card_sha256": card.sha256, "rank": hits[0]["rank"]})
+        source_id = receipt["entry_id"]
+        locator = {"kind": "text_lines", "value": "1"}
+        material = {"source": {"sha256": entry.native_packet_sha256, "packet_base64": _encode(packet)},
+                    "knowledge_scope": {"document_id": None, "source_sha256": entry.raw_sha256},
+                    "evidence": {"sources": [{"id": source_id, "file_name": PurePosixPath(entry.raw_path).name,
+                        "bytes_base64": _encode(raw), "url": entry.archive_url, "media_type": "text/plain",
+                        "license_note": "Public annual GovInfo CFR. The excerpt projects the exact section heading."}],
+                        "selections": [{"id": "oks-govinfo-heading", "source_id": source_id,
+                            "locator": locator, "claim": "Read the original heading for the approved section."}],
+                        "remaining_questions": []}}
+        ready = {**receipt, "status": "ready", "source": {"archive_url": entry.archive_url, "archive_sha256": entry.archive_sha256,
+                    "section": entry.section, "quote": quote, "source_sha256": entry.raw_sha256, "uri": matches[0]["uri"],
+                    "locator": locator, "native_packet_sha256": entry.native_packet_sha256},
+                 "reviewed_recipes": references}
+        return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, material, recall)
