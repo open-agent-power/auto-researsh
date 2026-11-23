@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 # Import the fixed readers before _runtime_sources() snapshots startup code.
 from . import research_methods, snapshot_viewer, method_registry, stored_project_summary, stored_project_history, saved_study_capsule, tabular_quality_feedback, tabular_quality_conditions, tabular_quality_plan
+from . import matbench_original_preview
 from .contracts import ResearchError, fingerprint, identifier
 from . import workbench_research_library as research_library
 from .project_knowledge import POINTS
@@ -734,6 +735,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/research-start-resume": "resume_research_start",
                             "/api/local-workbench/research-start-compare": "compare_research_start",
                             "/api/local-workbench/research-start-supply": "supply_research_start",
+                            "/api/local-workbench/research-start-supply-preview": "preview_matbench_original",
                             "/api/local-workbench/research-start-supply-resume": "resume_research_supply",
                             "/api/local-workbench/continue": "continue_research",
                             "/api/local-workbench/staged-continue": "continue_staged",
@@ -762,8 +764,10 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 limit = MAX_LOCAL_EVIDENCE_REQUEST_BYTES if parsed.path == "/api/local-workbench/evidence" else MAX_LOCAL_REQUEST_BYTES
                 if parsed.path == "/api/local-workbench/verify-source-claim":
                     limit = 8192
-                if parsed.path == "/api/local-workbench/research-start-library":
+                elif parsed.path == "/api/local-workbench/research-start-library":
                     limit = research_library.MAX_REQUEST_BYTES
+                elif parsed.path == "/api/local-workbench/research-start-supply-preview":
+                    limit = matbench_original_preview.MAX_REQUEST_BYTES
                 _require(0 < length <= limit, "INPUT_TOO_LARGE", "Local request exceeds the input limit.")
                 self.connection.settimeout(10)
                 self._request_body_read = True
@@ -775,6 +779,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     result = _verify_project_source_claim(binding, body)
                 elif command == "start_research_library":
                     result = local_workspace.start_research_library(body, catalog=research_catalog)
+                elif command == "preview_matbench_original":
+                    result = matbench_original_preview.preview(local_workspace, body, artifact_reader=_artifact)
                 elif command in ("model_advance", "model_plan_advance"):
                     _require(claude_executable is not None, "MODEL_DISABLED", "Host model selection was not enabled.")
                     result = getattr(local_workspace, command)(body, executable=claude_executable)

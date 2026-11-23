@@ -500,3 +500,5 @@ Matbench 新项目和固定伴随项目会在受理前验证评分环境。`MATB
 自主运行因 `MISSING_EVIDENCE` 等待时，启用原项目，再向 `POST /api/local-workbench/research-start-supply` 提交 `request_id`、`adaptive_request_id` 与 `evidence`。`evidence` 使用上文的原件和定位格式，只接受一份与原授权 `knowledge_scope.source_sha256` 精确一致的文件。工作台核对等待快照及剩余授权，在同一个项目内读取原件一次。首轮工件、原回执及原来用掉的额度继续用于核对；接续回执的 `batch.usage` 是这次用量，`batch.budget` 是项目累计。
 
 原等待授权可受理一次补交。原 `research-start/<request_id>.json` 会带 `supply_request_id`，保存的运行结果继续按原快照读取。`GET /api/local-workbench/research-start-supply/<request_id>.json` 返回补交状态；`POST /api/local-workbench/research-start-supply-resume` 只需原补交 `request_id`。项目已变化、SHA 不符或没有剩余原件读取授权时，提交不会产生补交意图。有运行结果待核时，原请求停在 `EXECUTION_UNKNOWN`，使用原记录对账。
+
+Matbench 原项目处于上述等待状态时，可以先调用 `POST /api/local-workbench/research-start-supply-preview`。输入只含 `adaptive_request_id`、`original_base64` 和 `companion_base64`，分别对应完整 Citrine v3 与 Figshare companion。服务从活跃项目的封存首轮工件定位最大误差的原件。`selection_ready` 提供 `evidence_template`，其中 `source` 带来源字段，`selections` 带唯一选区，`remaining_questions` 保留待证点。将原件字节合入 `source.bytes_base64` 后，组成普通补交格式。多重或缺失匹配维持 `waiting`。预览只读原回执、工件与输入，实际原件读取继续走原授权的补交流程。 [定位及实测](project/workbuddy/p3-matbench-original-locator-20261123.md)

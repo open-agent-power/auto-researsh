@@ -143,3 +143,16 @@ class LocalResearchSupplyTests(unittest.TestCase):
         error = self.post("research-start-supply", body, code=409, error="SUPPLY_NOT_AVAILABLE")
         self.assertTrue(error["preflight_rejected"])
         self.receipt(body["request_id"], code=404)
+
+    def test_locator_preview_is_discoverable_and_reads_only_native_matbench(self):
+        adaptive, _ = self.waiting()
+        before = self.receipt(adaptive["request_id"], route="research-start")
+        project, _ = self.manager.binding()
+        snapshot = project.status()
+        discovery = self.request(self.server, "/api/local-workbench")[1]["research_start"]
+        self.assertTrue(discovery["matbench_locator_enabled"])
+        body = {"adaptive_request_id": adaptive["request_id"], "original_base64": "", "companion_base64": ""}
+        self.post("research-start-supply-preview", body, code=409, error="SUPPLY_NOT_AVAILABLE")
+        self.post("research-start-supply-preview", {**body, "row_id": "mb-steels-101"}, code=400, error="INVALID_REQUEST")
+        self.assertEqual(self.receipt(adaptive["request_id"], route="research-start"), before)
+        self.assertEqual(project.status(), snapshot)
