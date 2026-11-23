@@ -95,7 +95,7 @@ P2 现行门禁核到 10 张实际调用、6 张完整最小例和 2 张同输�
 主控与上游、接入、独审和检索评测成员接续 `75b1048`。新云电脑从固定公开原件重建可复跑项目。旧 Windows 运行目录、配额原账和平台控制台材料仍按原有身份归档。定时复核按北京时间从 18:42 启动，首个计划触发为 21:42。
 
 1. **P1** · M4 两个预测提交已从原输入直跑与项目内复算，六个指标一致，两个原请求重放。BEIR 已实跑原 Elasticsearch 和评分，三次排名逐字节一致。 [BEIR 复跑与旧版本失败](w04-beir-scifact-official-20261123.md)
-2. **P2** · BEIR 补齐原后端。Matbench 原生评分与原档接续已验，AMMExpress 原训练待验。data-to-paper B1 回放了原探索、分析及两张表，历史原模型、引用及写作回放待件。Agent Laboratory 完成原解析和 500 题评分，完整 YAML 仍待有界运行资源。 [配方索引](recipe-library-index-20261120.md) · [B1 回放](w04-data-to-paper-b1-replay-20261123.md) · [Agent Laboratory 实测](w04-agent-laboratory-math500-preflight-20261123.md)
+2. **P2** · BEIR 补齐原后端。Matbench 原生评分与原档接续已验，原 AMMExpress 官方单折的新有界训练已跑，归档搜索条件另行核对。data-to-paper B1 回放了原探索、分析及两张表，历史原模型、引用及写作回放待件。Agent Laboratory 完成原解析和 500 题评分，完整 YAML 仍待有界运行资源。 [配方索引](recipe-library-index-20261120.md) · [B1 回放](w04-data-to-paper-b1-replay-20261123.md) · [Agent Laboratory 实测](w04-agent-laboratory-math500-preflight-20261123.md)
 3. **P3** · 工作台一次授权后按反馈跑两轮，原请求与用量可恢复。Matbench 实际复算后定位最大误差并读原 Citrine；固定和接续对照可并排查看。Fairlearn 已在独立 HMDA 数据核验误差分项和旧来源错配。FCC 独立题中范围识别少一次读证，严格命中持平，排序默认保持。 [材料两轮和对照](p3-recipe-workbench-20261123.md) · [公平性跨数据集](p3-fairlearn-cross-dataset-20261123.md) · [FCC 新卷](govinfo-scope-field-title47-20261123.md)
 4. **P4** · 固定源码 wheel 已在干净环境读取实跑工件、前端与报告。云端材料工作流的真实运行、实时 OKS、原生平台回流和参赛材料原件纳入后续验收。 [干净安装与待件](p4-local-reproducibility-20261123.md)
 

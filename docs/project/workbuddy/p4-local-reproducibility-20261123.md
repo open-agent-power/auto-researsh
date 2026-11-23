@@ -33,3 +33,5 @@ uv pip check --python "$release/venv/bin/python"
 ## 平台和材料证据
 
 GovInfo 教育卷本机重建过两次代码节点和输入，固定原件的 SHA-256 与前轮一致，两次输出逐字节一致。带原文的两臂均取回 § 32.3 的 30 天规定，留出原文的控制等待且未追加读取。现有报告记载历史 AgentArts 试跑和 39 秒录像。该录像、原控制台结果、队伍 Word 和团队合照未随此次源码克隆迁入。平台实时 OKS、原生回执自动回流及本期材料课题的云端运行仍待平台证据。 [历史 AgentArts 演示与材料](govinfo-education-demo-20261122.md) · [团队提交验收](../../research/submission-plan-20261130.md)
+
+本轮另存本地交接候选 `runs/continuous-20261123/p4-local-evidence/autoresearch-local-evidence-20261123.zip`。在空目录解压，19 个文件长度和 SHA-256 均与清单一致。包内含 22.72 秒工作台浏览录像、双臂及干净安装的回执摘要，M4 仅随包提供复算摘要。 [M4 原件与分发条款](m4-input-rights-20261123.md)

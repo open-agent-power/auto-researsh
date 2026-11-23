@@ -1,4 +1,93 @@
 {
+  "cloud_continuation_20261123": {
+    "schema_version": "project-progress-report-v2",
+    "timezone": "Asia/Shanghai",
+    "start_time": "2026-11-23T18:42:13+08:00",
+    "status": "cloud_checkpoint_completed_with_open_evidence_requirements",
+    "base_commit": "75b1048bd7d9b2eb45cfd2947d28cc669b6d4148",
+    "completed": [
+      "P0 verified the current checkout, dependencies and cooperative lease",
+      "P1 reran both pinned M4 submissions directly and natively, and ran original BEIR Elasticsearch evaluation",
+      "P2 restored ten call records, verified eight minimum examples and kept two partial",
+      "P3 verified bounded native Matbench and actual OKS workbench runs, original-request resume and a same-budget comparison",
+      "P3 ran independent Fairlearn HMDA, FCC Title 47 and a pinned GPT Researcher applicability failure audit",
+      "P4 verified a clean wheel install, original artifacts, four-page PDF and a local browser recording"
+    ],
+    "open_tasks": [
+      {
+        "stage": "P2",
+        "task": "data-to-paper complete historical B1 run",
+        "blocker": "Original model, citation and publication replay artifacts are absent from public sources."
+      },
+      {
+        "stage": "P2",
+        "task": "Agent Laboratory complete original MATH YAML",
+        "blocker": "No original stage replies/recording or authorized original hosted-model runtime in the new cloud."
+      },
+      {
+        "stage": "P3",
+        "task": "AgentArts live materials workflow, remote OKS and platform-native response intake",
+        "blocker": "No verified AgentArts browser session or current platform usage ledger."
+      },
+      {
+        "stage": "P4",
+        "task": "Original platform video, control receipts and team submission materials",
+        "blocker": "The historical outputs are absent from the cloud checkout."
+      }
+    ],
+    "verification": {
+      "focused_python": {
+        "passed": 46,
+        "subtests_passed": 98
+      },
+      "frontend_tests": {
+        "passed": 5
+      },
+      "browser_viewports": [
+        "1440x900",
+        "390x844"
+      ],
+      "isolated_full_baseline": {
+        "passed": 2205,
+        "failed": 127,
+        "skipped": 21,
+        "subtests_passed": 2025
+      },
+      "isolated_full_integration": {
+        "status": "finished",
+        "source_commit": "ff47d05",
+        "passed": 2212,
+        "failed": 128,
+        "skipped": 21,
+        "subtests_passed": 2027,
+        "shared_failure_entries": 127,
+        "integration_only_socket_timeout": 1,
+        "isolated_timeout_rechecks": {
+          "baseline": 3,
+          "integration": 3,
+          "current": 3,
+          "passed": 9
+        }
+      }
+    },
+    "evidence_index": "docs/project/workbuddy/cloud-continuation-20261123.md",
+    "run_root": "runs/continuous-20261123",
+    "next_alignment": "2026-11-23T21:42:13+08:00",
+    "scheduled_execution": null,
+    "new_paid_model_calls": 0,
+    "historical_cash_settlement": "unknown",
+    "end_time": "2026-11-23T19:44:47+08:00",
+    "p2": {
+      "call_records_available": 10,
+      "verified_minimum_examples": 8,
+      "partial_examples": [
+        "data-to-paper social_network",
+        "Agent Laboratory YAML"
+      ]
+    },
+    "local_workbench_service": "http://127.0.0.1:18797/#/research?focus=recipe-batch",
+    "active_research_execution": false
+  },
   "schema_version": "project-progress-report-v2",
   "timezone": "Asia/Shanghai",
   "start_time": "2026-11-16T10:43:55+08:00",

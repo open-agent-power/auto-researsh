@@ -3,14 +3,14 @@
 - 维护人：`upstream`（上游工作流 Agent）· 本文件 owner：upstream（只写本文件；共享状态/计划由主控集成）
 - 依据：P2 验收（`continuous-plan.md` 第 36 行）——「十个或更多上游工作流的版本化配方，带原入口、数据与许可、典型输入、原产物、失败条件、反馈分支和 ICT 改造点；每条入库配方有可重跑的最小例和本项目调用记录；条件不足的候选标明阻塞及可替代来源；至少覆盖资料研究、数据评测和工程计算」
 - **2026-11-22 验收**：10 张均有实际调用记录，6 张完整最小例，4 张部分实跑。直跑与项目原生执行同输入对照已核 2 张。 [现行 P2 验收](p2-evidence-intake-20261122.md)
-- **2026-11-23 更新**：BEIR 补齐原 Elasticsearch 最小例，首批累计 7 张有完整最小例的实跑证据。旧 Windows 运行目录未迁入云电脑，现行清单的旧日志路径仍需接续。 [BEIR 三次运行与原版失败](w04-beir-scifact-official-20261123.md)
+- **2026-11-23 更新**：BEIR 补齐原 Elasticsearch，Matbench 原包完成有界单折训练，首批累计 8 张有最小例实跑证据。旧 Windows 运行目录未迁入云电脑，现行清单的旧日志路径仍需接续。 [BEIR 三次运行与原版失败](w04-beir-scifact-official-20261123.md)
 - OR-Tools 已由控制器求解，M4 已调用官方评分器复算，OpenML 已核保存预测，BEIR 已做本地检索与上游评分，GPT Researcher 已在同一项目接续取证，Fairlearn 已完成原版与独立留出适配。各条目的验收范围见下表。
 
 ## 1. 配方卡总表（10 张）
 
 | # | 配方 | 文档与锚点 | 固定版本/提交 | 覆盖类别 | 状态 | 本项目调用记录 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Matbench `matbench_steels` | [发布预测和覆盖诊断](w04-matbench-steels-20261122.md) | AMMExpress v2020 / 评分源 `2d69448…` | 数据评测 | 官方五折已复算，覆盖诊断及 16 条来源决策试点已进工作台，原 AMMExpress 训练待验 | [来源追溯及决策回执](p3-matbench-source-decisions-20261122.md) |
+| 1 | Matbench `matbench_steels` | [发布预测和覆盖诊断](w04-matbench-steels-20261122.md) | AMMExpress v2020 / 评分源 `2d69448…` | 数据评测 | 官方五折已复算，原包完成有界单折训练，原生项目评分后接续读证 | [原训练](w04-matbench-ammexpress-fit-20261123.md) · [两轮工作台](p3-recipe-workbench-20261123.md) |
 | 2 | Fairlearn Credit Loan | [原版及适配](w04-fairlearn-credit-loan-20261122.md) | Fairlearn `0.16.0.dev0` / `2fa7fec1…` / MIT | 数据评测 | 原版、留出和独立 HMDA 均已运行并保留分项权衡 | [跨数据集实测与原件身份](p3-fairlearn-cross-dataset-20261123.md) |
 | 3 | NumPy ASV 版本对照 | [固定基准双版本](w04-numpy-asv-20261122.md) | NumPy 2.2.6 / 2.3.5；ASV 0.6.5 | 工程计算 | 已双顺序实测并复算 ASV 比较，工作台可读原计时和待复查信号 | [工作台回执](w04-numpy-asv-20261122.md#工作台接续) |
 | 4 | BEIR SciFact `evaluate_bm25.py` | [原词法入口复跑](w04-beir-scifact-official-20261123.md) | BEIR `7e8fac1…` 直跑、`ef83d293…` 兼容、Elasticsearch 7.17.29 | 数据评测 | 原后端、原评分器及逐题原排名重放已验 | [同输入的原生变体](w04-beir-scifact-official-20261123.md#同输入结果) |
@@ -48,7 +48,7 @@
 
 | 配方 | 主要缺件 | 下一验收方式 |
 | --- | --- | --- |
-| Matbench | 温度字段阶段、加工与热处理资料、原 AMMExpress 训练 | 两条最大漏标已匹配 Citrine 原档，条件阶段仍待证，原训练待资源评估 |
+| Matbench | 温度字段阶段、加工与热处理资料、完整发布搜索 | 官方单折已跑原包有界训练，完整发布搜索另行验收 |
 | Fairlearn | 独立 HMDA 已换数据集，选中配置与差距降幅有变化 | 若继续检验外推，按新用途固定人群、标签、阈值与成本 |
 | NumPy ASV | 本机两基准以外待验 | 工作台已记录广播同向偏慢及比较范围，按实际需要扩机器或输入 |
 | BEIR | 产品原生派发原 Elasticsearch | 用项目边界绑定独立索引及原始检索工件 |
@@ -61,7 +61,7 @@
 
 ## 5. P2 差距与接续
 
-11 月 23 日可访问的云电脑中，BEIR 原后端已补齐，完整最小例仍待 Matbench 原训练、data-to-paper 整篇原流程和 Agent Laboratory 完整 YAML。跨机验收另需核对清单所列旧日志。 [11 月 22 日验收](p2-evidence-intake-20261122.md)
+11 月 23 日可访问的云电脑中，BEIR 原后端和 Matbench 原包有界单折最小例已补齐。现行清单仍要求 data-to-paper 整篇原流程和 Agent Laboratory 完整 YAML。跨机验收另需核对清单所列旧日志。 [11 月 22 日验收](p2-evidence-intake-20261122.md)
 
 ## 6. 证据路径
 

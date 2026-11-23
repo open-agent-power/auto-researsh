@@ -22,22 +22,31 @@
       "feedback_branch": true,
       "anchor_strength": "strong",
       "anchor_value": "Matbench scoring source 2d69448adcdad77c074ffb87619e17ac14366f39; AMMExpress published v2020 archive",
-      "min_example": "partial",
-      "minimum_scope": "AMMExpress training on an official fold",
-      "min_example_evidence": [],
+      "min_example": "verified",
+      "minimum_scope": "One bounded original AMMExpress MatPipe training and prediction on official steels fold 0. The shortened search is kept separate from the published parameter archive.",
+      "min_example_evidence": [
+        "runs/continuous-20261123/matbench-legacy/design-fold0.json",
+        "runs/continuous-20261123/matbench-legacy/result.json",
+        "runs/continuous-20261123/matbench-legacy/predictions.json",
+        "runs/continuous-20261123/matbench-legacy/independent-score.json"
+      ],
       "call_record": {
         "declared": "present",
         "evidence": [
           "runs/continuous-20261123/matbench-native/verification.json",
-          "runs/continuous-20261123/matbench-native/verification-replay.json"
+          "runs/continuous-20261123/matbench-native/verification-replay.json",
+          "runs/continuous-20261123/matbench-legacy/design-fold0.json",
+          "runs/continuous-20261123/matbench-legacy/result.json",
+          "runs/continuous-20261123/matbench-legacy/predictions.json",
+          "runs/continuous-20261123/matbench-legacy/independent-score.json"
         ],
-        "scope": "Official scoring of the released predictions ran natively in a Workbench project; original Citrine source read and same-ID replay were verified. The original AMMExpress fit remains outside this result."
+        "scope": "The released original AMMExpress pipeline ran one independently checked official-fold fit under a shorter, declared search. Native published-score and Citrine evidence steps were separately verified and replayed in Workbench."
       },
       "product_call_scope": "official_published_score_native",
       "blockers": [
-        "Original AMMExpress fit and search were not executed."
+        "Historical published fit command and full archived-budget search remain unverified."
       ],
-      "substitute_or_next_acceptance": "Reproduce the original fold training with a pinned compatible environment or validate a separate scoring-only card for selection."
+      "substitute_or_next_acceptance": "Use the verified bounded original-fold training for the minimum example. The separately pinned published-score recipe supplies the original reported metrics and evidence continuation."
     },
     {
       "number": 2,
@@ -227,23 +236,26 @@
       "min_example": "verified",
       "minimum_scope": "Fixed current GPTResearcher(report_source=local) conduct and report entry",
       "min_example_evidence": [
-        "runs/gpt-researcher-local-20261122/grounded-v3/receipt.json",
-        "runs/gpt-researcher-local-20261122/withheld-v3/receipt.json"
+        "runs/continuous-20261123/gpt-researcher/grounded-receipt.json",
+        "runs/continuous-20261123/gpt-researcher/withheld-receipt.json",
+        "runs/continuous-20261123/gpt-researcher/cloud-verification.json"
       ],
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/gpt-researcher-local-20261122/grounded-v3/receipt.json",
-          "runs/gpt-researcher-local-20261122/withheld-v3/receipt.json",
-          "runs/gpt-researcher-local-20261122/workbench/reports/b14dfb36800aec7a90c78df1a57fa73d1d4adee28b1865390c4c71deab8dc2e9/manifest.json"
+          "runs/continuous-20261123/gpt-researcher/grounded-receipt.json",
+          "runs/continuous-20261123/gpt-researcher/withheld-receipt.json",
+          "runs/continuous-20261123/gpt-researcher/cloud-verification.json",
+          "runs/continuous-20261123/gpt-researcher/independent-grounded-audit.json",
+          "runs/continuous-20261123/gpt-researcher/workbench-report-manifest.json"
         ],
-        "scope": "Two actual upstream local-document calls ran. The existing source recipe consumed both outputs, verified applicability and resolved the original missing text."
+        "scope": "Both real local-model arms completed from the exact upstream assets. Original reports replayed with sockets denied. A distinct scope audit rejected the same-paragraph wrong interval, and the scoped Workbench source read and seven request replays completed."
       },
       "product_call_scope": "review_native",
       "blockers": [
-        "The project invokes the bounded source review, while GPT Researcher generation runs via the isolated local driver."
+        "The native workbench does not directly generate the original upstream report. Both raw model answers on the Linux case had applicability errors."
       ],
-      "substitute_or_next_acceptance": "Run the source-aware upstream workflow from a registered request on a second independent task and preserve the original draft and failure branch."
+      "substitute_or_next_acceptance": "Reuse the pinned local runner and the explicit source applicability audit. Continue to evaluate scope-grounded answers before treating citations as confirmation."
     },
     {
       "number": 8,
