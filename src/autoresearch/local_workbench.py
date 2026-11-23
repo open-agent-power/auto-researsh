@@ -29,7 +29,7 @@ from . import workbench_recipe_batch as recipe_batch
 MAX_PROJECTS = 32
 MAX_PLAN_RECOVERY_BYTES = 192 * 1024
 MAX_AGENTARTS_RECEIPT_BYTES = 32 * 1024
-MAX_RECIPE_BATCH_BYTES = 384 * 1024
+MAX_RECIPE_BATCH_BYTES = 4 * 1024 * 1024
 PLAN_RECOVERY_VERSION = "local-plan-experience-recovery-v1"
 
 
@@ -3396,7 +3396,10 @@ class LocalWorkbench:
     @staticmethod
     def _seal_batch(record):
         record["record_sha256"] = fingerprint({key: value for key, value in record.items() if key != "record_sha256"})
-        _require(len(canonical(record).encode("utf-8")) <= 2 * 1024 * 1024, "WORKBENCH_TOO_LARGE", "Batch metadata exceeds its bounded download size.")
+        limit = 2 * 1024 * 1024
+        if "mode" in record["body"]:
+            limit += MAX_RECIPE_BATCH_BYTES
+        _require(len(canonical(record).encode("utf-8")) <= limit, "WORKBENCH_TOO_LARGE", "Batch metadata exceeds its bounded size.")
 
     @staticmethod
     def _check_batch_record(record, digest):

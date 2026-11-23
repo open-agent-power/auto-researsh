@@ -72,3 +72,33 @@ python -B scripts/run_research_project.py advance-recipe \
 ```
 
 也可用 `LocalWorkbench.import_project` 导入未运行的项目，再提交两轮配方。首轮保存所有 312 条原预测与误差。第二轮的缺件要求引用首轮计算出的最大误差样本 ID。提供相应原件和精确选区时读取原档。评分、原文抽取、样本对应与温度阶段分别由各自原件支撑。保持原请求 ID、原配方与原状态版本可复查已有结果和工具用量。
+
+### 从干净克隆复跑原生两轮
+
+在 Linux 和 Python 3.12 环境中，从产品根执行。下面的固定上游目录提供评分器源码、完整评价折和发布预测。Citrine 原档和成分表的文件摘要由准备命令核对。
+
+```bash
+r=runs/matbench-native-20261123
+mkdir -p "$r/inputs"
+git clone --no-checkout --filter=blob:none https://github.com/materialsproject/matbench.git "$r/upstream"
+git -C "$r/upstream" checkout --detach 2d69448adcdad77c074ffb87619e17ac14366f39
+cp "$r/upstream/matbench/matbench_v0.1_validation.json" "$r/inputs/folds.json"
+cp "$r/upstream/benchmarks/matbench_v0.1_automatminer_expressv2020/results.json.gz" "$r/inputs/results.json.gz"
+curl -fSL 'https://ndownloader.figshare.com/files/13354691' -o "$r/inputs/steel_strength.json.gz"
+curl -fSL 'https://citrination.com/datasets/153092/version/3/file/548651' -o "$r/inputs/steeldata_final-autopif_new.json"
+uv venv --no-project --python 3.12 "$r/.venv"
+uv pip install --python "$r/.venv/bin/python" \
+  numpy==2.2.6 scipy==1.18.1 scikit-learn==1.8.0 pandas==2.3.3 \
+  matminer==0.9.3 monty==2026.10.21 pymatgen==2026.10.24 \
+  h5py==3.16.0 reportlab==4.4.9 matplotlib==3.10.8 pypdf==6.21.4
+uv pip install --python "$r/.venv/bin/python" --no-deps -e "$r/upstream"
+"$r/.venv/bin/python" -B scripts/run_matbench_native_source.py prepare \
+  --inputs "$r/inputs" --companion "$r/inputs/steel_strength.json.gz" \
+  --original "$r/inputs/steeldata_final-autopif_new.json" --output "$r/native" --source-mode archive
+"$r/.venv/bin/python" -B scripts/run_matbench_native_source.py run --output "$r/native"
+"$r/.venv/bin/python" -B scripts/run_matbench_native_source.py replay --output "$r/native"
+```
+
+`run` 和 `replay` 各启动普通回环工作台 HTTP 服务，也可通过 `--port` 指定本机端口。`archive` 固定完整公开原档及原行号，`excerpt` 固定同一条记录的逐字选段、原档摘要和选段摘要。证据只留本机工作区。`native/verification.json`、`verification-replay.json` 保存不同进程的项目、请求、额度和原产物摘要，`native/report.json` 保存报告清单。用同一 Python 启动 `scripts/serve_local_workbench.py --root "$r/native/workbench"` 可浏览两个项目。
+
+完整原档实测共 2,257,819 字节。首轮复算 312 条、20 个发布分数，平均 MAE 97.492873 MPa。最大误差样本 `mb-steels-101` 为 1,142.922 MPa。第二轮核对 Citrine 原档 `/542` 的第 51047–51141 行，记录列出屈服强度 1233.3 MPa 和 `Temperature` 816 °C，温度所属环节仍待原始流程说明。有原件的项目使用一次评分、一次来源读取。抽掉原件的项目只评分一次，指出 `mb-steels-101` 所需证据后等待。两个原请求在新进程按原身份恢复，工件和用量一致。
