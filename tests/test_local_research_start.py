@@ -217,6 +217,23 @@ class LocalResearchStartTests(unittest.TestCase):
         self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/another-fixed.json")[0], 404)
         self.assertEqual(len(self.manager.describe()["projects"]), 2)
 
+    def test_comparison_links_distinguish_native_studies_with_identical_inputs(self):
+        body = self.body()
+        body["authorization"]["max_tool_calls"] = 2
+        body["authorization"]["allowed_methods"].append("data.grouped-quality-profile")
+        expected, fingerprints = {}, set()
+        for number in (1, 2):
+            adaptive = self.post("research-start", {**body, "request_id": f"start-{number}"})
+            fixed = self.post("research-start-compare", {"request_id": f"fixed-{number}", "adaptive_request_id": adaptive["request_id"]})
+            first, second = adaptive["batch_request_id"], fixed["batch_request_id"]
+            expected.update({first: second, second: first})
+            fingerprints.update(result["batch"]["comparison_sha256"] for result in (adaptive, fixed))
+        standalone = self.post("research-start", {**body, "request_id": "start-unpaired"})
+        self.assertEqual(fingerprints, {standalone["batch"]["comparison_sha256"]})
+        expected[standalone["batch_request_id"]] = None
+        rows = self.manager.describe()["recipe_batches"]
+        self.assertEqual({row["request_id"]: row["comparison_batch_request_id"] for row in rows}, expected)
+
     def test_unapproved_second_action_cannot_be_compared(self):
         body = self.body("unapproved", with_evidence=False)
         body["authorization"]["allowed_methods"].remove("research.source-selection")

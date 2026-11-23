@@ -156,6 +156,7 @@ def _load(con, request_id, *, linked=False):
 
 def _check_links(con, record, intent):
     primary_id, companion_id = intent.get("adaptive_request_id"), record.get("comparison_request_id")
+    paired_batch_id = None
     if primary_id:
         primary, parent = _load(con, primary_id, linked=True)
         require(primary["status"] == "completed" and parent.get("mode", "adaptive") == "adaptive"
@@ -164,6 +165,7 @@ def _check_links(con, record, intent):
                 and ("deferred_matbench" in intent) == ("deferred_matbench" in parent)
                 and intent["comparison_sha256"] == primary["result"]["batch"]["comparison_sha256"],
                 "EVIDENCE_CHANGED", "The companion's original adaptive grant differs.")
+        paired_batch_id = parent["batch_request_id"]
     if companion_id:
         _, companion = _load(con, companion_id, linked=True)
         require(intent.get("mode", "adaptive") == "adaptive" and companion.get("mode") == "fixed"
@@ -172,6 +174,23 @@ def _check_links(con, record, intent):
                 and ("deferred_matbench" in companion) == ("deferred_matbench" in intent)
                 and companion["comparison_sha256"] == record["result"]["batch"]["comparison_sha256"],
                 "EVIDENCE_CHANGED", "The saved adaptive start no longer matches its companion.")
+        paired_batch_id = companion["batch_request_id"]
+    return paired_batch_id
+
+
+def batch_comparison_link(con, batch_id):
+    """Expose the exact saved companion relationship for a native recipe batch."""
+    match = re.fullmatch(r"research-start-batch-([a-f0-9]{32})", batch_id)
+    if match is None:
+        return {}
+    # Older native starts may lack the newer child-ID reservation metadata.
+    row = con.execute("SELECT id,digest,record FROM requests WHERE command=? AND substr(digest,1,32)=?",
+                      (COMMAND, match[1])).fetchone()
+    if row is None:
+        return {}
+    record = tabular._parse(row["record"].encode("utf-8"))
+    intent = _validate(record, row["id"], row["digest"])
+    return {"comparison_batch_request_id": _check_links(con, record, intent)}
 
 
 def _input_folder(manager, digest):

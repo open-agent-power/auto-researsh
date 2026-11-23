@@ -45,9 +45,17 @@ const recordPath = (id: string): string => "/api/local-workbench/recipe-batch/" 
 export function matchingRecipeBatch(record: Obj, records: Obj[]): Obj | undefined {
   const digest = batchOf(record).comparison_sha256;
   const mode = modeOf(record);
+  const intended = record.comparison_batch_request_id;
   if (!isHash(digest) || (mode !== "fixed" && mode !== "adaptive")) return undefined;
-  return records.find(other => other.project_id !== record.project_id && modeOf(other) === (mode === "fixed" ? "adaptive" : "fixed")
-    && batchOf(other).comparison_sha256 === digest);
+  const comparable = records.filter(other => other.project_id !== record.project_id && batchOf(other).comparison_sha256 === digest);
+  const opposite = mode === "fixed" ? "adaptive" : "fixed";
+  if (isId(intended)) return comparable.find(other => other.request_id === intended && modeOf(other) === opposite
+    && other.comparison_batch_request_id === record.request_id);
+  if (intended !== undefined) return undefined;
+  const unlinked = comparable.filter(other => other.comparison_batch_request_id === undefined);
+  if (unlinked.some(other => modeOf(other) === mode)) return undefined;
+  const candidates = unlinked.filter(other => modeOf(other) === opposite);
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 function label(title: string, control: HTMLElement): HTMLElement {

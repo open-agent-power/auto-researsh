@@ -641,6 +641,8 @@ class LocalWorkbench:
                             "result": copy.deepcopy(record["result"])}
                     if "deferred_matbench" in record["intent"]:
                         item["resume_via_research_start"] = True
+                    if command == "recipe_batch":
+                        item.update(research_start.batch_comparison_link(con, row["id"]))
                     collection.append(item)
             continuations = []
             for row in con.execute("SELECT id,digest,record FROM requests WHERE command='continue' ORDER BY rowid DESC LIMIT 8"):
