@@ -268,7 +268,11 @@ export function createLocalResearchStart(host: Host): {
         for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) chosen.add(checkbox.value);
       }
     } catch (error) {
-      try { await reconcile(); } catch { notFound = false; }
+      try { await reconcile(); }
+      catch (readError) {
+        notFound = false;
+        if (readError instanceof ResearchStartError) record = {};
+      }
       if (!terminal) {
         const message = error instanceof Error ? error.message : "没有取得完整回执。";
         if (route !== "research-start-resume" && notFound && error instanceof ResearchStartError && error.preflightRejected) {
