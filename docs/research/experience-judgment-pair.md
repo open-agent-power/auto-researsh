@@ -14,7 +14,7 @@
 
 ## 原件与复核
 
-[`prepare_experience_pair.py`](../../scripts/prepare_experience_pair.py)仅读当前项目并生成两份context、两份原生prompt和manifest。control明确标为`offline_ablation`，不可当作当前真实项目context发给控制器。重新读取时验证文件原字节、原生prompt再生成及仅案例／必需封存身份变化；不建立Host请求或改变源项目。
+[`prepare_experience_pair.py`](../../scripts/prepare_experience_pair.py)仅读当前项目并生成两份context、两份原生prompt和manifest。control明确标为`offline_ablation`，不可当作当前真实项目context发给控制器。对照臂移除活动案例及依赖这些案例的引用能力，再重新封存选择身份。重新读取时验证文件原字节、原生prompt再生成及上述字段之外的内容一致。准备和核对均不会建立Host请求或改变源项目。
 
 ```powershell
 .venv/Scripts/python.exe scripts/prepare_experience_pair.py --workspace <已有活动案例的项目目录> --output <新的独立输出目录>

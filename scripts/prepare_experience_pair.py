@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from autoresearch import research_plan_proposal as protocol
 from autoresearch.contracts import ResearchError, canonical
 from autoresearch.host_model_selection import HostModelSelection
-from autoresearch.project_selection import seal_context
+from autoresearch.project_selection import EXPERIENCE_CASE_CAPABILITY, seal_context
 from autoresearch.research_project import ResearchProject, require, safe_path, write_bytes_once
 from autoresearch.research_recipe import parse_json
 from autoresearch.source_evidence_adapter import _read_file
@@ -27,6 +27,8 @@ def _control_context(current):
     experience = selection.pop("experience", None)
     require(experience and experience.get("cases"), "NO_ACTIVE_EXPERIENCE",
             "The current plan context must contain an explicitly active historical case.")
+    if selection.get("selection_capabilities") == EXPERIENCE_CASE_CAPABILITY:
+        selection.pop("selection_capabilities")
     selection.pop("context_sha256")
     control["selection_context"] = seal_context(selection)
     return control
@@ -59,7 +61,7 @@ def verify_pair(output):
         values[name] = parse_json(raw, maximum=MAX_FILE_BYTES, code="INVALID_EXPERIENCE_PAIR")
     current, control = values["current-context.json"], values["control-context.json"]
     require(control == _control_context(current), "INVALID_EXPERIENCE_PAIR",
-            "Only selection_context.experience and its context_sha256 may differ.")
+            "Only the experience cases, their reference capability and the selection context hash may differ.")
     selection = current["selection_context"]
     require(all(manifest[key] == selection[key] for key in ("project_id", "state_version", "snapshot_ref"))
             and manifest["case_ids"] == [item["case_id"] for item in selection["experience"]["cases"]]

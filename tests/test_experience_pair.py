@@ -13,6 +13,7 @@ import test_project_experience_controller as fixtures
 from autoresearch import research_plan_proposal as protocol
 from autoresearch.contracts import ResearchError
 from autoresearch.host_model_selection import HostModelSelection
+from autoresearch.project_selection import EXPERIENCE_CASE_CAPABILITY, seal_context
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "prepare_experience_pair.py"
@@ -56,6 +57,9 @@ class ExperiencePairTests(unittest.TestCase):
         self.assertEqual(current, original_context)
         current_payload, control_payload = copy.deepcopy(current), copy.deepcopy(control)
         current_payload["selection_context"].pop("experience")
+        self.assertEqual(current_payload["selection_context"].pop("selection_capabilities"), EXPERIENCE_CASE_CAPABILITY)
+        self.assertNotIn("experience", control_payload["selection_context"])
+        self.assertNotIn("selection_capabilities", control_payload["selection_context"])
         current_sha = current_payload["selection_context"].pop("context_sha256")
         control_sha = control_payload["selection_context"].pop("context_sha256")
         self.assertNotEqual(current_sha, control_sha)
@@ -73,6 +77,23 @@ class ExperiencePairTests(unittest.TestCase):
         self.assertEqual(self.project.status(), before)
         self.assertEqual(self.host.status(), host_before)
         self.assertEqual(self.tree_bytes(self.project.root), original_files)
+
+    def test_legacy_plan_context_without_case_capability_retains_pair_shape(self):
+        self.fixture.attach()
+        current = protocol.build_context(self.project)
+        selection = dict(current["selection_context"])
+        selection.pop("selection_capabilities")
+        selection.pop("context_sha256")
+        legacy = {"schema_version": "research-plan-context-v1", "selection_context": seal_context(selection),
+                  "feedback": current["feedback"]}
+        with patch.object(protocol, "build_context", return_value=legacy):
+            manifest = pair.prepare_pair(self.project.root, self.output)
+        self.assertEqual(pair.verify_pair(self.output), manifest)
+        self.assertEqual(manifest["schema_version"], "experience-pair-v1")
+        self.assertEqual(json.loads((self.output / "current-context.json").read_bytes()), legacy)
+        control = json.loads((self.output / "control-context.json").read_bytes())
+        selection.pop("experience")
+        self.assertEqual(control, {**legacy, "selection_context": seal_context(selection)})
 
     def test_missing_active_case_and_conflicting_outputs_fail_without_source_writes(self):
         before = self.tree_bytes(self.project.root)
