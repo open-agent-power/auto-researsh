@@ -2,7 +2,7 @@
 
 2026-11-23 **Matbench 已从核准资料库入口实际完成同项目两轮。** 用一次授权提交研究问题和入口，OKS 查回原件身份与两张配方卡。首轮以官方评价复算 312 条预测，第二轮依据新结果定位并读取完整 Citrine 原档。工作台并排核对固定流程，逐步显示用量、原文和待补证据。真实进程在两轮之间中断后，按原 ID 恢复，只新增一次原件读取。 [两轮、对照与独审](workbuddy/p3-oks-matbench-native-independent-20261123.md)
 
-2026-11-23 **本地交付已复跑隔离程序和网页上传。** 编译的完整运行包在 Linux amd64 容器内经 AgentArts SDK 创建并恢复同一项目。M4 ESRNN 118 压缩包在浏览器按原发布断言完成评分，保留待补原件。中国站材料课题在线运行、平台自动回流和官方初赛模板仍待取证。 [容器和 SDK](workbuddy/p4-local-runtime-image-20261123.md) · [参赛交付](../research/submission-plan-20261130.md)
+2026-11-23 **法规与材料课题已用同一个资料库、同一个工作台运行。** 从固定提交构建的 wheel 在隔离安装目录实际跑两组并回读原研究。可复核资料、两臂原件和本机视频已留档。另在 Linux amd64 容器内经 AgentArts SDK 创建并恢复同一项目。中国站材料线上运行、平台自动回流和官方初赛模板仍待取证。 [跨领域实跑与交付](workbuddy/p4-multidomain-handoff-20261123.md) · [容器和 SDK](workbuddy/p4-local-runtime-image-20261123.md) · [参赛交付](../research/submission-plan-20261130.md)
 
 2026-11-23 **项目总览可从核验过的资料包直接启动两轮。** 桌面和手机分别跑通 Matbench 与 Delaware HMDA 表格。固定对照依同一问题、资料、工具和起始额度另行确认。真实中断测试核对两个流程的原请求恢复，并保存未取得结果时的原额度预留。十条入库配方均有实跑与工作台回执。 [工作台实测](workbuddy/p3-fresh-research-start-20261123.md) · [十条配方](workbuddy/p2-admitted-recipes-20261123.md) · [干净安装与脱敏包](workbuddy/p4-portable-evidence-20261123.md)
 
