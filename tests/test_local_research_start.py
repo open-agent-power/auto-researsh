@@ -11,7 +11,7 @@ from unittest.mock import patch
 import test_local_workbench_http as fixtures
 from autoresearch import matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from autoresearch import workbench_research_start as intake
-from autoresearch.contracts import canonical
+from autoresearch.contracts import canonical, fingerprint
 from autoresearch.local_workbench import LocalWorkbench
 
 
@@ -91,6 +91,7 @@ class LocalResearchStartTests(unittest.TestCase):
         self.assertFalse((self.manager.root / "inputs").exists())
 
     def test_original_intent_is_readable_and_resumes_before_project_publication(self):
+        existing = self.post("research-start", self.body("existing-study"))
         body = self.body()
         with patch.object(intake, "_project_for_intent", side_effect=RuntimeError("Interrupted before publication")):
             self.post("research-start", body, code=500, error="LOCAL_COMMAND_FAILED")
@@ -99,10 +100,23 @@ class LocalResearchStartTests(unittest.TestCase):
         self.assertIsNone(receipt["intent"]["project_id"])
         pending = self.request(self.server, "/api/local-workbench")[1]["pending_requests"]
         self.assertEqual(pending, [{"command": "research_start", "request_id": "start-study", "status": "preparing", "project_id": None}])
+        self.post("select", {"request_id": receipt["intent"]["batch_request_id"], "project_id": existing["project_id"]},
+                  code=409, error="IDEMPOTENCY_CONFLICT")
         result = self.post("research-start-resume", {"request_id": body["request_id"]})
         self.assertTrue(result["replayed"])
         self.assertEqual(result["status"], "completed")
-        self.assertEqual(len(self.manager.describe()["projects"]), 1)
+        self.assertEqual(len(self.manager.describe()["projects"]), 2)
+
+    def test_occupied_start_batch_identifier_does_not_accept_the_study(self):
+        existing = self.post("research-start", self.body("existing-study"))
+        body = self.body()
+        digest = fingerprint(body)
+        self.post("select", {"request_id": "research-start-batch-" + digest[:32], "project_id": existing["project_id"]})
+        error = self.post("research-start", body, code=409, error="IDEMPOTENCY_CONFLICT")
+        self.assertTrue(error["preflight_rejected"])
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/start-study.json")[0], 404)
+        self.assertFalse((self.manager.root / "inputs" / digest).exists())
+        self.post("research-start", {**body, "request_id": "available-study"})
 
     def test_inner_result_recovery_does_not_duplicate_actions(self):
         native_save = intake._save
@@ -213,6 +227,8 @@ class LocalResearchStartTests(unittest.TestCase):
         self.assertEqual(parent["comparison_request_id"], "fixed-pending")
         self.assertEqual(pending["status"], "preparing")
         self.assertIsNone(pending["intent"]["project_id"])
+        self.post("select", {"request_id": pending["intent"]["batch_request_id"], "project_id": adaptive["project_id"]},
+                  code=409, error="IDEMPOTENCY_CONFLICT")
         self.post("research-start-compare", {**confirm, "request_id": "different-fixed"},
                   code=409, error="COMPARISON_ALREADY_ACCEPTED")
         fixed = self.post("research-start-resume", {"request_id": confirm["request_id"]})

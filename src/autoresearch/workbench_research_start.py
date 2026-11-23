@@ -154,6 +154,29 @@ def _input_folder(manager, digest):
     return safe_path(manager.root / "inputs" / digest)
 
 
+def _batch_owner_key(batch_id):
+    namespace = batch_id.partition("-batch-")[0]
+    if namespace in ("research-start", "research-supply") and batch_id.startswith(namespace + "-batch-"):
+        return namespace.replace("-", "_") + "_batch_owner:" + batch_id
+    return None
+
+
+def batch_owner(con, batch_id):
+    key = _batch_owner_key(batch_id)
+    if key is None:
+        return None
+    row = con.execute("SELECT value FROM metadata WHERE key=?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def reserve_batch(con, request_id, batch_id):
+    """Claim the derived key in the same transaction as its outer request."""
+    require(request_id != batch_id and batch_owner(con, request_id) is None and batch_owner(con, batch_id) is None
+            and con.execute("SELECT 1 FROM requests WHERE id=?", (batch_id,)).fetchone() is None,
+            "IDEMPOTENCY_CONFLICT", "The study request or derived batch identifier is already occupied.")
+    con.execute("INSERT INTO metadata VALUES(?,?)", (_batch_owner_key(batch_id), request_id))
+
+
 def _project_for_intent(manager, intent, body):
     digest = intent["request_sha256"]
     directory = safe_path(manager.root / "projects")
@@ -276,8 +299,10 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 manager._no_staged_switch(con, manager._active(con))
                 require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import','research_start')").fetchone()[0] < max_projects,
                         "PROJECT_LIMIT", "The shared workbench project limit is exhausted.")
-                require(con.execute("SELECT 1 FROM requests WHERE id=?", (batch_id,)).fetchone() is None and request_id != batch_id,
-                        "IDEMPOTENCY_CONFLICT", "The derived continuation identifier is already occupied.")
+                try:
+                    reserve_batch(con, request_id, batch_id)
+                except ResearchError as error:
+                    raise PreflightRejected(error.code, str(error)) from error
                 folder.mkdir(parents=True, exist_ok=True)
                 write_bytes_once(safe_path(folder / "source.json"), raw)
                 write_bytes_once(safe_path(folder / "start-request.json"), original)

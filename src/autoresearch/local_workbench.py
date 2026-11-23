@@ -417,9 +417,9 @@ class LocalWorkbench:
 
     @staticmethod
     def _accept(con, body, digest, command, intent, *, batch_owner=None):
-        owner = research_supply.batch_owner(con, body["request_id"])
+        owner = research_start.batch_owner(con, body["request_id"])
         _require(owner is None or (command == "recipe_batch" and batch_owner == owner), "IDEMPOTENCY_CONFLICT",
-                 "This request ID is reserved for a previously accepted supplemental batch.")
+                 "This request ID is reserved for a previously accepted study batch.")
         record = {"status": "preparing", "intent": intent, "result": None}
         con.execute("INSERT INTO requests VALUES(?,?,?,?)", (body["request_id"], digest, command, canonical(record)))
         return record

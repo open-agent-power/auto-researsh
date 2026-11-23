@@ -23,13 +23,6 @@ def _batch_id(digest):
     return "research-supply-batch-" + digest[:32]
 
 
-def batch_owner(con, batch_id):
-    if not batch_id.startswith("research-supply-batch-"):
-        return None
-    row = con.execute("SELECT value FROM metadata WHERE key=?", (COMMAND + "_batch_owner:" + batch_id,)).fetchone()
-    return row[0] if row else None
-
-
 def _validate(record, request_id, digest):
     intent = record.get("intent", {})
     require(record.get("schema_version") == SCHEMA and record.get("status") in ("preparing", "incomplete", "completed")
@@ -174,12 +167,9 @@ def submit(manager, body, digest, *, identity):
                               "batch_request_id": _batch_id(digest), "expected_source_sha256": expected,
                               "snapshot_ref_before": state["snapshot_ref"], "state_version_before": state["state_version"],
                               "runtime": identity()}
-                    batch_id = intent["batch_request_id"]
-                    require(request_id != batch_id and batch_owner(con, batch_id) is None
-                            and con.execute("SELECT 1 FROM requests WHERE id=?", (batch_id,)).fetchone() is None,
-                            "IDEMPOTENCY_CONFLICT", "The derived supplemental batch identifier is already occupied.")
                     child_body = _batch_body(body, intent, parent)
                     manager._recipe_batch_inputs(child_body)
+                    intake.reserve_batch(con, request_id, intent["batch_request_id"])
                 except ResearchError as error:
                     raise intake.PreflightRejected(error.code, str(error)) from error
                 intent["batch_body_sha256"] = fingerprint(child_body)
@@ -190,7 +180,6 @@ def submit(manager, body, digest, *, identity):
                 record["schema_version"] = SCHEMA
                 _save(manager, con, record)
                 con.execute("INSERT INTO metadata VALUES(?,?)", (COMMAND + ":" + parent_id, request_id))
-                con.execute("INSERT INTO metadata VALUES(?,?)", (COMMAND + "_batch_owner:" + intent["batch_request_id"], request_id))
         continued = manager._run_batch(child_body, recipe_run=True, start_request_id=request_id)
         batch = manager._read_batch_record(intent["batch_request_id"], expect_recipe=True)
         result = manager._response(COMMAND, request_id, intent["project_id"], status=continued["status"],
