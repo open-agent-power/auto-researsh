@@ -27,6 +27,7 @@ from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
 from . import workbench_research_library as research_library
 from . import workbench_research_supply as research_supply
+from . import m4_transport
 
 MAX_PROJECTS = 32
 MAX_PLAN_RECOVERY_BYTES = 192 * 1024
@@ -89,18 +90,21 @@ _RECIPE_BATCH_BOOT_IDENTITY = recipe_batch_code_identity()
 def research_start_code_identity():
     return fingerprint({"recipe_batch": recipe_batch_code_identity(),
                         "project_runtime": project_code_identity(),
-                        "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest()})
+                        "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest(),
+                        "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
 
 
 # The project runtime's numerical dependencies are read on acceptance. Existing
 # read-only and model-disabled workbench startup therefore stays independent.
 _RESEARCH_START_BOOT_SOURCE = fingerprint({"recipe_batch": _RECIPE_BATCH_BOOT_IDENTITY,
-    "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest()})
+    "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest(),
+    "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
 
 
 def research_start_boot_identity():
     start = fingerprint({"recipe_batch": recipe_batch_code_identity(),
-        "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest()})
+        "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest(),
+        "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
     _require(start == _RESEARCH_START_BOOT_SOURCE, "CODE_CHANGED", "Restart with the current study start implementation.")
     return research_start_code_identity()
 
@@ -3677,9 +3681,12 @@ class LocalWorkbench:
         try:
             digest = _body(body, research_start.FIELDS)
             entry = body["source"]
-            _require(type(entry) is dict and set(entry) == {"sha256", "packet_base64"}, "INVALID_SOURCE",
-                     "Provide the original sealed packet bytes and SHA-256 only.")
-            raw = _decode(entry["packet_base64"], research_start.MAX_PACKET_BYTES)
+            if type(entry) is dict and entry.get("encoding") == m4_transport.ENCODING:
+                raw = m4_transport.unpack(entry)
+            else:
+                _require(type(entry) is dict and set(entry) == {"sha256", "packet_base64"}, "INVALID_SOURCE",
+                         "Provide the original sealed packet bytes and SHA-256 only.")
+                raw = _decode(entry["packet_base64"], research_start.MAX_PACKET_BYTES)
             prepared = research_start.prepare(self, body, digest, raw)
         except ResearchError as error:
             raise research_start.PreflightRejected(error.code, str(error)) from error

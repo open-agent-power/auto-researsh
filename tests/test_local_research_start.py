@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import test_local_workbench_http as fixtures
 from autoresearch import matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
+from autoresearch import m4_transport
 from autoresearch import workbench_research_start as intake
 from autoresearch.contracts import canonical, fingerprint
 from autoresearch.local_workbench import LocalWorkbench
@@ -89,6 +90,25 @@ class LocalResearchStartTests(unittest.TestCase):
         self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/start-study.json")[0], 404)
         self.assertEqual(self.manager.describe()["projects"], [])
         self.assertFalse((self.manager.root / "inputs").exists())
+
+    def test_m4_transport_rejects_unreviewed_or_excessive_data_before_intake(self):
+        body = self.body(with_evidence=False)
+        raw = base64.b64decode(body["source"]["packet_base64"], validate=True)
+        compressed = m4_transport._gzip(raw)
+        envelope = {"encoding": m4_transport.ENCODING, "sha256": hashlib.sha256(raw).hexdigest(),
+                    "gzip_sha256": hashlib.sha256(compressed).hexdigest(),
+                    "packet_base64": base64.b64encode(compressed).decode("ascii")}
+        bad_scope = self.post("research-start", {**body, "source": envelope}, code=400, error="UNREVIEWED_SOURCE")
+        self.assertIs(bad_scope["preflight_rejected"], True)
+
+        oversized = m4_transport._gzip(b"0" * (m4_transport.MAX_EXPANDED_BYTES + 1))
+        envelope.update(sha256=next(iter(m4_transport.REVIEWED)), gzip_sha256=hashlib.sha256(oversized).hexdigest(),
+                        packet_base64=base64.b64encode(oversized).decode("ascii"))
+        overrun = self.post("research-start", {**body, "source": envelope}, code=413, error="SOURCE_TOO_LARGE")
+        self.assertIs(overrun["preflight_rejected"], True)
+        self.assertEqual(self.manager.describe()["projects"], [])
+        self.assertFalse((self.manager.root / "inputs").exists())
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/start-study.json")[0], 404)
 
     def test_original_intent_is_readable_and_resumes_before_project_publication(self):
         existing = self.post("research-start", self.body("existing-study"))

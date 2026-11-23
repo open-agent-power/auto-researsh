@@ -8,6 +8,7 @@ import tempfile
 
 from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import method_registry as registry, grouped_quality_adapter as grouped
+from . import m4_hourly_adapter as m4, m4_transport
 from . import workbench_recipe_batch as recipe_batch, workbench_research_library as library_start
 from .contracts import ResearchError, canonical, fingerprint, identifier
 from .research_project import ResearchProject, require, safe_path, write_bytes_once
@@ -20,8 +21,10 @@ SCHEMA = "local-workbench-research-start-v1"
 FIELDS = ("request_id", "question", "source", "authorization", "evidence", "knowledge_scope")
 MAX_PACKET_BYTES = 8 * 1024 * 1024
 MAX_START_BYTES = 12 * 1024 * 1024
-ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench, hmda.SOURCE_SCHEMA: hmda}
-TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, grouped.TOOL_ID, registry.SOURCE}
+M4_SCHEMA = "m4-hourly-source-v1"
+ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench, hmda.SOURCE_SCHEMA: hmda,
+          M4_SCHEMA: m4}
+TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, m4.TOOL_ID, grouped.TOOL_ID, registry.SOURCE}
 READ_LIMIT = 8
 
 
@@ -32,7 +35,8 @@ class PreflightRejected(ResearchError):
 def discovery():
     return {"enabled": True, "compare_enabled": True, "max_packet_bytes": MAX_PACKET_BYTES, "max_request_bytes": MAX_START_BYTES,
             "max_question_chars": 512, "max_tool_calls": 8, "max_evidence_reads": READ_LIMIT, "max_actions": 2,
-            "allowed_methods": sorted(TOOLS), "source_schemas": sorted(ROUTES)}
+            "allowed_methods": sorted(TOOLS), "source_schemas": sorted(ROUTES),
+            "source_encodings": {M4_SCHEMA: m4_transport.ENCODING}}
 
 
 def _sha(raw):
@@ -43,12 +47,20 @@ def _int(value, minimum, maximum):
     return type(value) is int and minimum <= value <= maximum
 
 
-def select_source(raw, expected_sha256):
+def select_source(raw, expected_sha256, *, encoding=None):
     require(type(expected_sha256) is str and expected_sha256 == _sha(raw), "EVIDENCE_CHANGED", "Uploaded source bytes differ from their supplied digest.")
-    envelope = parse_json(raw, maximum=MAX_PACKET_BYTES, code="INVALID_SOURCE")
+    gzip_transport = encoding == m4_transport.ENCODING
+    limit = MAX_PACKET_BYTES
+    if gzip_transport:
+        reviewed = m4_transport.REVIEWED.get(expected_sha256)
+        require(reviewed is not None and len(raw) == reviewed[1], "UNREVIEWED_SOURCE",
+                "Only reviewed M4 source packets use expanded storage.")
+        limit = reviewed[1]
+    envelope = parse_json(raw, maximum=limit, code="INVALID_SOURCE")
     schema = envelope.get("schema_version")
     adapter = ROUTES.get(schema) if type(schema) is str else None
-    require(adapter is not None, "UNREVIEWED_SOURCE", "No reviewed primary recipe supports this source packet schema.")
+    require(adapter is not None and (adapter is m4) == gzip_transport,
+            "UNREVIEWED_SOURCE", "No reviewed primary recipe supports this source schema and transport.")
     # A source's native loader authenticates the whole packet, including its
     # schema, scoped fields, original bytes and snapshot identity.
     verified = adapter.load_source(raw)
@@ -181,6 +193,29 @@ def reserve_batch(con, request_id, batch_id):
     con.execute("INSERT INTO metadata VALUES(?,?)", (_batch_owner_key(batch_id), request_id))
 
 
+def _read_source(path, selected):
+    limit = MAX_PACKET_BYTES
+    if selected["method_id"] == m4.TOOL_ID:
+        reviewed = m4_transport.REVIEWED.get(selected["source_sha256"])
+        require(reviewed is not None and reviewed[2] == selected["source_snapshot_sha256"]
+                and reviewed[0] == selected["domain_scope"]["arm"],
+                "EVIDENCE_CHANGED", "The saved selection differs from the reviewed M4 source identity.")
+        limit = reviewed[1]
+    raw = _read_file(path, limit)
+    require(_sha(raw) == selected["source_sha256"], "EVIDENCE_CHANGED", "The original sealed source changed.")
+    return raw
+
+
+def _require_m4_scorer():
+    try:
+        from datasetsforecast import __version__ as version
+        from datasetsforecast.m4 import M4Evaluation
+    except (ImportError, OSError):
+        raise PreflightRejected("M4_SCORER_UNAVAILABLE", "Install the optional datasetsforecast 1.1.0 scorer.") from None
+    if version != m4.SCORER_VERSION or not callable(getattr(M4Evaluation, "evaluate", None)):
+        raise PreflightRejected("M4_SCORER_UNAVAILABLE", "M4 scoring requires datasetsforecast 1.1.0.")
+
+
 def _project_for_intent(manager, intent, body):
     digest = intent["request_sha256"]
     directory = safe_path(manager.root / "projects")
@@ -190,6 +225,7 @@ def _project_for_intent(manager, intent, body):
     selected, grant = intent["selection"], intent["authorization"]
     if not target.exists():
         require(intent["project_id"] is None, "PROJECT_NOT_FOUND", "The original managed project is unavailable.")
+        _read_source(packet, selected)
         with tempfile.TemporaryDirectory(prefix=".start-", dir=directory) as staging:
             staged_path = safe_path(Path(staging) / "project")
             staged = ResearchProject(staged_path)
@@ -201,6 +237,7 @@ def _project_for_intent(manager, intent, body):
                     reason="Apply the source-read allowance supplied with the original fresh-project authorization.")
             staged.root.rename(target)
     project = ResearchProject(target)
+    _read_source(safe_path(project.root / "source.json"), selected)
     state = project.status()
     require(state["registration"] == {"goal": body["question"], "budget_ref": grant["budget_ref"],
             "max_tool_calls": grant["max_tool_calls"], "source_sha256": selected["source_sha256"], "method_id": selected["method_id"]}
@@ -227,9 +264,9 @@ def _check_completed(manager, record, intent):
         if error.code in ("ARTIFACT_NOT_FOUND", "PROJECT_NOT_FOUND"):
             raise ResearchError("EVIDENCE_CHANGED", "The accepted study's original project or batch record is unavailable.") from error
         raise
-    require(row["slot"] == intent["request_sha256"]
-            and _sha(_read_file(safe_path(project.root / "source.json"), MAX_PACKET_BYTES)) == intent["selection"]["source_sha256"],
-            "EVIDENCE_CHANGED", "The managed project source differs from the original study start receipt.")
+    require(row["slot"] == intent["request_sha256"], "EVIDENCE_CHANGED",
+            "The managed project source differs from the original study start receipt.")
+    _read_source(safe_path(project.root / "source.json"), intent["selection"])
     require(continuation["status"] == "completed" and continuation["body"]["project_id"] == intent["project_id"]
             and continuation["body"]["mode"] == intent.get("mode", "adaptive")
             and continuation["result"]["status"] == result["status"] and continuation["result"]["batch"] == result["batch"]
@@ -238,7 +275,7 @@ def _check_completed(manager, record, intent):
 
 
 def prepare(manager, body, digest, raw):
-    selected, verified = select_source(raw, body["source"]["sha256"])
+    selected, verified = select_source(raw, body["source"]["sha256"], encoding=body["source"].get("encoding"))
     grant = authorize(body, selected)
     steel_folds = verified["steel_folds"] if selected["method_id"] == matbench.TOOL_ID else None
     resolved = _hmda_followup(body, verified, grant) if selected["method_id"] == hmda.TOOL_ID else body
@@ -301,6 +338,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                     matbench.require_scorer(steel_folds)
                 except ResearchError as error:
                     raise PreflightRejected(error.code, str(error)) from error
+            if old is None and selected["method_id"] == m4.TOOL_ID:
+                _require_m4_scorer()
             runtime = identity()
             if parent is not None:
                 require(parent["intent"]["runtime"] == runtime, "CODE_CHANGED",
@@ -334,7 +373,7 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 record = old
                 require(intent["runtime"] == runtime, "CODE_CHANGED", "An unfinished start requires its original implementation.")
                 require(intent["selection"] == selected and intent["authorization"] == grant
-                        and _read_file(safe_path(folder / "source.json"), MAX_PACKET_BYTES) == raw
+                        and _read_source(safe_path(folder / "source.json"), selected) == raw
                         and _read_file(safe_path(folder / "start-request.json"), MAX_START_BYTES) == original,
                         "EVIDENCE_CHANGED", "The original source or study authorization changed.")
         state = _project_for_intent(manager, intent, body)
