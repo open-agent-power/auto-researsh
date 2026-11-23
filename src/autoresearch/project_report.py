@@ -13,7 +13,7 @@ from . import paper_export, project_workbench, project_selection_view, snapshot_
 from .contracts import ResearchError, canonical, fingerprint
 from .research_project import ResearchProject, safe_path
 from . import project_controller, project_selection
-from . import cpu_report_sections, jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
+from . import cpu_report_sections, fairlearn_hmda_adapter, jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
 
 
 KINDS = {"p02.saved-oof-residuals": "p02", "materials.saved-steel-audit": "steel",
@@ -21,11 +21,12 @@ KINDS = {"p02.saved-oof-residuals": "p02", "materials.saved-steel-audit": "steel
          "research.retrieval-fixed-pair": "retrieval", "research.weighted-interval-fixed-pair": "scheduling",
          "research.relevance-fixed-pair": "relevance", "research.relevance-validation-pair": "staged_relevance",
          m4_hourly_adapter.TOOL_ID: "m4_hourly", jobshop_adapter.TOOL_ID: "jobshop",
-         matbench_steels_adapter.TOOL_ID: "matbench_steels"}
+         matbench_steels_adapter.TOOL_ID: "matbench_steels", fairlearn_hmda_adapter.TOOL_ID: "fairlearn_hmda"}
 TITLES = {"p02": "P02 保存预测与来源核对报告", "steel": "钢材保存模型与评价复核报告",
           "software": "软件原件捕获一致性报告", "tabular": "表格质量与分组核对报告",
           "m4_hourly": "M4 Hourly 公开预测评分复算", "jobshop": "设备可用时刻与作业排程",
-          "matbench_steels": "Matbench 钢材公开预测评分复算", **cpu_report_sections.TITLES}
+          "matbench_steels": "Matbench 钢材公开预测评分复算", "fairlearn_hmda": "Delaware HMDA 保存预测复算",
+          **cpu_report_sections.TITLES}
 
 
 def exporter_code_identity(kind):
@@ -255,6 +256,25 @@ def _summary(kind, state, results):
                 rows.append([name, str(fold["test_rows"]), *[_number(fold["scores"][key]) for key in
                              ("mae", "rmse", "max_error", "mape")]])
         detail = "五折验证覆盖 312 条材料记录，每条恰在一个测试折。评分复算保留原发布预测，模型训练与记录中的试验条件留待独立核对。"
+    elif kind == "fairlearn_hmda":
+        hmda = fairlearn_hmda_adapter
+        method = "在 2019 年 Delaware HMDA 的单一固定留出集上，从保存的逐行二值预测重算分组混淆矩阵、误判率差距和整体平衡准确率。"
+        headers = ["方案", "最大组间差距", "误报率差", "漏判率差", "平衡准确率"]
+        rows = []
+        detail = "固定留出集包含 13,481 条记录，其中女性组 5,031 条、男性组 8,450 条。复算沿用归档的验证集选臂，范围限于同一划分。"
+        if tool:
+            summary = tool["result"]["summary"]
+            for arm in hmda.ARMS:
+                score = summary["native_scores"][arm]
+                values = [score[hmda.EO], score["difference"][hmda.FPR], score["difference"][hmda.FNR],
+                          score["overall"][hmda.BA]]
+                rows.append([arm, *map(_number, values)])
+            selected = summary["archived_selection"]
+            contrast = summary["validation_selected_contrast"]
+            female = contrast["group_rate_deltas"]["female"][hmda.FNR]
+            detail += (f" 归档验证集选用 {selected['arm']}，epsilon={selected['inner']['epsilon']}。"
+                       f"该方案复算的最大组间差距变化为 {contrast['equalized_odds_delta']:+.6f}，"
+                       f"女性组漏判率变化为 {female:+.6f}。")
     elif kind == "m4_hourly":
         method = "使用 Nixtla 官方评分器复算封存的 M4 Hourly 公开预测，保留 SMAPE、MASE、OWA 与上游公布值的差异。"
         headers = ["指标", "上游值", "复算值", "差值", "公布容差"]
@@ -353,6 +373,11 @@ def collect_report(workspace) -> dict:
     elif KINDS[method_id] == "matbench_steels":
         source_manifest.extend({"name": name, "role": "pinned_matbench_original", **identity}
                                for name, identity in source_packet["origins"].items())
+    elif KINDS[method_id] == "fairlearn_hmda":
+        hmda = fairlearn_hmda_adapter
+        source_manifest.append({"name": hmda.DATA_FILE, "role": "pinned_cfpb_disclosure", **source_packet["origins"][hmda.DATA_FILE]})
+        source_manifest.extend({"name": "embedded:" + name, "role": "saved_local_hmda_study", "url": hmda.STUDY_URL,
+                                **source_packet["origins"][name]} for name in hmda.ARCHIVE)
     elif KINDS[method_id] == "m4_hourly":
         source_manifest.append({"name": "forecast archive", "role": "recorded_local_archive",
                                 **source_packet["forecast_archive"]})
@@ -1144,7 +1169,8 @@ def _selection_action(method, parameters):
     names = {"p02.saved-oof-residuals": "保存OOF诊断", "materials.saved-steel-audit": "钢材保存模型审计",
              "software.source-integrity-check": "原件捕获检查", "research.source-selection": "来源读取",
              "p02.source-mapping-check": "来源读取", "data.tabular-quality-audit": "表格质量审计",
-             matbench_steels_adapter.TOOL_ID: "Matbench 钢材公开预测评分复算"}
+             matbench_steels_adapter.TOOL_ID: "Matbench 钢材公开预测评分复算",
+             fairlearn_hmda_adapter.TOOL_ID: "Delaware HMDA 保存预测复算"}
     names["data.grouped-quality-profile"] = "分组质量画像"
     names["data.workbook-projection-check"] = "工作簿候选投影核对"
     label = names.get(method, method or "未指定方法")

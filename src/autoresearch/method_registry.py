@@ -7,11 +7,11 @@ from . import saved_oof_adapter, steel_audit_adapter, source_integrity_adapter, 
 from . import prediction_adapter, ridge_validation_adapter, saved_oof_diagnostic_adapter
 from .contracts import ResearchError, canonical
 from . import retrieval_adapter, relevance_retrieval_adapter, scheduling_adapter, staged_relevance_adapter, retrieval_holdout
-from . import jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
+from . import fairlearn_hmda_adapter, jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
 
 SOURCE = "research.source-selection"
 LEGACY_SOURCE = "p02.source-mapping-check"
-PRIMARY = {module.TOOL_ID: module for module in (saved_oof_adapter, steel_audit_adapter, source_integrity_adapter, tabular_quality_adapter, retrieval_adapter, relevance_retrieval_adapter, scheduling_adapter, staged_relevance_adapter, m4_hourly_adapter, jobshop_adapter, matbench_steels_adapter)}
+PRIMARY = {module.TOOL_ID: module for module in (saved_oof_adapter, steel_audit_adapter, source_integrity_adapter, tabular_quality_adapter, retrieval_adapter, relevance_retrieval_adapter, scheduling_adapter, staged_relevance_adapter, m4_hourly_adapter, jobshop_adapter, matbench_steels_adapter, fairlearn_hmda_adapter)}
 WORKBOOK = workbook_projection_adapter.TOOL_ID
 NUMERIC = numeric_association_adapter.TOOL_ID
 PREDICTIONS = {module.TOOL_ID: module for module in prediction_adapter.ADAPTERS}
@@ -81,6 +81,7 @@ def evaluation_ref(method_id):
             source_integrity_adapter.TOOL_ID: "file-capture-consistency-v1",
             m4_hourly_adapter.TOOL_ID: m4_hourly_adapter.EVALUATION_REF,
             matbench_steels_adapter.TOOL_ID: matbench_steels_adapter.EVALUATION_REF,
+            fairlearn_hmda_adapter.TOOL_ID: fairlearn_hmda_adapter.EVALUATION_REF,
             jobshop_adapter.TOOL_ID: jobshop_adapter.EVALUATION_REF,
             JOBSHOP_FOLLOWUP: jobshop_adapter.FOLLOWUP_EVALUATION_REF,
             tabular_quality_adapter.TOOL_ID: "tabular-quality-v1",
