@@ -1,0 +1,66 @@
+{
+  "schema_version": "hmda-paired-holdout-interval-design-v1",
+  "evaluation_ref": "fairlearn-hmda-saved-holdout-v1",
+  "source_packet_sha256": "8f68a6341b2f2cb15060fe4ac1cf7a9b1d8f0051713e70826428236f927b9342",
+  "source_snapshot_sha256": "edadca0823bd26eaf49bf6a7f481f16b041b3b5188e7a4f0bc1e4817b6231385",
+  "disclosure_sha256": "ec8d26fd94bc38a9e5c2a5f0db47c9488054c66586159f61121e4aab222fb259",
+  "predictions_sha256": "7c2aacfa884d3e7ef2a9bae07512c21c585d05ee2646e2e27c4672be04092c9d",
+  "validation_sha256": "d99232ab5be8bc04659a771062801ed39c21e770f049ecf35f6f2fc717576450",
+  "ordered_test_ids_sha256": "d772215fb5f30ed21fe44562ef1d08961491d35cd79430842dcb9e9ce48e1a4c",
+  "population": {
+    "jurisdiction": "Delaware",
+    "year": 2019,
+    "test_rows": 13481,
+    "group_codes": {"1": "male", "2": "female"},
+    "positive_action_code": 3,
+    "negative_action_codes": [1, 2]
+  },
+  "comparison": {
+    "reference": "unmitigated",
+    "candidate": "exponentiated_gradient",
+    "candidate_identity": "Archived validation-selected epsilon 0.02, inner index 10",
+    "direction": "candidate minus reference"
+  },
+  "bootstrap": {
+    "estimand": "Percentile interval conditional on archived fitted predictions and observed joint group and actual-label counts",
+    "sampling": "Independently resample with replacement within each stratum at its original size. Draw the multinomial counts of each original reference/candidate prediction pair as the equivalent paired row bootstrap.",
+    "strata_order": [["female", 0], ["female", 1], ["male", 0], ["male", 1]],
+    "prediction_pair_order": [[0, 0], [0, 1], [1, 0], [1, 1]],
+    "draws": 100000,
+    "seed": 20261124,
+    "generator": "PCG64",
+    "numpy_version": "2.2.6",
+    "python": "3.12.14",
+    "system": "Linux",
+    "machine": "x86_64",
+    "probabilities": [0.025, 0.975],
+    "quantile_method": "linear"
+  },
+  "endpoints": {
+    "female_fnr": {
+      "role": "primary",
+      "formula": "Fraction predicted 0 among female group observations with actual label 1"
+    },
+    "equalized_odds_gap": {
+      "role": "secondary",
+      "formula": "Maximum of absolute female minus male false-positive rate and absolute female minus male false-negative rate, recomputed separately for each prediction arm in every draw"
+    },
+    "balanced_accuracy": {
+      "role": "secondary",
+      "formula": "(Pooled true positive rate + pooled true negative rate) / 2"
+    }
+  },
+  "reporting": {
+    "interval_scale": "probability differences",
+    "descriptive": ["reference female FNR", "candidate female FNR", "female actual-positive paired discordance"],
+    "independent_point_check": "Recount female actual-positive discordance row by row; compare paired counts, all three point contrasts and the frozen native score receipt.",
+    "scope_guard": "Reject altered HMDA packet bytes, mismatched split identity and older UCI predictions/origins. Keep old UCI only as separate background.",
+    "limitations": [
+      "Retrospective uncertainty analysis of known holdout results; models and validation selection are held fixed.",
+      "The interval assumes independently exchangeable rows within the four observed group/label strata.",
+      "It fixes case mix and does not adjust for lender, geography, other clustering, sample selection, model training or threshold selection uncertainty.",
+      "The intervals are marginal and unadjusted for multiplicity. The max-gap endpoint is descriptive and can be unstable near ties.",
+      "Conclusions are limited to this 2019 Delaware holdout. Independent years, populations and deployment effects need separate evidence."
+    ]
+  }
+}
