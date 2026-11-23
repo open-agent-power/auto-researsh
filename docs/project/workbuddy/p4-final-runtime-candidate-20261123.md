@@ -17,3 +17,5 @@ Dockerfile、项目包元数据和运行锁与已验证的 `a8ef6eb` 镜像输�
 宿主验证使用 Python 3.12.14、NumPy 2.2.6、SciPy 1.18.1 和 scikit-learn 1.8.0。候选容器按原锁拟用 NumPy 2.5.4 与 scikit-learn 1.9.1，仍需独立构建和实跑。 [SDK 检查脚本](../../../scripts/verify_p4_local_sdk.py)
 
 本轮 ZIP 和回执保存在 `/workspace/scratch/p4-final-runtime-ed4c2df/`。`verification/bundle-verification.json` 的 SHA-256 为 `188ceef03d0323ad45d58eee5860aa0c2dea4abe735e9d510292b358bbfb4757`，`verification/candidate-host-sdk.json` 为 `c111f89f80c2008667b5871c8c3e9553cad3f689da84469dd0d6cf157bc7f14b`。
+
+`8a2b34e` 发布候选按同样文件清单独立构建两次，均为 1,611,153 字节，226 个源文件逐项核对。SHA-256 `3b4048d5d597dc586ef172df3452f6c257730bb42fd64e0fc9c1fb8878877f49`。由该 ZIP 解出的原样源代码在 SDK 0.1.8 的两个本机进程实跑。原应用请求和 Matbench campaign 状态相同，SQLite 哈希 `4c3c113b637840eba42b4730b874df7c12c9144ab4637a2d12f234ecfb5a7ab3` 保持，新增试验和拟合均为 0。新版候选及回执在 `runs/continuous-20261123-second/p4-final-release-8a2b34e/`。 [同安装的四类工作台入口](p4-multidomain-handoff-20261123.md)

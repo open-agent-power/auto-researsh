@@ -15,6 +15,10 @@
 
 从新安装的包启动工作台，再次实际执行上述两个入口，每个完成 1 次工具和 1 次原件读取。同请求重放返回同一结果。随后在只读操作入口回读早先浏览器两个项目的工作区副本，工作台及副本共核对 30 个文件路径，文件内容与原件未改。新增模型调用为 0。 [资料库准备与本机正常入口](p3-oks-matbench-library-probe-20261123.md#在主机准备目录)
 
+最终源候选 `8a2b34e` 的 wheel 独立构建两次，逐字节一致。选择 `uv pip install --no-deps --link-mode copy --target <目录> <wheel>` 后，从目标包启动服务。Chrome 实际收到正常首页、JS 与 CSS，逐项检查取回字节。应用静态文件需以普通单链接文件安装。测试过的默认链接安装会被静态读取校验拒绝。复制安装又实跑了 GovInfo 和 Matbench，并从该 Matbench 项目正常导出 PDF，报告包含五折结果六列，下载哈希对应原快照。导出前后项目和用量一致，新增研究行动为 0。原件核对卡继续提供 816 °C、1233.3 MPa 和两类待补材料。 [运行环境和 SDK](p4-final-runtime-candidate-20261123.md)
+
+同一安装后的工作台另从浏览器上传两份已封存资料包。Delaware HMDA 完成一次评分及一次原件读取，验证 13,481 条留出预测、24 个混淆矩阵单元与原验证文档。M4 ESRNN 118 完成一次评分，三个指标吻合官方断言，在补原件处等待，原件读取为 0。四个项目均在同一个本机实例保存，新增拟合及模型调用为 0。 [HMDA 原档复跑](p3-fairlearn-hmda-native-20261123.md) · [M4 公开评分](m4-recompute-20261121.md)
+
 ## 可复核材料
 
 云端本机 `runs/continuous-20261123-second/` 保留回执和录屏。19.25 秒 H.264 录屏依次展示问题、授权、配对和已读取的原文。脱敏 ZIP 带六项材料，完整校验文件集合、体积、UTF-8 文本筛查和哈希。两臂对照截图另经实际目视核对。完整研究原件、模型、输入包和本机存储留在原授权环境。 [材料校验脚本](../../../scripts/verify_redacted_delivery.py)
@@ -23,7 +27,10 @@
 | --- | --- |
 | `multidomain-catalog/browser-verification.json` | `da68162d62de657ecec321fdde26a926255af5ccbb88fb192a0ceca410c04ad4` |
 | `p4-current-release/verification.json` | `92b446a9a060e269de959b32308a064b51f64f4b8896d6e31aa8dde527714e5e` |
+| `p4-final-release-8a2b34e/wheels-a/agentarts_autoresearch-0.1.0-py3-none-any.whl` | `b8859239c77f7d457fb3e05ee5b3ad876611135bedd1f9a8c0286b6fab10c3d0` |
+| `p4-final-release-8a2b34e/runtime-context.zip` | `3b4048d5d597dc586ef172df3452f6c257730bb42fd64e0fc9c1fb8878877f49` |
+| `p4-final-release-8a2b34e/browser/matbench-final-package-report.pdf` | `1f1aca2e1befab355ca33edd1e7c46a8f9d15b21752a89defffb4501c06bbd8d` |
 | `p4-multidomain-handoff/auto-research-multidomain-handoff.zip` | `877c776cf3645a97f6c5302b536e68cdfbe453feb4f8b38a04f181928444b08b` |
 | `deferred-matbench-browser-final/matbench-library-workbench.mp4` | `787ae48c343f75f45c9f61769a668725c744228ab2aa4f406c8f82fedd801ff4` |
 
-赛题平台材料另保留七节点配置和三项等待或错配控制。中国站材料线上运行、平台原生回流和 ARM64 发布仍待真实平台验收。 [AgentArts 接续准备](p4-agentarts-material-staging-20261123.md)
+赛题平台材料另保留七节点配置和三项等待或错配控制。中国站材料线上运行、平台原生回流和 ARM64 发布仍待真实平台验收。 [AgentArts 接续准备](p4-agentarts-material-staging-20261123.md) · [ARM64 依赖和构建条件](p4-arm64-dependency-feasibility-20261123.md)
