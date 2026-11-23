@@ -1,0 +1,31 @@
+# ARM64 运行镜像依赖的元数据核对
+
+对 `79f25b9` 的 `agentarts/requirements-runtime.lock` 用 Linux aarch64、CPython 3.12.16 的环境标记核对。60 项锁定声明中，59 项适用于该目标，`pywin32==312` 由 Windows 条件排除。59 项都有未撤回、标签匹配的发行 wheel，其中 48 项可用通用 wheel、11 项选择 ARM64 原生 wheel。核过每份候选 wheel 的 Core Metadata，88 条生效依赖关系全部有相容的固定版本。锁文件 SHA-256 为 `a2af21258a24115e29997d80dfd7ae0b8e65e84f2be9e14ef7cc38b4ab82a485`。 [锁文件](../../../agentarts/requirements-runtime.lock)
+
+| 选中原生包 | 适用的 ABI 标签 | 已声明的最低 glibc |
+| --- | --- | ---: |
+| cffi 2.1.1、httptools 0.9.0、pydantic-core 2.50.1、pymongo 4.18.2、PyYAML 6.0.3、uvloop 0.23.0 | `cp312-cp312` | 2.17 |
+| cryptography 50.0.2 | `cp311-abi3` | 2.17 |
+| watchfiles 1.3.0 | `cp310-abi3` | 2.17 |
+| NumPy 2.5.4、SciPy 1.18.1、scikit-learn 1.9.1 | `cp312-cp312` | 2.27 |
+
+沿本机离线构建所用的 `setuptools==84.2.1`、`wheel==0.48.0` 和 `packaging==26.3` 也核到了通用 wheel。三项构建准备依赖与运行依赖分开记录。
+
+## 基础镜像和当前构建器
+
+现有 Python slim 镜像索引 `sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b` 包含 `linux/arm64/v8` 子镜像 `sha256:c61cffc3bacb94ed026ff8b45d5114b7693dd0420baca0a1ace0e3d0ce9035fd`。它的配置同时声明 `architecture=arm64` 和 `PYTHON_VERSION=3.12.16`。此次仅查询 OCI 索引和配置。 [Docker 官方 Python 镜像](https://hub.docker.com/_/python)
+
+本机 Docker 29.9.2 的默认 BuildKit v0.34.0 只报告 `linux/amd64` 及其 v2–v4 变体。主机未看到 aarch64 模拟注册或 `qemu-aarch64-static` 可执行件。现有 Dockerfile 中的 pip 安装和用户初始化需要能执行 ARM64 用户态的构建器。当前本机缺少这个构建条件。先前 amd64 证书链错误和离线安装验证分别保留。ARM64 镜像构建、运行、SWR 发布和平台验证仍待完成。 [本机 amd64 构建和恢复记录](p4-local-runtime-image-20261123.md) · [镜像定义](../../../agentarts/runtime.Dockerfile)
+
+## 可核对的元数据
+
+通过 PyPI 的版本 JSON 保存候选文件、原始 SHA-256、`Requires-Python` 和撤回状态，再读取候选文件的 `.whl.metadata` 检查 `Requires-Dist`。按目标架构、Python 版本和 ABI 筛选文件名，并按同一目标环境执行依赖标记。接收上限为每份元数据 512 KiB。实收 124 份包元数据共 2,735,322 字节，未下载 wheel 内容。单次包查询可用下列接口复核。 [PyPI JSON API](https://docs.pypi.org/api/json/)
+
+```bash
+curl -fsSL --max-time 10 --max-filesize 524288 \
+  https://pypi.org/pypi/scipy/1.18.1/json
+docker buildx imagetools inspect --raw \
+  docker.io/library/python@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+```
+
+完整候选文件名、发行哈希、元数据哈希和筛选结果保存在 `/workspace/scratch/p4-arm64-dependency-audit/verification/pypi-arm64.json`，SHA-256 为 `7913dfb4e42fdd66e94f607f304ca197fac390ddd3aceb3b394ae56a6f002be1`。同目录保存基础镜像索引、ARM64 配置和本机架构观察。没有拉取新镜像或运行 ARM64 容器。
