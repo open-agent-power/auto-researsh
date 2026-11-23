@@ -3,7 +3,7 @@
 import base64
 import binascii
 import copy
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import importlib.machinery
@@ -24,7 +24,7 @@ from .host_model_report import host_model_report_current, host_model_snapshot_sh
 from .plan_readiness import review_plan_requests
 from .research_project import ResearchProject, safe_path, write_bytes_once, code_identity as project_code_identity
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
-from . import workbench_recipe_batch as recipe_batch
+from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
 
 MAX_PROJECTS = 32
 MAX_PLAN_RECOVERY_BYTES = 192 * 1024
@@ -82,6 +82,25 @@ def recipe_batch_code_identity():
 
 _EXPORT_BOOT_IDENTITY = batch_code_identity()
 _RECIPE_BATCH_BOOT_IDENTITY = recipe_batch_code_identity()
+
+
+def research_start_code_identity():
+    return fingerprint({"recipe_batch": recipe_batch_code_identity(),
+                        "project_runtime": project_code_identity(),
+                        "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest()})
+
+
+# The project runtime's numerical dependencies are read on acceptance. Existing
+# read-only and model-disabled workbench startup therefore stays independent.
+_RESEARCH_START_BOOT_SOURCE = fingerprint({"recipe_batch": _RECIPE_BATCH_BOOT_IDENTITY,
+    "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest()})
+
+
+def research_start_boot_identity():
+    start = fingerprint({"recipe_batch": recipe_batch_code_identity(),
+        "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest()})
+    _require(start == _RESEARCH_START_BOOT_SOURCE, "CODE_CHANGED", "Restart with the current study start implementation.")
+    return research_start_code_identity()
 
 
 def _staged_source_tree_identity():
@@ -574,7 +593,7 @@ class LocalWorkbench:
                     except ResearchError:
                         item["recovery"] = "original_body_unavailable"
                     pending.append(item)
-            for row in con.execute("SELECT id,command,digest,record FROM requests WHERE command IN ('create','import','export','evidence','batch','recipe_batch','continue','design_bind','import_experience','set_experience_status','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','save_staged_feedback_plan','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt') ORDER BY rowid DESC"):
+            for row in con.execute("SELECT id,command,digest,record FROM requests WHERE command IN ('create','import','research_start','export','evidence','batch','recipe_batch','continue','design_bind','import_experience','set_experience_status','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','save_staged_feedback_plan','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt') ORDER BY rowid DESC"):
                 if len(pending) == 8:
                     break
                 if any(item["request_id"] == row["id"] for item in pending):
@@ -612,6 +631,8 @@ class LocalWorkbench:
                 "constraints": {"max_projects": MAX_PROJECTS, "max_csv_bytes": tabular.MAX_CSV_BYTES, "max_spec_bytes": tabular.MAX_SPEC_BYTES,
                     "max_tool_calls": [1, 2], "local_tool_limit_choices": [1, 2], "model_requests_allowed": 0, "new_fits": 0,
                     "existing_cash_cap_cny": 5, "historical_costs": "unknown", "automatic_retry": False}}
+        if not self.read_only:
+            result["research_start"] = research_start.discovery()
         if active_plan_pending > 8:
             result["pending_plan_summary"] = {"project_id": active, "total": active_plan_pending, "shown": 8, "truncated": True}
         if active_staged_pending:
@@ -669,7 +690,7 @@ class LocalWorkbench:
                         state, host = _import_snapshot(project, body["platform_run"])
                     _require(con.execute("SELECT 1 FROM projects WHERE id=?", (state["id"],)).fetchone() is None,
                              "PROJECT_EXISTS", "This project identifier is already managed.")
-                    _require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import')").fetchone()[0] < MAX_PROJECTS,
+                    _require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import','research_start')").fetchone()[0] < MAX_PROJECTS,
                              "PROJECT_LIMIT", "At most 32 project intake intents are allowed in this workbench.")
                     for row in con.execute("SELECT record FROM requests WHERE command='import'"):
                         other = tabular._parse(row[0].encode("utf-8"))
@@ -774,7 +795,7 @@ class LocalWorkbench:
                                  "EVIDENCE_CHANGED", "Preserved uploaded original bytes changed.")
                     return response
                 self._no_staged_switch(con, self._active(con))
-                _require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import')").fetchone()[0] < MAX_PROJECTS,
+                _require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import','research_start')").fetchone()[0] < MAX_PROJECTS,
                          "PROJECT_LIMIT", "At most 32 project intake intents are allowed in this workbench.")
                 intent = {"slot": digest, "goal": body["goal"], "budget_ref": body["budget_ref"], "max_tool_calls": body["max_tool_calls"],
                           "file_name": file_name, "csv_sha256": hashlib.sha256(csv_raw).hexdigest(), "spec_sha256": hashlib.sha256(spec_raw).hexdigest()}
@@ -3360,12 +3381,17 @@ class LocalWorkbench:
                      "OPERATION_INCOMPLETE", "Reconcile the original staged continuation before switching projects.")
 
     @staticmethod
-    def _no_pending_batch(con, project_id, except_id=None, *, evidence=False, plan_request_id=None):
+    def _no_pending_batch(con, project_id, except_id=None, *, evidence=False, plan_request_id=None, start_request_id=None):
         quality_commands = ("advance_synthetic_time_quality_primary", "register_synthetic_time_report", "save_staged_feedback_plan", "advance_staged_feedback", "advance_staged_primary", "advance_tabular_quality_primary", "register_staged_hypothesis", "register_tabular_quality_conditions", "advance_tabular_quality_feedback", "save_quality_plan", "advance_tabular_quality_feedback_v2", "model_quality_plan_adopt", "model_supplied_quality_plan_adopt")
-        commands = (("evidence",) if evidence else ()) + ("batch", "recipe_batch", "continue", "register_holdout", "freeze_retrieval_strategy", "continue_staged", "save_plan") + quality_commands
-        rows = list(con.execute("SELECT id,command,record FROM requests WHERE command IN ('batch','recipe_batch','evidence','continue','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','advance_synthetic_time_quality_primary','register_synthetic_time_report','save_staged_feedback_plan','advance_staged_feedback','advance_staged_primary','advance_tabular_quality_primary','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt')"))
+        commands = (("evidence",) if evidence else ()) + ("batch", "recipe_batch", "research_start", "continue", "register_holdout", "freeze_retrieval_strategy", "continue_staged", "save_plan") + quality_commands
+        rows = list(con.execute("SELECT id,command,record FROM requests WHERE command IN ('batch','recipe_batch','research_start','evidence','continue','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','advance_synthetic_time_quality_primary','register_synthetic_time_report','save_staged_feedback_plan','advance_staged_feedback','advance_staged_primary','advance_tabular_quality_primary','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt')"))
         owned = set()
         for row in rows:
+            if row["command"] == "research_start" and row["id"] == start_request_id:
+                record = tabular._parse(row["record"].encode("utf-8"))
+                intent = record.get("intent", {})
+                if intent.get("project_id") == project_id and intent.get("batch_request_id") == except_id:
+                    owned.add(row["id"])
             if row["command"] != "continue":
                 continue
             record = tabular._parse(row["record"].encode("utf-8"))
@@ -3608,13 +3634,54 @@ class LocalWorkbench:
         return {**plan, "recipe_decision": recipe_decision, "snapshot_ref": context["snapshot_ref"],
                 "state_version": context["state_version"], "reason": selected["reason"], "based_on_action_id": action}, state, None
 
+    def _recipe_batch_inputs(self, body):
+        inline = None
+        _require(_text(body["question"], 512) and body["mode"] in ("fixed", "adaptive"),
+                 "INVALID_REQUEST", "A bounded research question and workflow mode are required.")
+        scope = body["knowledge_scope"]
+        _require(scope is None or (type(scope) is dict and set(scope) == {"source_sha256", "document_id"}
+                 and type(scope["source_sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}", scope["source_sha256"])
+                 and (scope["document_id"] is None or _text(scope["document_id"], 160))),
+                 "INVALID_SOURCE_SELECTION", "Select a source SHA-256 and, if already extracted, a document ID.")
+        _require(len(canonical(body).encode("utf-8")) <= MAX_RECIPE_BATCH_BYTES, "INPUT_TOO_LARGE",
+                 "Upload a bounded original in this grant, or authorize an existing evidence receipt.")
+        if body.get("evidence") is not None:
+            _require(type(body["evidence"]) is dict and set(body["evidence"]) == {"sources", "selections", "remaining_questions"},
+                     "INVALID_BUNDLE", "Use the exact evidence upload fields.")
+            task = {"project_id": body["project_id"], "based_on_action_id": "deferred-recipe-evidence-task", "method_id": registry.SOURCE}
+            inline = self._recipe_batch_upload(body, task)[3]
+            _require(inline["selections"] and (scope is None or (scope["document_id"] is None
+                     and {source["sha256"] for source in inline["sources"]} == {scope["source_sha256"]})),
+                     "INVALID_SOURCE_SELECTION", "An attached original needs exact selections and must match the declared scope.")
+        return inline
+
+    def start_research(self, body):
+        try:
+            digest = _body(body, research_start.FIELDS)
+            entry = body["source"]
+            _require(type(entry) is dict and set(entry) == {"sha256", "packet_base64"}, "INVALID_SOURCE",
+                     "Provide the original sealed packet bytes and SHA-256 only.")
+            raw = _decode(entry["packet_base64"], research_start.MAX_PACKET_BYTES)
+            prepared = research_start.prepare(self, body, digest, raw)
+        except ResearchError as error:
+            raise research_start.PreflightRejected(error.code, str(error)) from error
+        return research_start.start(self, body, digest, raw, prepared,
+                                    identity=research_start_boot_identity, max_projects=MAX_PROJECTS)
+
+    def research_start_record(self, request_id):
+        return research_start.read_record(self, request_id)
+
+    def resume_research_start(self, body):
+        _body(body, ("request_id",))
+        return self.start_research(research_start.original_body(self, body["request_id"]))
+
     def recipe_batch(self, body):
         return self._run_batch(body, recipe_run=True)
 
     def batch(self, body):
         return self._run_batch(body, recipe_run=False)
 
-    def _run_batch(self, body, *, recipe_run):
+    def _run_batch(self, body, *, recipe_run, start_request_id=None):
         implementation_identity = recipe_batch_code_identity if recipe_run else batch_code_identity
         fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
         if recipe_run:
@@ -3624,25 +3691,7 @@ class LocalWorkbench:
         else:
             fields += ("reason",)
         digest = _body(body, fields)
-        inline = None
-        if recipe_run:
-            _require(_text(body["question"], 512) and body["mode"] in ("fixed", "adaptive"),
-                     "INVALID_REQUEST", "A bounded research question and workflow mode are required.")
-            scope = body["knowledge_scope"]
-            _require(scope is None or (type(scope) is dict and set(scope) == {"source_sha256", "document_id"}
-                     and type(scope["source_sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}", scope["source_sha256"])
-                     and (scope["document_id"] is None or _text(scope["document_id"], 160))),
-                     "INVALID_SOURCE_SELECTION", "Select a source SHA-256 and, if already extracted, a document ID.")
-            _require(len(canonical(body).encode("utf-8")) <= MAX_RECIPE_BATCH_BYTES, "INPUT_TOO_LARGE",
-                     "Upload a bounded original in this grant, or authorize an existing evidence receipt.")
-            if body.get("evidence") is not None:
-                _require(type(body["evidence"]) is dict and set(body["evidence"]) == {"sources", "selections", "remaining_questions"},
-                         "INVALID_BUNDLE", "Use the exact evidence upload fields.")
-                task = {"project_id": body["project_id"], "based_on_action_id": "deferred-recipe-evidence-task", "method_id": registry.SOURCE}
-                inline = self._recipe_batch_upload(body, task)[3]
-                _require(inline["selections"] and (scope is None or (scope["document_id"] is None
-                         and {source["sha256"] for source in inline["sources"]} == {scope["source_sha256"]})),
-                         "INVALID_SOURCE_SELECTION", "An attached original needs exact selections and must match the declared scope.")
+        inline = self._recipe_batch_inputs(body) if recipe_run else None
         _require(type(body["expected_state_version"]) is int and body["expected_state_version"] >= 0
                  and type(body["max_actions"]) is int and 1 <= body["max_actions"] <= (2 if recipe_run else 8)
                  and (recipe_run or _text(body["reason"], 4000))
@@ -3653,7 +3702,7 @@ class LocalWorkbench:
                  and all(type(item) is str and re.fullmatch(r"[a-f0-9]{64}", item) for item in body["source_receipt_sha256s"])
                  and len(set(body["source_receipt_sha256s"])) == len(body["source_receipt_sha256s"]),
                  "INVALID_REQUEST", "A bounded, exact batch authorization is required.")
-        with self._writer():
+        with self._writer() if start_request_id is None else nullcontext():
             with self._connect() as con:
                 old = self._old(con, body, digest)
                 _, project = self._project(con, body["project_id"], active=old is None or old["status"] != "completed")
@@ -3662,7 +3711,7 @@ class LocalWorkbench:
                     if old["status"] == "completed":
                         self._read_batch_record(body["request_id"], expect_recipe=recipe_run)
                         return dict(copy.deepcopy(old["result"]), replayed=True)
-                self._no_pending_batch(con, body["project_id"], body["request_id"], evidence=True)
+                self._no_pending_batch(con, body["project_id"], body["request_id"], evidence=True, start_request_id=start_request_id)
                 state = project.status()
                 if old is None:
                     project._require_fresh(state, state, body["expected_state_version"])
@@ -3672,6 +3721,7 @@ class LocalWorkbench:
                                  "Restart the workbench with the current recipe batch implementation before accepting a new grant.")
                         _require(primary in recipe_batch.PRIMARY_RECIPES and {"domain", "contract"} <= set(state["source_scope"]),
                                  "METHOD_NOT_SUPPORTED", "A registered recipe for the current project is required.")
+                        scope = body["knowledge_scope"]
                         if scope and scope["document_id"] is not None:
                             recipe_batch.lookup(project, state, {"body": body})
                         _require(inline is None or registry.source_id(state) in body["allowed_methods"], "INVALID_REQUEST",

@@ -587,7 +587,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                                              separators=(",", ":")).encode("utf-8"),
                            "application/json; charset=utf-8", filename)
 
-        def project_error(self, status, code, message):
+        def project_error(self, status, code, message, **details):
             # Closing with unread, bounded request bytes can reset the connection on Windows.
             lengths = self.headers.get_all("Content-Length", [])
             framed = (self.command in ("POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD", "TRACE", "CONNECT")
@@ -605,7 +605,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         self.rfile.read(length)
                     except OSError:
                         pass
-            self.send_json(status, {"ok": False, "code": code, "message": message})
+            self.send_json(status, {"ok": False, "code": code, "message": message, **details})
 
         def deny(self):
             self._request_body_read = False
@@ -666,6 +666,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/evidence": "register_evidence", "/api/local-workbench/batch": "batch",
                             "/api/local-workbench/recipe-batch": "recipe_batch",
                             "/api/local-workbench/recipe-batch-resume": "resume_recipe_batch",
+                            "/api/local-workbench/research-start": "start_research",
+                            "/api/local-workbench/research-start-resume": "resume_research_start",
                             "/api/local-workbench/continue": "continue_research",
                             "/api/local-workbench/staged-continue": "continue_staged",
                             "/api/local-workbench/continuation-preview": "preview_continuation",
@@ -716,8 +718,10 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                               "CONDITION_NOT_SATISFIED", "INTAKE_INCOMPLETE", "REPORT_INCOMPLETE", "OPERATION_INCOMPLETE", "PROJECT_LIMIT",
                               "HOST_GRANT_CHANGED", "HOST_DECISION_LIMIT", "HOST_SELECTION_PENDING", "HOST_USAGE_UNKNOWN",
                               "HOST_CLI_BUDGET_EXHAUSTED", "NO_HOST_CANDIDATES", "WORKBENCH_RESTART_REQUIRED"} else 400)
+                details = ({"preflight_rejected": True} if getattr(error, "research_start_preflight", False)
+                           and parsed.path == "/api/local-workbench/research-start" else {})
                 return self.project_error(status, error.code, _RESTART_REQUIRED_MESSAGE if error.code == "WORKBENCH_RESTART_REQUIRED"
-                                          else "Local command rejected; saved inputs and execution history were preserved.")
+                                          else "Local command rejected; saved inputs and execution history were preserved.", **details)
             except (TimeoutError, ConnectionError):
                 self.close_connection = True
                 return self.project_error(408, "INCOMPLETE_REQUEST", "The bounded local request was not completed.")
@@ -750,7 +754,10 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     return self.send_data(200, raw, mime)
                 if parsed.path == "/api/local-workbench" and local_workspace is not None:
                     _require(not parsed.query, "INVALID_QUERY", "Workspace metadata does not accept a query.")
-                    return self.send_json(200, {**local_workspace.describe(), "enabled": allow_local_actions, "csrf_token": csrf_token,
+                    description = local_workspace.describe()
+                    if "research_start" in description:
+                        description["research_start"]["enabled"] = allow_local_actions
+                    return self.send_json(200, {**description, "enabled": allow_local_actions, "csrf_token": csrf_token,
                                                 "read_only": getattr(local_workspace, "read_only", False)})
                 if getattr(local_workspace, "read_only", False) and parsed.path not in {"/api/local-workbench/saved-study-reference", "/api/local-workbench/project-summary", "/api/local-workbench/study-capsule", "/api/local-workbench/study-capsule.zip", "/api/local-workbench/unknown-controller-requests.json"}:
                     return self.project_error(404, "READ_ONLY_ROUTE_NOT_AVAILABLE", "Only manager metadata and stored summaries are available in this read-only host mode.")
@@ -841,6 +848,15 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         raise ResearchError("INVALID_REQUEST", "Invalid batch identifier encoding.") from None
                     identifier(request_id)
                     return self.send_json(200, local_workspace.batch_record(request_id), request_id + ".json")
+                if parsed.path.startswith("/api/local-workbench/research-start/") and local_workspace is not None:
+                    _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved research start identifier.")
+                    encoded = parsed.path.removeprefix("/api/local-workbench/research-start/")[:-5]
+                    try:
+                        request_id = unquote(encoded, encoding="utf-8", errors="strict")
+                    except UnicodeError:
+                        raise ResearchError("INVALID_REQUEST", "Invalid research start identifier encoding.") from None
+                    identifier(request_id)
+                    return self.send_json(200, local_workspace.research_start_record(request_id), request_id + ".json")
                 if parsed.path.startswith("/api/local-workbench/recipe-batch/") and local_workspace is not None:
                     _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved recipe batch JSON identifier.")
                     encoded, separator, action = parsed.path.removeprefix("/api/local-workbench/recipe-batch/")[:-5].partition("/artifacts/")

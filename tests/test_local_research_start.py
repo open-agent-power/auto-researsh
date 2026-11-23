@@ -1,0 +1,130 @@
+"""Exercise fresh automatic recipe selection and interruption through the normal HTTP API."""
+
+import base64
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import test_local_workbench_http as fixtures
+from autoresearch import matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
+from autoresearch import workbench_research_start as intake
+from autoresearch.contracts import canonical
+from autoresearch.local_workbench import LocalWorkbench
+
+
+class LocalResearchStartTests(unittest.TestCase):
+    serve = fixtures.LocalWorkbenchHTTPTests.serve
+    request = fixtures.LocalWorkbenchHTTPTests.request
+    session = fixtures.LocalWorkbenchHTTPTests.session
+    capture = fixtures.LocalWorkbenchHTTPTests.capture
+
+    def setUp(self):
+        self.manager = LocalWorkbench(Path(self.enterContext(tempfile.TemporaryDirectory())) / "manager")
+        self.server = self.serve(local_workspace=self.manager, allow_local_actions=True)
+        self.headers = self.session(self.server)
+
+    def post(self, command, body, *, code=200, error=None):
+        status, response = self.request(self.server, "/api/local-workbench/" + command, "POST", body, self.headers)
+        self.assertEqual(status, code, response)
+        if error is not None:
+            self.assertEqual(response["code"], error)
+        return response
+
+    def body(self, request_id="start-study", raw=None, with_evidence=True):
+        if raw is None:
+            packet, _ = self.capture("id,batch,x,y\na,G,0,1\nb,G,2,0\n")
+            raw = canonical(packet).encode("utf-8")
+        data = b"The sampling record identifies the original temperature field.\n"
+        return {"request_id": request_id, "question": "Which original sampling record explains the temperature field?",
+                "source": {"sha256": hashlib.sha256(raw).hexdigest(), "packet_base64": base64.b64encode(raw).decode()},
+                "authorization": {"max_actions": 2, "max_tool_calls": 1, "max_evidence_reads": 1, "budget_ref": "local:new-study-test",
+                                  "allowed_methods": [matbench.TOOL_ID, tabular.TOOL_ID, "research.source-selection"]},
+                "knowledge_scope": {"document_id": None, "source_sha256": hashlib.sha256(data).hexdigest()},
+                "evidence": {"sources": [{"id": "record", "file_name": "record.txt", "bytes_base64": base64.b64encode(data).decode(),
+                           "url": "urn:test:sampling-record", "media_type": "text/plain", "license_note": "Test publication"}],
+                           "selections": [{"id": "exact-record", "source_id": "record", "locator": {"kind": "text_lines", "value": "1"},
+                           "claim": "Original record text"}], "remaining_questions": ["Confirm the provenance information."]}
+                           if with_evidence else None}
+
+    def test_fresh_source_selects_one_recipe_and_persists_the_grant(self):
+        before = self.request(self.server, "/api/local-workbench")[1]
+        self.assertTrue(before["research_start"]["enabled"])
+        self.assertIsNone(before["active_project_id"])
+        body = self.body()
+        result = self.post("research-start", body)
+        self.assertEqual(result["status"], "completed", result["batch"]["stop"])
+        self.assertEqual(result["selection"]["method_id"], tabular.TOOL_ID)
+        self.assertEqual(result["selection"]["recipe_id"], "tabular-quality-audit")
+        self.assertEqual(result["authorization"]["effective_methods"], [tabular.TOOL_ID, "research.source-selection"])
+        self.assertEqual(result["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 1})
+        self.assertEqual(result["batch"]["budget"]["evidence_read_limit"], 1)
+        self.assertIsNotNone(result["batch"]["comparison_sha256"])
+        status, receipt = self.request(self.server, "/api/local-workbench/research-start/start-study.json")
+        self.assertEqual(status, 200, receipt)
+        self.assertEqual(receipt["result"], result)
+        self.assertNotIn("packet_base64", canonical(receipt))
+        self.assertNotIn("bytes_base64", canonical(receipt))
+        self.assertEqual(self.post("research-start-resume", {"request_id": body["request_id"]}), {**result, "replayed": True})
+        self.assertEqual(len(self.manager.describe()["projects"]), 1)
+        self.post("research-start", {**body, "question": "A different question"}, code=409, error="IDEMPOTENCY_CONFLICT")
+
+    def test_unknown_mixed_and_unauthorized_source_packets_fail_before_intake(self):
+        malformed = [(b'{"schema_version":"not-reviewed"}', "UNREVIEWED_SOURCE"),
+                     (b'{"schema_version":"tabular-quality-source-v1","schema_version":"matbench-steels-published-source-v1"}', "INVALID_SOURCE")]
+        packet, _ = self.capture("id,batch,x,y\na,G,0,1\nb,G,2,0\n")
+        malformed.append((canonical({**packet, "steel_folds": {}}).encode(), "EVIDENCE_CHANGED"))
+        for raw, expected in malformed:
+            with self.subTest(expected):
+                rejected = self.post("research-start", self.body(raw=raw), code=400, error=expected)
+                self.assertIs(rejected.get("preflight_rejected"), True)
+        body = self.body()
+        body["authorization"]["allowed_methods"].remove(tabular.TOOL_ID)
+        self.post("research-start", body, code=400, error="METHOD_NOT_AUTHORIZED")
+        body = self.body()
+        body["source"]["sha256"] = "0" * 64
+        self.post("research-start", body, code=400, error="EVIDENCE_CHANGED")
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/start-study.json")[0], 404)
+        self.assertEqual(self.manager.describe()["projects"], [])
+        self.assertFalse((self.manager.root / "inputs").exists())
+
+    def test_original_intent_is_readable_and_resumes_before_project_publication(self):
+        body = self.body()
+        with patch.object(intake, "_project_for_intent", side_effect=RuntimeError("Interrupted before publication")):
+            self.post("research-start", body, code=500, error="LOCAL_COMMAND_FAILED")
+        _, receipt = self.request(self.server, "/api/local-workbench/research-start/start-study.json")
+        self.assertEqual(receipt["status"], "preparing")
+        self.assertIsNone(receipt["intent"]["project_id"])
+        pending = self.request(self.server, "/api/local-workbench")[1]["pending_requests"]
+        self.assertEqual(pending, [{"command": "research_start", "request_id": "start-study", "status": "preparing", "project_id": None}])
+        result = self.post("research-start-resume", {"request_id": body["request_id"]})
+        self.assertTrue(result["replayed"])
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(len(self.manager.describe()["projects"]), 1)
+
+    def test_inner_result_recovery_does_not_duplicate_actions(self):
+        native_save = intake._save
+
+        def interrupted(manager, con, record):
+            if record["status"] == "completed":
+                raise RuntimeError("Inner command already committed")
+            native_save(manager, con, record)
+
+        body = self.body()
+        with patch.object(intake, "_save", interrupted):
+            self.post("research-start", body, code=500, error="LOCAL_COMMAND_FAILED")
+        _, receipt = self.request(self.server, "/api/local-workbench/research-start/start-study.json")
+        self.assertEqual(receipt["status"], "incomplete")
+        project, _ = self.manager.binding()
+        original = project.status()
+        self.assertEqual(len(original["actions"]), 1)
+        self.assertEqual(len(original["evidence_actions"]), 1)
+        root = self.manager.root
+        new = self.serve(local_workspace=LocalWorkbench(root), allow_local_actions=True)
+        self.server, self.headers = new, self.session(new)
+        result = self.post("research-start-resume", {"request_id": body["request_id"]})
+        self.assertTrue(result["replayed"])
+        self.assertEqual(result["project_id"], original["id"])
+        self.assertEqual(project.status(), original)
+        self.assertEqual(len(self.manager.describe()["projects"]), 1)

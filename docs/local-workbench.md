@@ -469,3 +469,18 @@ unknown Controller 查询要求 `project_id` 和 `snapshot_ref` 各恰好一次�
 正常成功回执也需以原正文调用单独的 resume-only 接口，认证原 intent 与 Project claim，必要时补原 manager 回执；它不会首次创建请求。若首次响应不确定，用户须显式点击“只核对原后续计划请求”，该操作不会调用普通保存入口。缺原 intent、正文或必要证据时停查。GET 仅提供 manager 状态或 Project 状态字段，不独立认证 claims。页面当前只在该原修订仍是最新计划且其服务端投影 SHA 与 resume 回执一致时清除本地记录；若后来已有新计划，保留正文停查，Python 原 ID 恢复能力可能仍可核验历史修订。两种浏览器存储的清理没有跨存储事务保证。
 
 `GET /api/local-workbench/staged-feedback-plan-pending.json` 显式限定当前 Project 与 snapshot，持 manager→Project 锁扫描所有同命令记录，检查原意图、正文摘要及记录状态的结构一致性；无法归属或畸形时返回 unknown，而不是零。结果只作 manager 状态投影，最多展示 8 条并给出总数和截断标志，不输出原正文。该 GET 在启用本地操作的宿主可用；受限只读宿主不开放，锁文件可能被创建或填充，SQLite sidecar 存在时停查。无活动项目时，独立 manager-only 全表结构概览用于决定能否创建或选择项目：无未决才允许新建；已有可完整归属的未决记录时仅可选择原项目以便核对；无法归属、截断或概览不可用时停查。概览与后续提交各自核验，不能声称与不合作进程之间的跨操作原子性。保存和恢复的 POST 延用本地 Host、Origin、CSRF 及请求体大小门，响应省略计划正文；恢复接口只核验原请求，不重建正文。
+
+## 从已核验资料包启动研究
+
+本机可写工作台的 `POST /api/local-workbench/research-start` 接受一个研究问题、一个资料包及一次累计工具和来源授权。入口逐字核对包的 SHA-256，再用原生资料验证器校验全部字段。`tabular-quality-source-v1` 选择表格质量审计，`matbench-steels-published-source-v1` 选择 Matbench 官方五折公开预测评分。项目保留资料包身份、实际规则和派发回执。
+
+| 字段 | 约束 |
+| --- | --- |
+| `request_id` 与 `question` | 原请求身份及 1–512 字的研究问题 |
+| `source` | `sha256` 与 `packet_base64`，最多 8 MiB 原始包。完整 JSON 请求最多 12 MiB |
+| `authorization` | `budget_ref`，`max_tool_calls` 1–8，`max_evidence_reads` 0–8，`max_actions` 1–2，及 `allowed_methods`。工具池必须包含实际选出的原操作，响应记录本项目实际获准使用的工具 |
+| `evidence` 与 `knowledge_scope` | 可置 `null`。证据沿用有界配方原文和精确选区的格式。限定已知原文时提供其 `source_sha256`，新项目的 `document_id` 为 `null` |
+
+同源 CSRF 规则随普通写入口应用。`GET /api/local-workbench` 的 `research_start` 字段给出可用状态、限额、来源包版本与工具列表。拒绝原件、证据或授权的预检错误附 `preflight_rejected: true`，表达当次提交在生成意图之前结束。
+
+受理过的 `GET /api/local-workbench/research-start/<request_id>.json` 返回 `preparing`、`incomplete` 或 `completed`。第一种可能暂无 `intent.project_id`。提交 `POST /api/local-workbench/research-start-resume`，正文只含原 `request_id`，可恢复原包、原授权及同一次批次。响应中的 `batch_request_id` 可沿原配方工件接口核对结果。未找到原请求时读取会返回 404 和 `ARTIFACT_NOT_FOUND`。开始回执展示已审核配方，其中工具和额度来自原授权，后续动作继续使用同一项目账本。

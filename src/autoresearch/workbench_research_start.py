@@ -1,0 +1,251 @@
+"""Start one local study from an authenticated, reviewed source packet."""
+
+import hashlib
+from pathlib import Path
+import re
+import tempfile
+
+from . import matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
+from . import method_registry as registry, grouped_quality_adapter as grouped
+from . import workbench_recipe_batch as recipe_batch
+from .contracts import ResearchError, canonical, fingerprint, identifier
+from .research_project import ResearchProject, require, safe_path, write_bytes_once
+from .research_recipe import parse_json
+from .source_evidence_adapter import _read_file
+
+
+COMMAND = "research_start"
+SCHEMA = "local-workbench-research-start-v1"
+FIELDS = ("request_id", "question", "source", "authorization", "evidence", "knowledge_scope")
+MAX_PACKET_BYTES = 8 * 1024 * 1024
+MAX_START_BYTES = 12 * 1024 * 1024
+ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench}
+TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, grouped.TOOL_ID, registry.SOURCE}
+READ_LIMIT = 8
+
+
+class PreflightRejected(ResearchError):
+    research_start_preflight = True
+
+
+def discovery():
+    return {"enabled": True, "max_packet_bytes": MAX_PACKET_BYTES, "max_request_bytes": MAX_START_BYTES,
+            "max_question_chars": 512, "max_tool_calls": 8, "max_evidence_reads": READ_LIMIT, "max_actions": 2,
+            "allowed_methods": sorted(TOOLS), "source_schemas": sorted(ROUTES)}
+
+
+def _sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _int(value, minimum, maximum):
+    return type(value) is int and minimum <= value <= maximum
+
+
+def select_source(raw, expected_sha256):
+    require(type(expected_sha256) is str and expected_sha256 == _sha(raw), "EVIDENCE_CHANGED", "Uploaded source bytes differ from their supplied digest.")
+    envelope = parse_json(raw, maximum=MAX_PACKET_BYTES, code="INVALID_SOURCE")
+    schema = envelope.get("schema_version")
+    adapter = ROUTES.get(schema) if type(schema) is str else None
+    require(adapter is not None, "UNREVIEWED_SOURCE", "No reviewed primary recipe supports this source packet schema.")
+    # A source's native loader authenticates the whole packet, including its
+    # schema, scoped fields, original bytes and snapshot identity.
+    verified = adapter.load_source(raw)
+    return {"method_id": adapter.TOOL_ID, "recipe_id": recipe_batch.PRIMARY_RECIPES[adapter.TOOL_ID],
+            "evaluation_ref": registry.evaluation_ref(adapter.TOOL_ID), "source_schema": schema,
+            "source_sha256": expected_sha256, "source_snapshot_sha256": verified["snapshot_sha256"],
+            "domain_scope": verified["scope"], "basis": "reviewed_source_schema_and_native_packet_validation"}
+
+
+def authorize(body, selected):
+    grant = body["authorization"]
+    fields = {"budget_ref", "max_tool_calls", "max_evidence_reads", "max_actions", "allowed_methods"}
+    require(type(grant) is dict and set(grant) == fields, "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
+    lineage, allowed = grant["budget_ref"], grant["allowed_methods"]
+    require(type(lineage) is str and 1 <= len(lineage) <= 500 and lineage.strip() and "\x00" not in lineage
+            and _int(grant["max_tool_calls"], 1, 8) and _int(grant["max_evidence_reads"], 0, READ_LIMIT)
+            and _int(grant["max_actions"], 1, 2) and type(allowed) is list and 1 <= len(allowed) <= len(TOOLS)
+            and all(type(item) is str for item in allowed) and len(allowed) == len(set(allowed)),
+            "INVALID_REQUEST", "Provide one bounded tool pool and cumulative budget for the fresh project.")
+    require(set(allowed) <= TOOLS, "METHOD_NOT_SUPPORTED", "Use only reviewed fresh-start tools.")
+    method = selected["method_id"]
+    require(method in allowed, "METHOD_NOT_AUTHORIZED", "The recipe supported by this packet requires its primary tool in the authorization.")
+    require(body["evidence"] is None or (grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed),
+            "METHOD_NOT_AUTHORIZED", "Attached evidence requires an authorized source read.")
+    scope = body["knowledge_scope"]
+    require(scope is None or (type(scope) is dict and scope.get("document_id") is None),
+            "INVALID_SOURCE_SELECTION", "A new project can use a source digest but has no pre-existing extracted document ID.")
+    supported = {method, *registry.followup_ids(method), registry.SOURCE}
+    return {**grant, "effective_methods": [item for item in allowed if item in supported]}
+
+
+def batch_body(body, intent):
+    return {"request_id": intent["batch_request_id"], "project_id": intent["project_id"],
+            "expected_state_version": intent["state_version"], "question": body["question"],
+            "mode": "adaptive", "max_actions": intent["authorization"]["max_actions"],
+            "allowed_methods": intent["authorization"]["effective_methods"], "source_receipt_sha256s": [],
+            "knowledge_scope": body["knowledge_scope"], "evidence": body["evidence"]}
+
+
+def _save(manager, con, record):
+    record["record_sha256"] = fingerprint({key: value for key, value in record.items() if key != "record_sha256"})
+    manager._save(con, record["intent"]["request_id"], record)
+
+
+def _validate(record, request_id, digest):
+    intent = record.get("intent", {})
+    require(record.get("schema_version") == SCHEMA and record.get("status") in ("preparing", "incomplete", "completed")
+            and intent.get("request_id") == request_id and intent.get("request_sha256") == digest
+            and intent.get("batch_request_id") == "research-start-batch-" + digest[:32]
+            and record.get("record_sha256") == fingerprint({k: v for k, v in record.items() if k != "record_sha256"}),
+            "EVIDENCE_CHANGED", "The saved start request or its continuation identity changed.")
+    return intent
+
+
+def _input_folder(manager, digest):
+    require(type(digest) is str and re.fullmatch(r"[a-f0-9]{64}", digest), "EVIDENCE_CHANGED", "Saved start digest changed.")
+    return safe_path(manager.root / "inputs" / digest)
+
+
+def _project_for_intent(manager, intent, body):
+    digest = intent["request_sha256"]
+    directory = safe_path(manager.root / "projects")
+    directory.mkdir(exist_ok=True)
+    target = safe_path(directory / digest)
+    packet = safe_path(_input_folder(manager, digest) / "source.json")
+    selected, grant = intent["selection"], intent["authorization"]
+    if not target.exists():
+        require(intent["project_id"] is None, "PROJECT_NOT_FOUND", "The original managed project is unavailable.")
+        with tempfile.TemporaryDirectory(prefix=".start-", dir=directory) as staging:
+            staged_path = safe_path(Path(staging) / "project")
+            staged = ResearchProject(staged_path)
+            state = staged.create(source=packet, goal=body["question"], budget_ref=grant["budget_ref"],
+                                  max_tool_calls=grant["max_tool_calls"], method_id=selected["method_id"])
+            if grant["max_evidence_reads"] < READ_LIMIT:
+                staged.limit_evidence_budget(request_id="research-start-budget-" + digest[:32],
+                    expected_limit=READ_LIMIT, new_limit=grant["max_evidence_reads"], expected_state_version=state["state_version"],
+                    reason="Apply the source-read allowance supplied with the original fresh-project authorization.")
+            staged.root.rename(target)
+    project = ResearchProject(target)
+    state = project.status()
+    require(state["registration"] == {"goal": body["question"], "budget_ref": grant["budget_ref"],
+            "max_tool_calls": grant["max_tool_calls"], "source_sha256": selected["source_sha256"], "method_id": selected["method_id"]}
+            and state["source_snapshot_sha256"] == selected["source_snapshot_sha256"]
+            and state["source_scope"] == selected["domain_scope"] and state["budget"]["evidence_read_limit"] == grant["max_evidence_reads"]
+            and (intent["project_id"] is None or state["id"] == intent["project_id"]),
+            "EVIDENCE_CHANGED", "The managed project differs from the original start authorization.")
+    return state
+
+
+def _check_completed(manager, record, intent):
+    result = record.get("result")
+    require(type(result) is dict and result.get("project_id") == intent["project_id"]
+            and result.get("selection") == intent["selection"] and result.get("authorization") == intent["authorization"]
+            and result.get("batch_request_id") == intent["batch_request_id"],
+            "EVIDENCE_CHANGED", "The saved study receipt differs from its start authorization.")
+    with manager._connect(readonly=True) as con:
+        row, project = manager._project(con, intent["project_id"])
+    require(row["slot"] == intent["request_sha256"]
+            and _sha(_read_file(safe_path(project.root / "source.json"), MAX_PACKET_BYTES)) == intent["selection"]["source_sha256"],
+            "EVIDENCE_CHANGED", "The managed project source differs from the original study start receipt.")
+    continuation = manager._read_batch_record(intent["batch_request_id"], expect_recipe=True)
+    require(continuation["status"] == "completed" and continuation["body"]["project_id"] == intent["project_id"]
+            and continuation["result"]["status"] == result["status"] and continuation["result"]["batch"] == result["batch"],
+            "EVIDENCE_CHANGED", "The saved recipe batch differs from the original study start receipt.")
+
+
+def prepare(manager, body, digest, raw):
+    selected = select_source(raw, body["source"]["sha256"])
+    grant = authorize(body, selected)
+    batch_id = "research-start-batch-" + digest[:32]
+    original = canonical(body).encode("utf-8")
+    require(len(original) <= MAX_START_BYTES, "INPUT_TOO_LARGE", "Research start exceeds its bounded request size.")
+    # Validate the exact inline evidence and user-facing question before a
+    # project exists. A real project ID and version are bound after intake.
+    preview = {"project_id": "project-" + "0" * 32, "state_version": 0, "batch_request_id": batch_id, "authorization": grant}
+    manager._recipe_batch_inputs(batch_body(body, preview))
+    return selected, grant, original
+
+
+def start(manager, body, digest, raw, prepared, *, identity, max_projects):
+    selected, grant, original = prepared
+    request_id = body["request_id"]
+    batch_id = "research-start-batch-" + digest[:32]
+    with manager._writer():
+        with manager._connect() as con:
+            old = manager._old(con, body, digest)
+            if old is not None:
+                intent = _validate(old, request_id, digest)
+                if old["status"] == "completed":
+                    _check_completed(manager, old, intent)
+                    return manager._completed(old)
+            runtime = identity()
+            folder = _input_folder(manager, digest)
+            if old is None:
+                manager._no_staged_switch(con, manager._active(con))
+                require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import','research_start')").fetchone()[0] < max_projects,
+                        "PROJECT_LIMIT", "The shared workbench project limit is exhausted.")
+                require(con.execute("SELECT 1 FROM requests WHERE id=?", (batch_id,)).fetchone() is None and request_id != batch_id,
+                        "IDEMPOTENCY_CONFLICT", "The derived continuation identifier is already occupied.")
+                folder.mkdir(parents=True, exist_ok=True)
+                write_bytes_once(safe_path(folder / "source.json"), raw)
+                write_bytes_once(safe_path(folder / "start-request.json"), original)
+                intent = {"request_id": request_id, "request_sha256": digest, "question": body["question"],
+                          "selection": selected, "authorization": grant, "batch_request_id": batch_id,
+                          "project_id": None, "state_version": None, "runtime": runtime}
+                record = manager._accept(con, body, digest, COMMAND, intent)
+                record["schema_version"] = SCHEMA
+                _save(manager, con, record)
+            else:
+                record = old
+                require(intent["runtime"] == runtime, "CODE_CHANGED", "An unfinished start requires its original implementation.")
+                require(intent["selection"] == selected and intent["authorization"] == grant
+                        and _read_file(safe_path(folder / "source.json"), MAX_PACKET_BYTES) == raw
+                        and _read_file(safe_path(folder / "start-request.json"), MAX_START_BYTES) == original,
+                        "EVIDENCE_CHANGED", "The original source or study authorization changed.")
+        state = _project_for_intent(manager, intent, body)
+        with manager._connect() as con:
+            target = safe_path(manager.root / "projects" / digest)
+            if intent["project_id"] is None:
+                require(not state["actions"] and not state["evidence_actions"] and not state.get("controller_requests"),
+                        "STALE_STATE", "The unpublished managed project already contains actions.")
+                require(con.execute("SELECT 1 FROM projects WHERE id=? OR slot=?", (state["id"], digest)).fetchone() is None,
+                        "WORKBENCH_CHANGED", "The start project's managed slot is already occupied.")
+                con.execute("INSERT INTO projects VALUES(?,?,?,NULL)", (state["id"], body["question"], digest))
+                intent.update(project_id=state["id"], state_version=state["state_version"])
+                record["status"] = "incomplete"
+                _save(manager, con, record)
+            else:
+                _, managed = manager._project(con, intent["project_id"])
+                require(managed.root == target, "WORKBENCH_CHANGED", "The start's original project binding changed.")
+            manager._no_staged_switch(con, manager._active(con) if manager._active(con) != state["id"] else None)
+            con.execute("INSERT OR REPLACE INTO metadata VALUES('active_project_id',?)", (state["id"],))
+        continued = manager._run_batch(batch_body(body, intent), recipe_run=True, start_request_id=request_id)
+        saved = manager._read_batch_record(batch_id, expect_recipe=True)
+        result = manager._response(COMMAND, request_id, state["id"], status=continued["status"],
+                                   selection=selected, authorization=grant, batch_request_id=batch_id, batch=continued["batch"])
+        record.update(status="completed" if saved["status"] == "completed" else "incomplete", result=result)
+        with manager._connect() as con:
+            _save(manager, con, record)
+        return dict(result, replayed=old is not None)
+
+
+def read_record(manager, request_id):
+    identifier(request_id)
+    with manager._connect(readonly=True) as con:
+        row = con.execute("SELECT digest,record FROM requests WHERE command=? AND id=?", (COMMAND, request_id)).fetchone()
+        require(row is not None, "ARTIFACT_NOT_FOUND", "No saved research start matches this request ID.")
+        record = tabular._parse(row["record"].encode("utf-8"))
+        intent = _validate(record, request_id, row["digest"])
+    if record["status"] == "completed":
+        _check_completed(manager, record, intent)
+    return record
+
+
+def original_body(manager, request_id):
+    record = read_record(manager, request_id)
+    digest = record["intent"]["request_sha256"]
+    raw = _read_file(safe_path(_input_folder(manager, digest) / "start-request.json"), MAX_START_BYTES)
+    body = parse_json(raw, maximum=MAX_START_BYTES, code="EVIDENCE_CHANGED")
+    require(fingerprint(body) == digest and body.get("request_id") == request_id, "EVIDENCE_CHANGED", "The original study intake changed.")
+    return body
