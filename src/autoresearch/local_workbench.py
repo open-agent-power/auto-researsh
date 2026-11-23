@@ -73,7 +73,15 @@ def batch_code_identity():
     return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
+def recipe_batch_code_identity():
+    """Bind the manager, recipe policy and controller used by one study grant."""
+    return fingerprint({"workbench": batch_code_identity(),
+                        "recipe_policy": hashlib.sha256(Path(recipe_batch.__file__).read_bytes()).hexdigest(),
+                        "controller": project_controller.code_identity()})
+
+
 _EXPORT_BOOT_IDENTITY = batch_code_identity()
+_RECIPE_BATCH_BOOT_IDENTITY = recipe_batch_code_identity()
 
 
 def _staged_source_tree_identity():
@@ -3469,7 +3477,7 @@ class LocalWorkbench:
         if is_recipe:
             batch = response["batch"]
             batch.update(comparison_sha256=record["intent"]["comparison_sha256"], knowledge=copy.deepcopy(record.get("knowledge")),
-                         usage=recipe_batch.usage(record["steps"]),
+                         usage=recipe_batch.usage(record["steps"], state),
                          remaining_questions=recipe_batch.evidence_requirements(state))
             if missing_evidence:
                 batch["stop"]["missing_evidence"] = missing_evidence
@@ -3604,6 +3612,7 @@ class LocalWorkbench:
         return self._run_batch(body, recipe_run=False)
 
     def _run_batch(self, body, *, recipe_run):
+        implementation_identity = recipe_batch_code_identity if recipe_run else batch_code_identity
         fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
         if recipe_run:
             fields += ("question", "mode", "knowledge_scope")
@@ -3656,6 +3665,8 @@ class LocalWorkbench:
                     project._require_fresh(state, state, body["expected_state_version"])
                     primary = registry.primary_id(state)
                     if recipe_run:
+                        _require(implementation_identity() == _RECIPE_BATCH_BOOT_IDENTITY, "CODE_CHANGED",
+                                 "Restart the workbench with the current recipe batch implementation before accepting a new grant.")
                         _require(primary in recipe_batch.PRIMARY_RECIPES and {"domain", "contract"} <= set(state["source_scope"]),
                                  "METHOD_NOT_SUPPORTED", "A registered recipe for the current project is required.")
                         if scope and scope["document_id"] is not None:
@@ -3671,10 +3682,11 @@ class LocalWorkbench:
                     project._require_unclaimed(state, body["request_id"])
                     intent = {"project_id": state["id"], "run_id": state["run_id"], "source_snapshot_sha256": state["source_snapshot_sha256"],
                               "project_code_identity": state["code_identity"], "controller_code_identity": project_controller.code_identity(),
-                              "batch_code_identity": batch_code_identity(),
+                              "batch_code_identity": implementation_identity(),
                               "snapshot_ref_before": state["snapshot_ref"], "request_sha256": digest}
                     if recipe_run:
-                        intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline)
+                        runtime = {key: intent[key] for key in ("project_code_identity", "controller_code_identity", "batch_code_identity")}
+                        intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline, runtime=runtime)
                     record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent)
                     record.update(schema_version="local-workbench-batch-v1", body=copy.deepcopy(body), steps=[])
                     self._seal_batch(record); self._save(con, body["request_id"], record)
@@ -3699,7 +3711,9 @@ class LocalWorkbench:
                             return self._finish_batch(record, state, "blocked", "STALE_STATE", "The saved undispatched step is stale and will not be replaced.", replayed=old is not None)
                         response = None
                         if parent is None or parent["status"] in {"prepared", "running", "unknown"}:
-                            if batch_code_identity() != record["intent"]["batch_code_identity"]:
+                            current_identity = implementation_identity()
+                            if (current_identity != record["intent"]["batch_code_identity"]
+                                    or (recipe_run and current_identity != _RECIPE_BATCH_BOOT_IDENTITY)):
                                 step.update(parent=parent, child_request_id=parent["child_request_id"] if parent else None)
                                 return self._finish_batch(record, state, "needs_review", "CODE_CHANGED", "The unfinished grant requires its original local batch implementation.", incomplete=True, replayed=old is not None)
                             try:
@@ -3728,7 +3742,9 @@ class LocalWorkbench:
                     pending_evidence = recipe_run and record.get("inline_evidence", {}).get("status") == "prepared"
                     if not pending_evidence and state["snapshot_ref"] != record.get("cursor_snapshot_ref", record["intent"]["snapshot_ref_before"]):
                         return self._finish_batch(record, state, "blocked", "STALE_STATE", "Project state changed outside the saved batch feedback.", replayed=old is not None)
-                    if batch_code_identity() != record["intent"]["batch_code_identity"]:
+                    current_identity = implementation_identity()
+                    if (current_identity != record["intent"]["batch_code_identity"]
+                            or (recipe_run and current_identity != _RECIPE_BATCH_BOOT_IDENTITY)):
                         return self._finish_batch(record, state, "needs_review", "CODE_CHANGED", "The unfinished grant requires its original local batch implementation.", incomplete=True, replayed=old is not None)
                     if state["code_identity"] != record["intent"]["project_code_identity"] or project_controller.code_identity() != record["intent"]["controller_code_identity"]:
                         return self._finish_batch(record, state, "blocked", "CODE_CHANGED", "The frozen batch requires its original registered implementation.", replayed=old is not None)

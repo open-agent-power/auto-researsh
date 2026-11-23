@@ -9,7 +9,9 @@ from unittest.mock import patch
 
 import test_local_workbench_http as fixtures
 from autoresearch import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular
-from autoresearch.local_workbench import LocalWorkbench
+from autoresearch import workbench_recipe_batch as policy
+from autoresearch.local_workbench import LocalWorkbench, recipe_batch_code_identity
+from autoresearch.project_controller import ProjectController
 from autoresearch.research_project import ResearchProject
 
 
@@ -141,3 +143,52 @@ class LocalRecipeBatchTests(unittest.TestCase):
         self.assertEqual(resumed["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 1})
         state = project.status()
         self.assertEqual((len(state["actions"]), len(state["evidence_registrations"]), len(state["evidence_actions"])), (1, 1, 1))
+
+    def test_changed_recipe_policy_stops_replay_and_changes_new_pair_identity(self):
+        project, body = self.grant("changed-policy")
+        original = LocalWorkbench._plan_recipe_batch
+
+        def stop_before_second(manager, project, controller, state, record):
+            if record["steps"]:
+                raise RuntimeError("Simulated interruption after the first result")
+            return original(manager, project, controller, state, record)
+
+        with patch.object(LocalWorkbench, "_plan_recipe_batch", stop_before_second):
+            stopped = self.post("recipe-batch", body)
+        self.assertEqual(stopped["status"], "needs_review")
+        before = project.status()
+        self.assertEqual(len(before["actions"]), 1)
+
+        changed = self.manager.root.parent / "changed-policy.py"
+        changed.write_bytes(Path(policy.__file__).read_bytes() + b"\n# Changed recipe policy\n")
+        with patch.object(policy, "__file__", str(changed)):
+            resumed = self.post("recipe-batch-resume", {key: body[key] for key in ("request_id", "project_id")})
+            self.assertEqual((resumed["status"], resumed["batch"]["stop"]["code"]), ("needs_review", "CODE_CHANGED"))
+            self.assertEqual(resumed["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 0})
+            self.assertEqual(project.status(), before)
+            with patch("autoresearch.local_workbench._RECIPE_BATCH_BOOT_IDENTITY", recipe_batch_code_identity()):
+                _, fixed = self.grant("changed-policy-new", mode="fixed")
+                result = self.post("recipe-batch", fixed)
+            self.assertEqual(result["status"], "completed")
+            self.assertNotEqual(result["batch"]["comparison_sha256"], stopped["batch"]["comparison_sha256"])
+
+    def test_interrupted_controller_finish_counts_child_once_before_and_after_resume(self):
+        project, body = self.grant("controller-interrupted")
+        original = ProjectController._finish
+
+        def stop_after_child(controller, parent, **kwargs):
+            if (kwargs.get("child") or {}).get("status") == "completed":
+                raise RuntimeError("Simulated interruption after core action commit")
+            return original(controller, parent, **kwargs)
+
+        with patch.object(ProjectController, "_finish", stop_after_child):
+            stopped = self.post("recipe-batch", body)
+        self.assertEqual(stopped["status"], "needs_review")
+        self.assertEqual(stopped["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 0})
+        before = project.status()
+        self.assertEqual(len(before["actions"]), 1)
+
+        resumed = self.post("recipe-batch-resume", {key: body[key] for key in ("request_id", "project_id")})
+        self.assertEqual(resumed["status"], "completed", resumed["batch"]["stop"])
+        self.assertEqual(resumed["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 1})
+        self.assertEqual(project.status()["actions"], before["actions"])

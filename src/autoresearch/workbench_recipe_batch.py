@@ -21,14 +21,13 @@ def evidence_requirements(state):
                               *decision.get("remaining_questions", [])]))
 
 
-def usage(steps):
-    counts = {"local_tool_calls": 0, "evidence_reads": 0}
-    for step in steps:
-        child = ((step.get("parent") or {}).get("result") or {}).get("child") or {}
-        if child.get("status") in ("completed", "failed"):
-            key = "evidence_reads" if registry.is_source(step["method_id"]) else "local_tool_calls"
-            counts[key] += 1
-    return counts
+def usage(steps, state):
+    parent_ids = {step["request_id"] for step in steps}
+    child_ids = {parent["child_request_id"] for parent in state.get("controller_requests", [])
+                 if parent["request_id"] in parent_ids}
+    return {label: sum(action["request_id"] in child_ids and action["status"] in ("completed", "failed")
+                       for action in state[key])
+            for label, key in (("local_tool_calls", "actions"), ("evidence_reads", "evidence_actions"))}
 
 
 def allowed_sources(record):
@@ -39,7 +38,7 @@ def allowed_sources(record):
     return authorized
 
 
-def comparison(project, state, body, inline_receipt):
+def comparison(project, state, body, inline_receipt, *, runtime):
     """A conservative pairing key for equivalent fresh projects only."""
     scope = body["knowledge_scope"]
     if (state["actions"] or state["evidence_actions"] or state.get("evidence_sources")
@@ -54,10 +53,10 @@ def comparison(project, state, body, inline_receipt):
                         "source_snapshot_sha256": state["source_snapshot_sha256"], "knowledge_scope": scope,
                         "evidence": {key: inline_receipt[key] for key in ("sources", "selections", "remaining_questions")}
                         if inline_receipt else None,
-                        "runtime": state["code_identity"], "allowed_methods": sorted(body["allowed_methods"]),
+                        "runtime": runtime, "allowed_methods": sorted(body["allowed_methods"]),
                         "max_actions": body["max_actions"],
                         "budget": {key: budget.get(key) for key in ("local_tool_call_limit", "evidence_read_limit",
-                                      "fit_limit", "model_request_limit", "model_requests_used", "model_requests_reserved",
+                                      "fit_limit", "model_requests_allowed", "new_model_requests", "model_requests_reserved",
                                       "fit_attempts_used", "fits_reserved", "local_tool_calls_used", "local_tool_calls_reserved",
                                       "evidence_reads_used", "evidence_reads_reserved")}})
 
