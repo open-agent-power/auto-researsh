@@ -14,6 +14,7 @@ from time import monotonic
 from urllib.parse import quote
 from urllib.request import urlopen
 
+import run_oks_source_entry as govinfo
 from workbench_evidence_requests import Workbench, encode, save
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -43,7 +44,7 @@ def digest(raw):
     return sha256(raw).hexdigest()
 
 
-def _write_catalog(inputs, executable, folder):
+def _write_catalog(inputs, executable, folder, *, govinfo_xml=None):
     assets = folder / "assets"
     assets.mkdir(parents=True)
     raw = folder / "raw"
@@ -78,9 +79,12 @@ Reviewed native recipe {recipe} for the greatest held-out Matbench steels yield-
         cards.append(RecipeCard(recipe, wiki, digest(text.encode())))
     entry = MatbenchEntry(f"assets/{packet_name}", digest(packet), f"assets/{original_name}", citrine.CITRINE_SHA,
                           f"assets/{companion_name}", citrine.COMPANION_SHA, raw_path, digest(reference.encode()), tuple(cards))
+    entries = {ENTRY_ID: {"kind": "matbench-steels", **asdict(entry)}}
+    if govinfo_xml is not None:
+        entries[govinfo.ENTRY] = asdict(govinfo.catalog(govinfo_xml, executable, folder, write_manifest=False))
     launcher_sha256 = digest(_read_file(executable, MAX_CARD_BYTES))
     save(folder / "catalog.json", {"schema_version": "local-oks-source-catalog-v1", "executable_sha256": launcher_sha256,
-                                    "entries": {ENTRY_ID: {"kind": "matbench-steels", **asdict(entry)}}})
+                                    "entries": entries})
     return entry, launcher_sha256
 
 
@@ -95,7 +99,28 @@ def _require_approved(resolved):
             "EVIDENCE_CHANGED", "The prepared entry must resolve two distinct reviewed recipes and no preselected original lines.")
 
 
-def provision(inputs, executable, output):
+def _check_wrong_scope(catalog, entry_id, question):
+    result = catalog.resolve(entry_id=entry_id, question=question)
+    require(result.materials is None and result.receipt.get("code") == "OKS_QUESTION_SCOPE_MISMATCH"
+            and result.receipt["lookup_count"] == 0, "EVIDENCE_CHANGED", "The prepared entry accepted an unrelated question scope.")
+    return result.receipt
+
+
+def _check_govinfo(catalog):
+    wanted = catalog.resolve(entry_id=govinfo.ENTRY, question=govinfo.QUESTION)
+    if wanted.materials is None:
+        raise ResearchError(wanted.receipt["code"], "The production OKS resolver did not approve the prepared GovInfo entry.")
+    source = wanted.receipt["source"]
+    cards = wanted.receipt["reviewed_recipes"]
+    require(source["archive_sha256"] == govinfo.ARCHIVE_SHA and source["quote"] == "# § 19.01 [Reserved]"
+            and tuple(card["recipe_id"] for card in cards) == (PRIMARY_RECIPES[govinfo.METHODS[0]], SOURCE_REVIEW)
+            and len({card["uri"] for card in cards}) == len({card["card_sha256"] for card in cards}) == 2,
+            "EVIDENCE_CHANGED", "The prepared GovInfo entry must resolve the pinned heading and two distinct reviewed recipes.")
+    wrong = _check_wrong_scope(catalog, govinfo.ENTRY, govinfo.QUESTION.replace("19.01", "19.02"))
+    return {"govinfo_entry_id": govinfo.ENTRY, "govinfo_resolution": wanted.receipt, "govinfo_wrong_scope": wrong}
+
+
+def provision(inputs, executable, output, *, govinfo_xml=None):
     """Publish a local production catalog only after the normal OKS verifier accepts it."""
     output = safe_path(output.absolute())
     if output.exists():
@@ -103,18 +128,17 @@ def provision(inputs, executable, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".matbench-catalog-", dir=output.parent) as staging:
         folder = Path(staging) / "catalog"
-        _, launcher_sha256 = _write_catalog(inputs, executable, folder)
+        _, launcher_sha256 = _write_catalog(inputs, executable, folder, govinfo_xml=govinfo_xml)
         catalog = LocalOKSSourceCatalog.open(folder / "catalog.json", executable)
         resolved = catalog.resolve(entry_id=ENTRY_ID, question=QUESTION)
         _require_approved(resolved)
-        wrong_scope = catalog.resolve(entry_id=ENTRY_ID, question=QUESTION.replace("Matbench steels", "Matbench glass"))
-        require(wrong_scope.materials is None and wrong_scope.receipt.get("code") == "OKS_QUESTION_SCOPE_MISMATCH"
-                and wrong_scope.receipt["lookup_count"] == 0, "EVIDENCE_CHANGED", "The prepared scope did not reject a different dataset.")
+        wrong_scope = _check_wrong_scope(catalog, ENTRY_ID, QUESTION.replace("Matbench steels", "Matbench glass"))
+        extra = _check_govinfo(catalog) if govinfo_xml is not None else {}
         if output.exists():
             raise FileExistsError(f"The catalog directory appeared during provisioning: {output}")
         folder.rename(safe_path(output))
     return {"catalog_path": str(output / "catalog.json"), "entry_id": ENTRY_ID, "executable_sha256": launcher_sha256,
-            "resolution": resolved.receipt, "wrong_scope": wrong_scope.receipt}
+            "resolution": resolved.receipt, "wrong_scope": wrong_scope, **extra}
 
 
 @contextmanager
@@ -145,9 +169,7 @@ def resolved_sources(output, executable, entry, workbench):
     catalog = output / "catalog"
     primary = LocalOKSSourceCatalog.open(catalog / "catalog.json", executable)
     before = workbench.get(ROOT_ROUTE)
-    wrong = primary.resolve(entry_id=ENTRY_ID, question=QUESTION.replace("Matbench steels", "Matbench glass")).receipt
-    if wrong["lookup_count"] != 0 or wrong["code"] != "OKS_QUESTION_SCOPE_MISMATCH":
-        raise ValueError("Wrong dataset must not start a lookup.")
+    wrong = _check_wrong_scope(primary, ENTRY_ID, QUESTION.replace("Matbench steels", "Matbench glass"))
     controls = {"wrong_dataset": wrong}
     for name, path, code in (("missing-reference", entry.raw_reference_path, "OKS_SOURCE_MISSING"),
                              ("changed-companion", entry.companion_path, "OKS_ASSET_CHANGED")):
@@ -291,6 +313,7 @@ def main():
     sub = parser.add_subparsers(dest="stage", required=True)
     provision_parser = sub.add_parser("provision", aliases=["prepare", "prepare-native"],
                                       help="Build and verify a host-owned production OKS catalog.")
+    provision_parser.add_argument("--with-govinfo-xml", type=Path, help="Also include the pinned GovInfo Title 17 volume 1 XML entry.")
     run_parser = sub.add_parser("run", help="Run the separate start-and-supply verification probe.")
     replay_parser = sub.add_parser("replay", help="Reopen a saved staged verification without another OKS lookup.")
     for mode in (provision_parser, run_parser, replay_parser):
@@ -301,9 +324,10 @@ def main():
     args = parser.parse_args()
     if args.stage == "replay":
         result = replay(args.output)
+    elif args.stage == "run":
+        result = run(args.inputs.absolute(), args.oks.absolute(), args.output)
     else:
-        operation = run if args.stage == "run" else provision
-        result = operation(args.inputs.absolute(), args.oks.absolute(), args.output)
+        result = provision(args.inputs.absolute(), args.oks.absolute(), args.output, govinfo_xml=args.with_govinfo_xml)
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

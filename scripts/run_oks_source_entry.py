@@ -35,12 +35,14 @@ def digest(raw):
     return sha256(raw).hexdigest()
 
 
-def catalog(xml, executable, folder):
-    (folder / "raw").mkdir(parents=True)
+def catalog(xml, executable, folder, *, write_manifest=True):
+    (folder / "raw").mkdir(parents=True, exist_ok=not write_manifest)
     rows, intake = seed(xml, folder)
     if rows != 757:
         raise ValueError("The approved section inventory differs.")
     archive = xml.read_bytes()
+    if digest(archive) != ARCHIVE_SHA:
+        raise ValueError("The pinned GovInfo XML changed during catalog preparation.")
     assets = folder / "material"
     assets.mkdir()
     (folder / ARCHIVE_PATH).write_bytes(archive)
@@ -67,8 +69,9 @@ Reviewed native recipe {recipe_id} for the 2025 GovInfo CFR Title 17 Volume 1 §
         cards.append(RecipeCard(recipe_id, wiki, digest(card.encode())))
     entry = GovInfoEntry(2025, 17, 1, "19.01", ARCHIVE_PATH, ARCHIVE_SHA,
                          RAW_PATH, digest((folder / RAW_PATH).read_bytes()), PACKET_PATH, digest(native), tuple(cards))
-    save(folder / "catalog.json", {"schema_version": "local-oks-source-catalog-v1",
-         "executable_sha256": digest(executable.read_bytes()), "entries": {ENTRY: asdict(entry)}})
+    if write_manifest:
+        save(folder / "catalog.json", {"schema_version": "local-oks-source-catalog-v1",
+             "executable_sha256": digest(executable.read_bytes()), "entries": {ENTRY: asdict(entry)}})
     return entry
 
 

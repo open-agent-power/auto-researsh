@@ -40,6 +40,8 @@
   --research-catalog "$LIBRARY/catalog.json" --oks-executable "$OKS_EXE"
 ```
 
+如需在同一个工作台提供 GovInfo 入口，在 `provision` 命令追加 `--with-govinfo-xml "$CFR17_XML"`。用此前固定的 2025 年度 Title 17 Volume 1 XML。命令在同一暂存目录用同一个 OKS 实际核验两个入口和各自的错范围对照，两项通过后发布同一份 `catalog.json`。工作台随后可选择 `govinfo-title17-19-01` 或钢材入口。 [GovInfo 固定原档与摘要](p3-oks-approved-source-entry-20261123.md)
+
 工作台选择 `Matbench steels · Citrine v3`，询问最大留出误差对应的 Citrine 原件，给一次评分和一次来源读取的授权。资料入口 ID 是 `matbench-steels-published-citrine-v3`。命令的 `prepare` 和 `prepare-native` 仍可调用同一生产准备流程。 [工作台资料库入口](../../local-workbench.md#从核准的本机-oks-资料库启动)
 
 ## 复跑历史两阶段探针
