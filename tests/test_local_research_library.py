@@ -1,0 +1,168 @@
+"""Opt-in library start recovers the original public request and native action."""
+
+from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
+import copy
+from hashlib import sha256
+from pathlib import Path
+import tempfile
+from threading import Event
+import unittest
+from unittest.mock import patch
+
+import test_local_research_start as start_fixtures
+from autoresearch import workbench_research_start as native
+from autoresearch.contracts import fingerprint
+from autoresearch.local_workbench import LocalWorkbench
+from autoresearch.oks_source_entry import GovInfoEntry, Resolution
+
+
+ENTRY = "govinfo-title17-19-01"
+QUESTION = "Does § 19.01 carry a Reserved heading in Title 17 of the 2025 annual archive?"
+QUOTE = "# § 19.01 [Reserved]"
+URL = "https://www.govinfo.gov/bulkdata/CFR/2025/title-17/CFR-2025-title17-vol1.xml"
+LOCATOR = {"kind": "text_lines", "value": "1"}
+
+
+class CatalogStub:
+    def __init__(self, native_body):
+        raw = (QUOTE + "\n").encode()
+        body = copy.deepcopy(native_body)
+        source = {**body["evidence"]["sources"][0], "id": ENTRY, "url": URL, "bytes_base64": b64encode(raw).decode()}
+        selection = {**body["evidence"]["selections"][0], "source_id": ENTRY, "locator": LOCATOR}
+        body["evidence"] = {"sources": [source], "selections": [selection], "remaining_questions": []}
+        body["knowledge_scope"] = {"document_id": None, "source_sha256": sha256(raw).hexdigest()}
+        self.materials = {name: body[name] for name in ("source", "evidence", "knowledge_scope")}
+        self.entries = {ENTRY: GovInfoEntry(2025, 17, 1, "19.01", "archive.xml", "a" * 64,
+                                          "raw/section.md", sha256(raw).hexdigest(), "packet.json", body["source"]["sha256"], ())}
+        self.calls = []
+
+    def resolve(self, *, entry_id, question):
+        self.calls.append((entry_id, question))
+        common = {"schema_version": "local-oks-source-resolution-v1", "entry_id": entry_id, "question": question,
+                  "oks_version": "oks 0.6.23", "lookup_limit_per_channel": 4, "lookup_count": 1}
+        if entry_id != ENTRY or question != QUESTION:
+            return Resolution({**common, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH", "lookup_count": 0})
+        source_digest = self.materials["knowledge_scope"]["source_sha256"]
+        source = {"section": "19.01", "archive_url": URL, "archive_sha256": "a" * 64, "quote": QUOTE,
+                  "source_sha256": source_digest, "native_packet_sha256": self.materials["source"]["sha256"],
+                  "uri": "oks://raw/section.md", "locator": LOCATOR}
+        refs = [{"recipe_id": key, "uri": f"oks://wiki/legal/strategies/{key}.md", "card_sha256": "b" * 64, "rank": index}
+                for index, key in enumerate(("tabular-quality-audit", "cited-document-source-review"), 1)]
+        ready = {**common, "status": "ready", "source": source, "reviewed_recipes": refs}
+        return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, self.materials)
+
+
+class LocalResearchLibraryTests(unittest.TestCase):
+    serve = start_fixtures.LocalResearchStartTests.serve
+    request = start_fixtures.LocalResearchStartTests.request
+    session = start_fixtures.LocalResearchStartTests.session
+    capture = start_fixtures.LocalResearchStartTests.capture
+
+    def setUp(self):
+        self.manager = LocalWorkbench(Path(self.enterContext(tempfile.TemporaryDirectory())) / "workbench")
+        body = start_fixtures.LocalResearchStartTests.body(self)
+        self.catalog = CatalogStub(body)
+        self.body = {"request_id": "one-library-start", "question": QUESTION, "entry_id": ENTRY,
+                     "authorization": body["authorization"]}
+        self.use_server(self.catalog)
+
+    def use_server(self, catalog):
+        self.server = self.serve(local_workspace=self.manager, allow_local_actions=True, research_catalog=catalog)
+        self.headers = self.session(self.server)
+
+    def post(self, command, body):
+        return self.request(self.server, "/api/local-workbench/" + command, "POST", body, self.headers)
+
+    def get(self, suffix):
+        return self.request(self.server, "/api/local-workbench" + suffix)
+
+    def start(self, **changes):
+        return self.post("research-start-library", {**self.body, **changes})
+
+    def test_library_metadata_and_accepted_replay(self):
+        description = self.get("")[1]["research_start"]["library_entries"]
+        self.assertEqual([item["entry_id"] for item in description], [ENTRY])
+        self.assertNotIn("archive_path", str(description))
+        status, result = self.start()
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 1})
+        self.assertEqual(result["library"]["source"]["quote"], QUOTE)
+        record = self.get("/research-start/one-library-start.json")[1]
+        self.assertEqual(record["intent"]["library"]["request"], self.body)
+        self.assertEqual(record["result"], result)
+        self.assertNotIn("packet_base64", str(record))
+        self.assertNotIn("raw_recall", str(record))
+        self.assertEqual(self.start(), (200, {**result, "replayed": True}))
+        changed = {**self.body["authorization"], "max_actions": 1}
+        status, error = self.start(authorization=changed)
+        self.assertEqual((status, error["code"]), (409, "IDEMPOTENCY_CONFLICT"))
+        status, error = self.post("research-start", native.original_body(self.manager, record))
+        self.assertEqual((status, error["code"]), (409, "IDEMPOTENCY_CONFLICT"))
+        self.assertEqual(self.catalog.calls, [(ENTRY, QUESTION)])
+
+    def test_fixed_companion_uses_the_frozen_original_without_another_lookup(self):
+        grant = {**self.body["authorization"], "max_tool_calls": 2,
+                 "allowed_methods": [*self.body["authorization"]["allowed_methods"], "data.grouped-quality-profile"]}
+        _, adaptive = self.start(authorization=grant)
+        code, fixed = self.post("research-start-compare", {"request_id": "fixed-library-study", "adaptive_request_id": self.body["request_id"]})
+        self.assertEqual((code, fixed["status"]), (200, "completed"))
+        self.assertEqual((adaptive["authorization"], adaptive["batch"]["comparison_sha256"]),
+                         (fixed["authorization"], fixed["batch"]["comparison_sha256"]))
+        self.assertEqual(fixed["batch"]["usage"], {"local_tool_calls": 2, "evidence_reads": 0})
+        self.assertEqual(self.catalog.calls, [(ENTRY, QUESTION)])
+
+    def test_wait_and_invalid_grant_do_not_accept_any_command(self):
+        status, result = self.start(question=QUESTION.replace("19.01", "19.02"))
+        self.assertEqual((status, result["status"], result["project_id"]), (200, "waiting", None))
+        self.assertTrue(result["preflight_rejected"])
+        self.assertEqual(self.get("/research-start/one-library-start.json")[0], 404)
+        status, error = self.start(authorization={**self.body["authorization"], "max_evidence_reads": 0})
+        self.assertEqual((status, error["code"]), (400, "METHOD_NOT_AUTHORIZED"))
+        self.assertEqual(len(self.catalog.calls), 1)
+        self.assertEqual(self.manager.describe()["projects"], [])
+        self.assertFalse((self.manager.root / "inputs").exists())
+        self.assertEqual(self.start()[1]["status"], "completed")
+
+    def test_frozen_request_resumes_after_crash_and_catalog_removal(self):
+        with patch.object(native, "_project_for_intent", side_effect=RuntimeError("Interrupted before project publication")):
+            self.assertEqual(self.start()[0], 500)
+        code, saved = self.get("/research-start/one-library-start.json")
+        self.assertEqual((code, saved["status"], saved["intent"]["project_id"]), (200, "preparing", None))
+        original = native.original_body(self.manager, saved)
+        self.assertEqual(original["authorization"], self.body["authorization"])
+        self.manager = LocalWorkbench(self.manager.root)
+        self.use_server(None)
+        self.assertEqual(self.get("")[1]["research_start"]["library_entries"], [])
+        code, replay = self.post("research-start-resume", {"request_id": self.body["request_id"]})
+        self.assertEqual((code, replay["status"], replay["replayed"]), (200, "completed", True))
+        self.assertEqual(replay["library"], saved["intent"]["library"]["resolution"])
+        self.assertEqual(self.start(), (200, replay))
+        disabled, error = self.start(request_id="a-new-library-id")
+        self.assertEqual((disabled, error["code"]), (405, "RESEARCH_LIBRARY_DISABLED"))
+        self.assertEqual(self.catalog.calls, [(ENTRY, QUESTION)])
+        self.assertEqual(len(self.manager.describe()["projects"]), 1)
+
+    def test_duplicate_before_acceptance_cannot_repeat_lookup(self):
+        entered, release = Event(), Event()
+        original = self.catalog.resolve
+
+        def delayed(**kwargs):
+            entered.set()
+            if not release.wait(10):
+                raise RuntimeError("Test did not release active lookup")
+            return original(**kwargs)
+
+        with patch.object(self.catalog, "resolve", side_effect=delayed) as resolver, ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.start)
+            try:
+                self.assertTrue(entered.wait(5))
+                code, error = self.start()
+                self.assertEqual((code, error["code"]), (409, "PROJECT_BUSY"))
+            finally:
+                release.set()
+            initial = first.result(timeout=15)
+            self.assertEqual(initial[0], 200)
+            self.assertEqual(self.start(), (200, {**initial[1], "replayed": True}))
+            self.assertEqual(resolver.call_count, 1)

@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import shutil
+from urllib.error import HTTPError
 from urllib.parse import quote
 
 from recall_govinfo_education import materialize
@@ -120,8 +121,9 @@ def resolve_cases(xml, executable, output):
     return ready, negatives
 
 
-def native(workbench, body, resolution):
-    result = workbench.post("research-start", body)
+def native(workbench, body, resolution=None):
+    result = workbench.post("research-start" if resolution is not None else "research-start-library", body)
+    resolution = result["library"] if resolution is None else resolution
     batch = result["batch"]
     state = workbench.get("/api/project")
     action, = state["evidence_actions"]
@@ -165,6 +167,43 @@ def run(xml, executable, output, workbench):
     return summary
 
 
+def run_library(output, workbench):
+    output.mkdir(parents=True)
+    view = workbench.get("/api/local-workbench")
+    library = view["research_start"]["library_entries"]
+    if view["projects"] or not any(item["entry_id"] == ENTRY for item in library):
+        raise ValueError("Use a fresh Workbench enabled with the approved GovInfo catalog.")
+    save(output / "discovery.json", library)
+    body = {"request_id": REQUEST, "entry_id": ENTRY, "question": QUESTION, "authorization": GRANT}
+    wait = workbench.post("research-start-library", {**body, "question": QUESTION.replace("19.01", "19.02")})
+    if ((wait["status"], wait["project_id"], wait["library"]["code"], wait["library"]["lookup_count"])
+            != ("waiting", None, "OKS_QUESTION_SCOPE_MISMATCH", 0)
+            or workbench.get("/api/local-workbench")["projects"]):
+        raise ValueError("Wrong section must wait before project intake and lookup.")
+    future_receipt = f"/api/local-workbench/research-start/{quote(REQUEST)}.json"
+    try:
+        workbench.get(future_receipt)
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+    else:
+        raise ValueError("The preflight waiting response unexpectedly accepted an ID.")
+    save(output / "preflight-wait.json", wait)
+    save(output / "native-request.json", body)
+    result, artifact, state = native(workbench, body)
+    acknowledged = workbench.get(future_receipt)
+    replay = workbench.post("research-start-library", body)
+    if (acknowledged["intent"]["library"]["request"] != body or acknowledged["result"] != result
+            or "packet_base64" in json.dumps(acknowledged) or "raw_recall" in json.dumps(acknowledged)
+            or replay != {**result, "replayed": True} or workbench.get("/api/project") != state):
+        raise ValueError("The accepted public request and exact original underlying project must replay.")
+    for name, value in (("native-response", result), ("native-record", acknowledged),
+                        ("native-source-action", artifact), ("native-project", state)):
+        save(output / (name + ".json"), value)
+    return {"project_id": state["id"], "snapshot_ref": state["snapshot_ref"], "native_usage": result["batch"]["usage"],
+            "request_id": REQUEST, "library": result["library"], "replayed": replay["replayed"]}
+
+
 def replay(workbench, output):
     expected, state, artifact = (json.loads((output / f"{name}.json").read_bytes())
                                  for name in ("native-response", "native-project", "native-source-action"))
@@ -195,8 +234,9 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--replay", action="store_true")
     modes.add_argument("--prepare-catalog", action="store_true")
+    modes.add_argument("--library", action="store_true", help="Start with only a question, approved entry ID, and grant.")
     args = parser.parse_args()
-    if not args.replay and not (args.xml and args.oks):
+    if not (args.replay or args.library) and not (args.xml and args.oks):
         parser.error("A new approved catalog requires local --xml and --oks paths.")
     if args.prepare_catalog:
         entry = catalog(args.xml, args.oks, args.output)
@@ -206,7 +246,12 @@ def main():
     if args.port is None:
         parser.error("A native run or replay requires the configured Workbench --port.")
     workbench = Workbench(args.port)
-    result = replay(workbench, args.output) if args.replay else run(args.xml, args.oks, args.output, workbench)
+    if args.replay:
+        result = replay(workbench, args.output)
+    elif args.library:
+        result = run_library(args.output, workbench)
+    else:
+        result = run(args.xml, args.oks, args.output, workbench)
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

@@ -25,6 +25,7 @@ from .plan_readiness import review_plan_requests
 from .research_project import ResearchProject, safe_path, write_bytes_once, code_identity as project_code_identity
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
+from . import workbench_research_library as research_library
 from . import workbench_research_supply as research_supply
 
 MAX_PROJECTS = 32
@@ -3669,7 +3670,10 @@ class LocalWorkbench:
     def start_research(self, body):
         return self._start_research(body)
 
-    def _start_research(self, body, *, adaptive_request_id=None):
+    def start_research_library(self, body, *, catalog):
+        return research_library.start(self, body, catalog=catalog)
+
+    def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False):
         try:
             digest = _body(body, research_start.FIELDS)
             entry = body["source"]
@@ -3681,7 +3685,7 @@ class LocalWorkbench:
             raise research_start.PreflightRejected(error.code, str(error)) from error
         return research_start.start(self, body, digest, raw, prepared,
                                     identity=research_start_boot_identity, max_projects=MAX_PROJECTS,
-                                    adaptive_request_id=adaptive_request_id)
+                                    adaptive_request_id=adaptive_request_id, library=library, writer_held=writer_held)
 
     def research_start_record(self, request_id):
         return research_supply.add_link(self, research_start.read_record(self, request_id))
@@ -3711,7 +3715,7 @@ class LocalWorkbench:
     def resume_research_start(self, body):
         _body(body, ("request_id",))
         record = research_start.read_record(self, body["request_id"])
-        return self._start_research(research_start.original_body(self, record),
+        return self._start_research(research_start.original_body(self, record), library=record["intent"].get("library"),
                                     adaptive_request_id=record["intent"].get("adaptive_request_id"))
 
     def recipe_batch(self, body):

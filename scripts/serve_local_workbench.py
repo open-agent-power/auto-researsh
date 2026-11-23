@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from autoresearch.local_workbench import LocalWorkbench
+from autoresearch.oks_source_entry import LocalOKSSourceCatalog
 from autoresearch.project_workbench import create_project_server
 
 
@@ -18,13 +19,18 @@ def main():
     parser.add_argument("--read-only", action="store_true", help="Open an existing manager for metadata, stored project summary and fixed saved-study reference only; local actions are unavailable.")
     parser.add_argument("--enable-local-actions", action="store_true", help="Allow explicit local intake, selection and report commands; models remain disabled without --claude-executable.")
     parser.add_argument("--claude-executable", help="Opt in to explicit model selection using this existing native Claude executable; requires --enable-local-actions.")
+    parser.add_argument("--research-catalog", type=Path, help="Approved host-owned local research library catalog.")
+    parser.add_argument("--oks-executable", type=Path, help="Pinned existing local OKS launcher for the research catalog.")
     args = parser.parse_args()
     if args.read_only and (args.enable_local_actions or args.claude_executable):
         parser.error("--read-only cannot be combined with local actions or a model executable")
+    if bool(args.research_catalog) != bool(args.oks_executable) or (args.research_catalog and not args.enable_local_actions):
+        parser.error("--research-catalog and --oks-executable require each other and --enable-local-actions.")
     try:
+        catalog = LocalOKSSourceCatalog.open(args.research_catalog, args.oks_executable) if args.research_catalog else None
         workspace = LocalWorkbench.open_readonly(args.root) if args.read_only else LocalWorkbench(args.root)
         server = create_project_server(local_workspace=workspace, allow_local_actions=args.enable_local_actions,
-                                       claude_executable=args.claude_executable, port=args.port)
+                                       claude_executable=args.claude_executable, research_catalog=catalog, port=args.port)
         route = "#/saved-study" if args.read_only else ""
         print(f"Local research workbench: http://127.0.0.1:{server.server_port}/{route} (manager {'read-only' if args.read_only else 'write-capable'}, actions {'enabled' if args.enable_local_actions else 'disabled'}, models {'enabled' if args.claude_executable else 'disabled'})", flush=True)
         try:

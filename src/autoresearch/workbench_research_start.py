@@ -1,5 +1,6 @@
 """Start one local study from an authenticated, reviewed source packet."""
 
+from contextlib import nullcontext
 import hashlib
 from pathlib import Path
 import re
@@ -7,7 +8,7 @@ import tempfile
 
 from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import method_registry as registry, grouped_quality_adapter as grouped
-from . import workbench_recipe_batch as recipe_batch
+from . import workbench_recipe_batch as recipe_batch, workbench_research_library as library_start
 from .contracts import ResearchError, canonical, fingerprint, identifier
 from .research_project import ResearchProject, require, safe_path, write_bytes_once
 from .research_recipe import parse_json
@@ -120,6 +121,9 @@ def _validate(record, request_id, digest):
             and intent.get("batch_request_id") == "research-start-batch-" + digest[:32]
             and record.get("record_sha256") == fingerprint({k: v for k, v in record.items() if k != "record_sha256"}),
             "EVIDENCE_CHANGED", "The saved start request or its continuation identity changed.")
+    if "library" in intent:
+        require(mode == "adaptive", "EVIDENCE_CHANGED", "A library intake must bind the original adaptive study.")
+        library_start.validate_metadata(intent["library"], request_id=request_id, question=intent["question"], selected=intent["selection"])
     return intent
 
 
@@ -212,7 +216,8 @@ def _check_completed(manager, record, intent):
     require(type(result) is dict and result.get("project_id") == intent["project_id"]
             and result.get("selection") == intent["selection"] and result.get("authorization") == intent["authorization"]
             and result.get("batch_request_id") == intent["batch_request_id"]
-            and result.get("adaptive_request_id") == intent.get("adaptive_request_id"),
+            and result.get("adaptive_request_id") == intent.get("adaptive_request_id")
+            and result.get("library") == (intent.get("library") or {}).get("resolution"),
             "EVIDENCE_CHANGED", "The saved study receipt differs from its start authorization.")
     try:
         with manager._connect(readonly=True) as con:
@@ -267,17 +272,23 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
     return parent, expected
 
 
-def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None):
+def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None,
+          library=None, writer_held=False):
     selected, grant, original, steel_folds, resolved = prepared
     request_id = body["request_id"]
     batch_id = "research-start-batch-" + digest[:32]
     mode = "fixed" if adaptive_request_id is not None else "adaptive"
-    with manager._writer():
+    if library is not None:
+        require(mode == "adaptive", "INVALID_REQUEST", "A library intake binds the original adaptive study.")
+        library_start.validate_metadata(library, request_id=request_id, question=body["question"], selected=selected)
+        library_start.check_original(body, library)
+    with nullcontext() if writer_held else manager._writer():
         with manager._connect() as con:
             old = manager._old(con, body, digest)
             if old is not None:
                 intent = _validate(old, request_id, digest)
-                require(intent.get("mode", "adaptive") == mode and intent.get("adaptive_request_id") == adaptive_request_id,
+                require(intent.get("mode", "adaptive") == mode and intent.get("adaptive_request_id") == adaptive_request_id
+                        and intent.get("library") == library,
                         "IDEMPOTENCY_CONFLICT", "Use the original adaptive or fixed authorization for this ID.")
                 _check_links(con, old, intent)
                 if old["status"] == "completed":
@@ -311,6 +322,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                           "project_id": None, "state_version": None, "runtime": runtime, "mode": mode}
                 if parent is not None:
                     intent.update(adaptive_request_id=adaptive_request_id, comparison_sha256=expected)
+                if library is not None:
+                    intent["library"] = library
                 record = manager._accept(con, body, digest, COMMAND, intent)
                 record["schema_version"] = SCHEMA
                 _save(manager, con, record)
@@ -348,6 +361,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                                    selection=selected, authorization=grant, batch_request_id=batch_id, batch=continued["batch"])
         if adaptive_request_id is not None:
             result["adaptive_request_id"] = adaptive_request_id
+        if library is not None:
+            result["library"] = library["resolution"]
         record.update(status="completed" if saved["status"] == "completed" else "incomplete", result=result)
         with manager._connect() as con:
             _save(manager, con, record)
@@ -359,6 +374,8 @@ def read_record(manager, request_id):
     with manager._connect(readonly=True) as con:
         record, intent = _load(con, request_id)
         _check_links(con, record, intent)
+    if "library" in intent:
+        original_body(manager, record)
     if record["status"] == "completed":
         _check_completed(manager, record, intent)
     return record
@@ -371,4 +388,6 @@ def original_body(manager, record):
     body = parse_json(raw, maximum=MAX_START_BYTES, code="EVIDENCE_CHANGED")
     require(fingerprint(body) == digest and body.get("request_id") == intent["request_id"],
             "EVIDENCE_CHANGED", "The original study intake changed.")
+    if "library" in intent:
+        library_start.check_original(body, intent["library"])
     return body

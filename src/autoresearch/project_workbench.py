@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 # Import the fixed readers before _runtime_sources() snapshots startup code.
 from . import research_methods, snapshot_viewer, method_registry, stored_project_summary, stored_project_history, saved_study_capsule, tabular_quality_feedback, tabular_quality_conditions, tabular_quality_plan
 from .contracts import ResearchError, fingerprint, identifier
+from . import workbench_research_library as research_library
 from .project_knowledge import POINTS
 from .project_controller import ProjectController
 from .project_selection import seal_context
@@ -601,7 +602,7 @@ def _evidence_task_view(project, before):
 
 
 def create_project_server(*, workspace=None, bundle=None, report=None, port=18785,
-                          local_workspace=None, allow_local_actions=False, claude_executable=None):
+                          local_workspace=None, allow_local_actions=False, claude_executable=None, research_catalog=None):
     _require(type(port) is int and 0 <= port <= 65535, "INVALID_PORT", "Use a local port from 0 to 65535.")
     _require(type(allow_local_actions) is bool and (not allow_local_actions or local_workspace is not None),
              "INVALID_REQUEST", "Local actions require an explicit local workspace.")
@@ -610,6 +611,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
     _require(claude_executable is None or (allow_local_actions and local_workspace is not None
              and isinstance(claude_executable, (str, Path)) and Path(claude_executable).is_file()),
              "INVALID_REQUEST", "A host-selected existing Claude executable requires enabled local actions.")
+    _require(research_catalog is None or (allow_local_actions and local_workspace is not None),
+             "INVALID_REQUEST", "A host-selected research catalog requires enabled local actions.")
     if claude_executable is not None:
         claude_executable = str(Path(claude_executable).absolute())
     if local_workspace is None:
@@ -653,7 +656,10 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                       and len(lengths) == 1 and re.fullmatch(r"[0-9]{1,9}", lengths[0]) is not None)
             if framed:
                 length = int(lengths[0])
-                limit = MAX_LOCAL_EVIDENCE_REQUEST_BYTES if urlsplit(self.path).path == "/api/local-workbench/evidence" else MAX_LOCAL_REQUEST_BYTES
+                path = urlsplit(self.path).path
+                limit = MAX_LOCAL_EVIDENCE_REQUEST_BYTES if path == "/api/local-workbench/evidence" else MAX_LOCAL_REQUEST_BYTES
+                if path == "/api/local-workbench/research-start-library":
+                    limit = research_library.MAX_REQUEST_BYTES
                 if 0 < length <= limit:
                     self._request_body_read = True
                     self.connection.settimeout(10)
@@ -724,6 +730,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/recipe-batch": "recipe_batch",
                             "/api/local-workbench/recipe-batch-resume": "resume_recipe_batch",
                             "/api/local-workbench/research-start": "start_research",
+                            "/api/local-workbench/research-start-library": "start_research_library",
                             "/api/local-workbench/research-start-resume": "resume_research_start",
                             "/api/local-workbench/research-start-compare": "compare_research_start",
                             "/api/local-workbench/research-start-supply": "supply_research_start",
@@ -755,6 +762,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 limit = MAX_LOCAL_EVIDENCE_REQUEST_BYTES if parsed.path == "/api/local-workbench/evidence" else MAX_LOCAL_REQUEST_BYTES
                 if parsed.path == "/api/local-workbench/verify-source-claim":
                     limit = 8192
+                if parsed.path == "/api/local-workbench/research-start-library":
+                    limit = research_library.MAX_REQUEST_BYTES
                 _require(0 < length <= limit, "INPUT_TOO_LARGE", "Local request exceeds the input limit.")
                 self.connection.settimeout(10)
                 self._request_body_read = True
@@ -764,6 +773,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 command = commands[parsed.path]
                 if command == "verify_saved_source_claim":
                     result = _verify_project_source_claim(binding, body)
+                elif command == "start_research_library":
+                    result = local_workspace.start_research_library(body, catalog=research_catalog)
                 elif command in ("model_advance", "model_plan_advance"):
                     _require(claude_executable is not None, "MODEL_DISABLED", "Host model selection was not enabled.")
                     result = getattr(local_workspace, command)(body, executable=claude_executable)
@@ -776,7 +787,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 return self.send_json(200, result)
             except ResearchError as error:
                 self.close_connection = True
-                status = (405 if error.code == "MODEL_DISABLED" else 403 if error.code == "LOCAL_ORIGIN_REQUIRED" else 413 if error.code in {"INPUT_TOO_LARGE", "SOURCE_TOO_LARGE"}
+                status = (405 if error.code in ("MODEL_DISABLED", "RESEARCH_LIBRARY_DISABLED") else 403 if error.code == "LOCAL_ORIGIN_REQUIRED" else 413 if error.code in {"INPUT_TOO_LARGE", "SOURCE_TOO_LARGE"}
                           else 409 if error.code in {"STALE_STATE", "STALE_SELECTION_CONTEXT", "STALE_ACTIVE_PROJECT", "PROJECT_BUSY",
                               "EXECUTION_UNKNOWN", "BUDGET_EXHAUSTED", "CODE_CHANGED", "CONFIG_CHANGED", "IDEMPOTENCY_CONFLICT",
                               "CONDITION_NOT_SATISFIED", "INTAKE_INCOMPLETE", "REPORT_INCOMPLETE", "OPERATION_INCOMPLETE", "PROJECT_LIMIT",
@@ -786,7 +797,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                               "SUPPLY_NOT_AVAILABLE", "SUPPLY_ALREADY_ACCEPTED"} else 400)
                 details = ({"preflight_rejected": True} if getattr(error, "research_start_preflight", False)
                            and parsed.path in ("/api/local-workbench/research-start", "/api/local-workbench/research-start-compare",
-                                               "/api/local-workbench/research-start-supply") else {})
+                                               "/api/local-workbench/research-start-supply",
+                                               "/api/local-workbench/research-start-library") else {})
                 message = "Local command rejected; saved inputs and execution history were preserved."
                 if error.code == "WORKBENCH_RESTART_REQUIRED":
                     message = _RESTART_REQUIRED_MESSAGE
@@ -827,7 +839,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     _require(not parsed.query, "INVALID_QUERY", "Workspace metadata does not accept a query.")
                     description = local_workspace.describe()
                     if "research_start" in description:
-                        description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions)
+                        description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions,
+                                                             library_entries=research_library.discover(research_catalog))
                     return self.send_json(200, {**description, "enabled": allow_local_actions, "csrf_token": csrf_token,
                                                 "read_only": getattr(local_workspace, "read_only", False)})
                 if getattr(local_workspace, "read_only", False) and parsed.path not in {"/api/local-workbench/saved-study-reference", "/api/local-workbench/project-summary", "/api/local-workbench/study-capsule", "/api/local-workbench/study-capsule.zip", "/api/local-workbench/unknown-controller-requests.json"}:
