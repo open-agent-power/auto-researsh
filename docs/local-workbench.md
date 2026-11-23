@@ -485,6 +485,8 @@ unknown Controller 查询要求 `project_id` 和 `snapshot_ref` 各恰好一次�
 
 受理过的 `GET /api/local-workbench/research-start/<request_id>.json` 返回 `preparing`、`incomplete` 或 `completed`。第一种可能暂无 `intent.project_id`。提交 `POST /api/local-workbench/research-start-resume`，正文只含原 `request_id`，可恢复原包、原授权及同一次批次。响应中的 `batch_request_id` 可沿原配方工件接口核对结果。未找到原请求时读取会返回 404 和 `ARTIFACT_NOT_FOUND`。开始回执展示已审核配方，其中工具和额度来自原授权，后续动作继续使用同一项目账本。
 
+Matbench 新项目和固定伴随项目会在受理前验证评分环境。`MATBENCH_SCORER_UNAVAILABLE` 和 `preflight_rejected: true` 表示此次请求尚未建立项目或消耗工具额度。请用已固定版本的 Matbench 环境重启工作台。完成回执可以在普通环境读取。 [Linux Matbench 复现设置](project/workbuddy/w04-matbench-steels-20261122.md#从干净克隆复跑原生两轮)
+
 ### 同原件和额度的固定对照
 
 `POST /api/local-workbench/research-start-compare` 接收新 `request_id` 与已完成的 `adaptive_request_id`。这一步是单独确认的本机授权，会创建一个固定流程伴随项目。服务从原受理记录读取同一问题、原包、证据、工具与额度，在派发前核对两个项目的比较摘要。原项目的执行记录和用量继续保留。

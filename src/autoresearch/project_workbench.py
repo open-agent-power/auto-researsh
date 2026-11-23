@@ -743,9 +743,13 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                               "HOST_CLI_BUDGET_EXHAUSTED", "NO_HOST_CANDIDATES", "WORKBENCH_RESTART_REQUIRED",
                               "COMPARISON_NOT_AVAILABLE", "COMPARISON_ALREADY_ACCEPTED", "COMPARISON_INPUT_MISMATCH"} else 400)
                 details = ({"preflight_rejected": True} if getattr(error, "research_start_preflight", False)
-                           and parsed.path == "/api/local-workbench/research-start" else {})
-                return self.project_error(status, error.code, _RESTART_REQUIRED_MESSAGE if error.code == "WORKBENCH_RESTART_REQUIRED"
-                                          else "Local command rejected; saved inputs and execution history were preserved.", **details)
+                           and parsed.path in ("/api/local-workbench/research-start", "/api/local-workbench/research-start-compare") else {})
+                message = "Local command rejected; saved inputs and execution history were preserved."
+                if error.code == "WORKBENCH_RESTART_REQUIRED":
+                    message = _RESTART_REQUIRED_MESSAGE
+                elif details and error.code == "MATBENCH_SCORER_UNAVAILABLE":
+                    message = str(error)
+                return self.project_error(status, error.code, message, **details)
             except (TimeoutError, ConnectionError):
                 self.close_connection = True
                 return self.project_error(408, "INCOMPLETE_REQUEST", "The bounded local request was not completed.")

@@ -26,15 +26,24 @@ def read(path, key, zipped=False):
     return json.loads(gzip.decompress(raw) if zipped else raw)
 
 
-def score(dataset, folds, published):
+def official_backend(folds):
+    """Check the optional installed scorer before live execution or admission."""
     from matbench import data_ops
     from matbench.metadata import mbv01_validation
 
     if sha256(Path(data_ops.__file__).read_bytes()).hexdigest() != HASHES["scorer"]:
         raise ValueError("Use the original scoring module from the pinned Matbench source.")
+    if folds != mbv01_validation.splits[NAME]:
+        raise ValueError("The sealed dataset, installed folds and archived benchmark differ.")
+    versions = {name: version(name) for name in ("matbench", "matminer", "numpy", "scikit-learn")}
+    return data_ops, versions
+
+
+def score(dataset, folds, published):
+    data_ops, versions = official_backend(folds)
     if (dataset["columns"] != ["composition", "yield strength"] or len(dataset["data"]) != 312
             or dataset["index"] != list(range(312)) or published["benchmark_name"] != "matbench_v0.1"
-            or folds != mbv01_validation.splits[NAME] or set(folds) != {f"fold_{i}" for i in range(5)}):
+            or set(folds) != {f"fold_{i}" for i in range(5)}):
         raise ValueError("The sealed dataset, installed folds and archived benchmark differ.")
     # Matbench supplies mb-steels-001..312 using the original integer index plus one.
     truth = {f"mb-steels-{i+1:03d}": row[1] for i, row in zip(dataset["index"], dataset["data"])}
@@ -69,7 +78,7 @@ def score(dataset, folds, published):
     metrics = {key: [fold["scores"][key] for fold in statistics.values()] for key in official}
     summary = {"upstream_commit": COMMIT, "hashes": HASHES, "upstream_run_version": published["version"],
                "benchmark": published["benchmark_name"], "name": NAME, "algorithm": "AMMExpress v2020",
-               "versions": {name: version(name) for name in ("matbench", "matminer", "numpy", "scikit-learn")},
+               "versions": versions,
                "rows": len(cases), "folds": statistics,
                "aggregates": {key: {"mean": mean(values), "std": pstdev(values), "max": max(values)}
                               for key, values in metrics.items()}, "verified_scores": 4 * len(folds),

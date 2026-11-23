@@ -18,6 +18,8 @@ TOOL_ID = "materials.matbench-steels-published-score"
 ADAPTER_VERSION = "1"
 EVALUATION_REF = "matbench-steels-published-five-fold-v1"
 SOURCE_SCHEMA = "matbench-steels-published-source-v1"
+SCORER_SETUP_MESSAGE = ("Start the Workbench with the pinned Matbench scoring environment. "
+                        "See the Linux setup in docs/project/workbuddy/w04-matbench-steels-20261122.md.")
 _FOLD_SHA256 = "8953402bcc7df0470d1de3236af02222bbd1ff0f5383e0b0b3413dfc6eb2a17f"
 _UPSTREAM = f"https://github.com/materialsproject/matbench/blob/{scoring.COMMIT}"
 ORIGINS = {
@@ -94,6 +96,13 @@ def load_source(raw):
     _checked_archive(packet)
     _dataset()
     return packet
+
+
+def require_scorer(steel_folds):
+    try:
+        scoring.official_backend(steel_folds)
+    except (ImportError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        raise ResearchError("MATBENCH_SCORER_UNAVAILABLE", SCORER_SETUP_MESSAGE) from None
 
 
 def execute(packet, dimension=None):

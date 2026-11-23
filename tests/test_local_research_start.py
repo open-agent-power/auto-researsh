@@ -196,3 +196,19 @@ class LocalResearchStartTests(unittest.TestCase):
         failed = next(request_id for status, request_id in res if status == 409)
         self.post("research-start-compare", {**base, "request_id": failed}, code=409, error="COMPARISON_ALREADY_ACCEPTED")
         self.assertEqual(len(self.manager.describe()["projects"]), 2)
+
+    def test_matbench_availability_is_checked_before_a_fresh_intent(self):
+        packet = {"schema_version": matbench.SOURCE_SCHEMA, "scope": matbench.SCOPE,
+                  "snapshot_sha256": "1" * 64, "steel_folds": {"test": []}}
+        body = self.body(raw=canonical(packet).encode(), with_evidence=False)
+        with patch.object(matbench, "load_source", return_value=packet), patch.object(
+                matbench.scoring, "official_backend", side_effect=ImportError("missing")) as backend:
+            error = self.post("research-start", body, code=400, error="MATBENCH_SCORER_UNAVAILABLE")
+        backend.assert_called_once_with(packet["steel_folds"])
+        self.assertTrue(error["preflight_rejected"])
+        self.assertIn("pinned Matbench", error["message"])
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/start-study.json")[0], 404)
+        self.assertEqual(self.manager.describe()["projects"], [])
+        self.assertEqual(self.manager.describe()["pending_requests"], [])
+        self.assertFalse((self.manager.root / "inputs").exists())
+        self.assertFalse((self.manager.root / "projects").exists())

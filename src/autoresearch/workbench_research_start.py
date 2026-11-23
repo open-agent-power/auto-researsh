@@ -51,10 +51,11 @@ def select_source(raw, expected_sha256):
     # A source's native loader authenticates the whole packet, including its
     # schema, scoped fields, original bytes and snapshot identity.
     verified = adapter.load_source(raw)
-    return {"method_id": adapter.TOOL_ID, "recipe_id": recipe_batch.PRIMARY_RECIPES[adapter.TOOL_ID],
+    selection = {"method_id": adapter.TOOL_ID, "recipe_id": recipe_batch.PRIMARY_RECIPES[adapter.TOOL_ID],
             "evaluation_ref": registry.evaluation_ref(adapter.TOOL_ID), "source_schema": schema,
             "source_sha256": expected_sha256, "source_snapshot_sha256": verified["snapshot_sha256"],
             "domain_scope": verified["scope"], "basis": "reviewed_source_schema_and_native_packet_validation"}
+    return selection, verified["steel_folds"] if adapter is matbench else None
 
 
 def authorize(body, selected):
@@ -191,7 +192,7 @@ def _check_completed(manager, record, intent):
 
 
 def prepare(manager, body, digest, raw):
-    selected = select_source(raw, body["source"]["sha256"])
+    selected, steel_folds = select_source(raw, body["source"]["sha256"])
     grant = authorize(body, selected)
     batch_id = "research-start-batch-" + digest[:32]
     original = canonical(body).encode("utf-8")
@@ -200,10 +201,10 @@ def prepare(manager, body, digest, raw):
     # project exists. A real project ID and version are bound after intake.
     preview = {"project_id": "project-" + "0" * 32, "state_version": 0, "batch_request_id": batch_id, "authorization": grant}
     manager._recipe_batch_inputs(batch_body(body, preview))
-    return selected, grant, original
+    return selected, grant, original, steel_folds
 
 
-def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, grant, runtime):
+def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, grant):
     parent, intent = _load(con, adaptive_request_id)
     result = parent.get("result") or {}
     batch = result.get("batch") or {}
@@ -214,7 +215,6 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
             "COMPARISON_NOT_AVAILABLE", "Finish a comparable adaptive start before authorizing a fixed companion.")
     require(parent.get("comparison_request_id") in (None, request_id), "COMPARISON_ALREADY_ACCEPTED",
             "This adaptive study already owns an original completed or recoverable fixed comparison.")
-    require(intent["runtime"] == runtime, "CODE_CHANGED", "A comparable fixed run requires the adaptive study's original implementation.")
     require(intent["selection"] == selected and intent["authorization"] == grant,
             "EVIDENCE_CHANGED", "A comparison must use the same original source and authorized limits.")
     _check_completed(manager, parent, intent)
@@ -222,7 +222,7 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
 
 
 def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None):
-    selected, grant, original = prepared
+    selected, grant, original, steel_folds = prepared
     request_id = body["request_id"]
     batch_id = "research-start-batch-" + digest[:32]
     mode = "fixed" if adaptive_request_id is not None else "adaptive"
@@ -237,9 +237,17 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 if old["status"] == "completed":
                     _check_completed(manager, old, intent)
                     return manager._completed(old)
-            runtime = identity()
             parent, expected = (None, None) if adaptive_request_id is None else _comparison_parent(
-                manager, con, request_id, adaptive_request_id, selected, grant, runtime)
+                manager, con, request_id, adaptive_request_id, selected, grant)
+            if old is None and steel_folds is not None:
+                try:
+                    matbench.require_scorer(steel_folds)
+                except ResearchError as error:
+                    raise PreflightRejected(error.code, str(error)) from error
+            runtime = identity()
+            if parent is not None:
+                require(parent["intent"]["runtime"] == runtime, "CODE_CHANGED",
+                        "A comparable fixed run requires the adaptive study's original implementation.")
             folder = _input_folder(manager, digest)
             if old is None:
                 manager._no_staged_switch(con, manager._active(con))
