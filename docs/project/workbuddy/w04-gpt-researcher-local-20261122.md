@@ -57,3 +57,38 @@ try {
 ~~~
 
 省略 `--xml` 并传入已有结果目录可以复核原报告，不重复调用模型。
+
+## Linux 云电脑复核
+
+通过 GovInfo 的 package XML 地址重新取得 SHA-256 为 `19dc90f8…be5f` 的原件。GitHub 的固定 ZIP SHA-256 为 `d0219169…94f0`，固定 Git checkout 也解析到 `5cdad9cb434754188b78bd998df18dd8d502cf7e`。Linux 本机 Ollama 以 `0.40.17` 运行，`qwen3:4b` 和 `qwen3-embedding:0.6b` 的完整清单摘要分别为 `359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7` 和 `ac6da0dfba84a81fdbfbaf330198c33cd77c4cdfc53e8bc50eb581914a15621d`。嵌入预检返回 1,024 维。 [固定 ZIP](https://codeload.github.com/assafelovic/gpt-researcher/zip/5cdad9cb434754188b78bd998df18dd8d502cf7e) · [GovInfo package XML](https://www.govinfo.gov/content/pkg/CFR-2025-title23-vol1/xml/CFR-2025-title23-vol1.xml) · [Ollama 固定版本](https://github.com/ollama/ollama/releases/tag/v0.40.17)
+
+若 tiktoken 原资源主机不可达，可从两个固定的公开 tokenizer JSON 恢复原合并秩文件。准备脚本要求完整秩序列，并核对 tiktoken 的预期 SHA-256 后写入本地缓存。模型端仍使用原 Qwen3 词表。 [cl100k 词表](https://huggingface.co/Xenova/gpt-4/blob/1d9f1f1b1fae88c0e4df1dab0a397f8de6229075/tokenizer.json) · [o200k 词表](https://huggingface.co/Xenova/gpt-4o/blob/7956d98f2a83b2751a98ea7136fdf7fe6cf54e69/tokenizer.json)
+
+```bash
+pinned=5cdad9cb434754188b78bd998df18dd8d502cf7e
+r="$(pwd)/runs/gpt-researcher-cloud-20261123"
+mkdir -p "$r"
+curl -fSL "https://codeload.github.com/assafelovic/gpt-researcher/zip/$pinned" -o "$r/upstream.zip"
+curl -fSL 'https://www.govinfo.gov/content/pkg/CFR-2025-title23-vol1/xml/CFR-2025-title23-vol1.xml' -o "$r/title23.xml"
+sha256sum "$r/upstream.zip" "$r/title23.xml"
+unzip -q "$r/upstream.zip" -d "$r"
+uv venv --no-project --python 3.12 "$r/.venv"
+uv pip install --python "$r/.venv/bin/python" "$r/gpt-researcher-$pinned"
+curl -fSL 'https://huggingface.co/Xenova/gpt-4/resolve/1d9f1f1b1fae88c0e4df1dab0a397f8de6229075/tokenizer.json' -o "$r/cl100k.json"
+curl -fSL 'https://huggingface.co/Xenova/gpt-4o/resolve/7956d98f2a83b2751a98ea7136fdf7fe6cf54e69/tokenizer.json' -o "$r/o200k.json"
+"$r/.venv/bin/python" -B scripts/cache_gpt_researcher_tokenizers.py \
+  --cl100k "$r/cl100k.json" --o200k "$r/o200k.json" --output "$r/tokenizer-cache"
+```
+
+在 `127.0.0.1:11434` 启动本机 Ollama 并拉取上述模型后核对 `/api/tags`。以新目录分别运行有原件和缺原件两臂。云电脑首次按默认 90 秒实跑，有原件臂在规划的本机模型流中超时，缺原件臂已完成规划并保存原上下文，报告阶段超时。放宽 CPU 等待时间时保留原问句、资料、模型和生成设置。
+
+```bash
+TIKTOKEN_CACHE_DIR="$r/tokenizer-cache" "$r/.venv/bin/python" -B scripts/run_gpt_researcher_local.py \
+  "$r/grounded-v3" --xml "$r/title23.xml" --phase-timeout 420
+TIKTOKEN_CACHE_DIR="$r/tokenizer-cache" "$r/.venv/bin/python" -B scripts/run_gpt_researcher_local.py \
+  "$r/withheld-v3" --xml "$r/title23.xml" --withheld --phase-timeout 420
+"$r/.venv/bin/python" -B scripts/run_gpt_researcher_local.py "$r/grounded-v3"
+"$r/.venv/bin/python" -B scripts/run_gpt_researcher_local.py "$r/withheld-v3"
+```
+
+末两条命令核对已保存报告和引用，运行该部分时可以关闭 Ollama。新目录和原 Windows 项目的账本分别保存。

@@ -50,7 +50,7 @@ def save_checked_report(output):
     return result
 
 
-async def run(xml, output, withheld):
+async def run(xml, output, withheld, phase_timeout=90):
     raw = xml.read_bytes()
     if hashlib.sha256(raw).hexdigest() != SOURCE:
         raise ValueError("The GovInfo volume differs from the fixed 2025 source")
@@ -130,7 +130,7 @@ async def run(xml, output, withheld):
         "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 1,
     }
     try:
-        context = await asyncio.wait_for(researcher.conduct_research(), 90)
+        context = await asyncio.wait_for(researcher.conduct_research(), phase_timeout)
         (output / "context.txt").write_text(str(context), encoding="utf-8")
         if not context:
             raise RuntimeError("Upstream returned no research context")
@@ -141,7 +141,7 @@ async def run(xml, output, withheld):
                           "Use status answered and the context's exact filename and paragraph label "
                           "only if it directly supports the answer. Otherwise use status missing, "
                           "null for source and paragraph, and say what evidence is missing. /no_think"
-        ), 90)
+        ), phase_timeout)
         (output / "report.txt").write_text(report, encoding="utf-8")
         result = json.loads(report)
         (output / "report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
@@ -149,6 +149,7 @@ async def run(xml, output, withheld):
         (output / "receipt.json").write_text(json.dumps({
             "upstream_commit": UPSTREAM, "source_sha256": SOURCE, "query": QUERY,
             "withheld": withheld, "provider": "ollama", "searches": searches,
+            "phase_timeout_seconds": phase_timeout,
             "inputs": {name: hashlib.sha256((docs / name).read_bytes()).hexdigest()
                        for name in documents},
             "socket_connections": connections,
@@ -161,10 +162,13 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--xml", type=Path)
     parser.add_argument("--withheld", action="store_true")
+    parser.add_argument("--phase-timeout", type=int, default=90, help="Seconds allowed for each local planning or report phase (1..600).")
     arguments = parser.parse_args()
+    if not 1 <= arguments.phase_timeout <= 600:
+        parser.error("--phase-timeout must be between 1 and 600 seconds")
     if arguments.withheld and not arguments.xml:
         parser.error("--withheld requires --xml")
     if arguments.xml:
-        asyncio.run(run(arguments.xml, arguments.output, arguments.withheld))
+        asyncio.run(run(arguments.xml, arguments.output, arguments.withheld, arguments.phase_timeout))
     else:
         save_checked_report(arguments.output)
