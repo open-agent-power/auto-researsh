@@ -28,6 +28,8 @@
 
 浏览器发出两次只读核对请求，原快照、经理库文件字节和来源用量一致。回执位于 `runs/continuous-20261123-second/asset-scope-browser/verification.json`。
 
+独审核查 `no greater than` 和 `no fewer than` 时，发现只匹配后缀可能改变方向。`eb3351e` 将完整短语及其原字符位置留在回执，遇到临近否定仍不能明确归属的表达则等待。独立复验八条对照，两个否定短语按正确方向通过、按相反方向拒绝，未知结构继续等待。
+
 ## 复核运行
 
 用带 Workbench 依赖的同一 Python 环境。先在 `a441c0a` 加入本次新题册和脚本运行 baseline，再在 `ed4c2df` 加入相同的两个文件运行 after，共用本机 `$RUN`。脚本会拒绝改变的题册、原件、项目快照、来源动作、候选和固定臂结果。
