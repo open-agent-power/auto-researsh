@@ -632,7 +632,10 @@ class LocalWorkbench:
                         break
             batches, recipe_batches = [], []
             for command, collection in (("batch", batches), ("recipe_batch", recipe_batches)):
-                for row in con.execute("SELECT id,digest,record FROM requests WHERE command=? ORDER BY rowid DESC LIMIT 8", (command,)):
+                recent = list(con.execute("SELECT id,digest,record FROM requests WHERE command=? ORDER BY rowid DESC LIMIT 8", (command,)))
+                if command == "recipe_batch" and active is not None:
+                    recent.extend(self._active_native_batch_history(con, active, {row["id"] for row in recent}))
+                for row in recent:
                     record = tabular._parse(row["record"].encode("utf-8"))
                     self._check_batch_record(record, row["digest"])
                     item = {"request_id": row["id"], "project_id": record["body"]["project_id"],
@@ -675,6 +678,20 @@ class LocalWorkbench:
             result["pending_staged_feedback_summary"] = {"project_id":active, "total":active_feedback_pending,
                                                          "shown":shown, "truncated":shown < active_feedback_pending}
         return result
+
+    @staticmethod
+    def _active_native_batch_history(con, project_id, present):
+        """Keep the selected native study and its exact companion visible in older projects."""
+        project = con.execute("SELECT slot FROM projects WHERE id=?", (project_id,)).fetchone()
+        if project is None:
+            return []
+        batch_id = "research-start-batch-" + project["slot"][:32]
+        link = research_start.batch_comparison_link(con, batch_id)
+        if not link:
+            return []
+        rows = con.execute("SELECT id,digest,record FROM requests WHERE command='recipe_batch' AND id IN (?,?)",
+                           (batch_id, link["comparison_batch_request_id"]))
+        return [row for row in rows if row["id"] not in present]
 
     def binding(self):
         with self._connect(readonly=True) as con:

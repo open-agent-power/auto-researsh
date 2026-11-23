@@ -221,18 +221,32 @@ class LocalResearchStartTests(unittest.TestCase):
         body = self.body()
         body["authorization"]["max_tool_calls"] = 2
         body["authorization"]["allowed_methods"].append("data.grouped-quality-profile")
-        expected, fingerprints = {}, set()
+        expected, fingerprints, paired = {}, set(), []
         for number in (1, 2):
             adaptive = self.post("research-start", {**body, "request_id": f"start-{number}"})
             fixed = self.post("research-start-compare", {"request_id": f"fixed-{number}", "adaptive_request_id": adaptive["request_id"]})
             first, second = adaptive["batch_request_id"], fixed["batch_request_id"]
             expected.update({first: second, second: first})
             fingerprints.update(result["batch"]["comparison_sha256"] for result in (adaptive, fixed))
+            paired.append((adaptive, fixed))
         standalone = self.post("research-start", {**body, "request_id": "start-unpaired"})
         self.assertEqual(fingerprints, {standalone["batch"]["comparison_sha256"]})
         expected[standalone["batch_request_id"]] = None
         rows = self.manager.describe()["recipe_batches"]
         self.assertEqual({row["request_id"]: row["comparison_batch_request_id"] for row in rows}, expected)
+        # Start unrelated work so both entries of the first pair fall outside the recent list.
+        noise = self.body(with_evidence=False)
+        noise["authorization"]["max_actions"] = 1
+        for number in range(5):
+            self.post("research-start", {**noise, "request_id": f"new-study-{number}"})
+        old_adaptive, old_fixed = paired[0]
+        old_ids = {result["batch_request_id"] for result in paired[0]}
+        recent_ids = {row["request_id"] for row in self.manager.describe()["recipe_batches"]}
+        self.assertFalse(old_ids & recent_ids)
+        self.post("select", {"request_id": "open-old-comparison", "project_id": old_fixed["project_id"]})
+        restored = {row["request_id"]: row["comparison_batch_request_id"] for row in self.manager.describe()["recipe_batches"]}
+        self.assertEqual(restored[old_adaptive["batch_request_id"]], old_fixed["batch_request_id"])
+        self.assertEqual(restored[old_fixed["batch_request_id"]], old_adaptive["batch_request_id"])
 
     def test_unapproved_second_action_cannot_be_compared(self):
         body = self.body("unapproved", with_evidence=False)
