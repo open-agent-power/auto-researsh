@@ -1,0 +1,13 @@
+{
+  "schema_version": "research-recipe-v1",
+  "id": "longley-condition-check",
+  "version": 1,
+  "question": "Longley 原模型达到数值校准后，哪些原预测字段与年份共变，还需要核对哪些模型依据？",
+  "scope_match": {"domain": "data", "contract": "tabular-quality-v1"},
+  "need": "next_check",
+  "ordered_methods": [
+    {"method_id": "data.numeric-association", "evaluation_ref": "numeric-association-v1"},
+    {"method_id": "research.source-selection", "evaluation_ref": "source-extraction-only-not-scientific-approval"}
+  ],
+  "on_no_match": "wait"
+}
