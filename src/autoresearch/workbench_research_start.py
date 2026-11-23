@@ -209,10 +209,13 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
     result = parent.get("result") or {}
     batch = result.get("batch") or {}
     expected = batch.get("comparison_sha256")
-    require(parent["status"] == result.get("status") == "completed" and intent.get("mode", "adaptive") == "adaptive"
+    status = result.get("status")
+    stop = batch.get("stop") or {}
+    comparable_stop = status == "completed" or (status == "waiting" and stop.get("code") == "MISSING_EVIDENCE")
+    require(parent["status"] == "completed" and comparable_stop and intent.get("mode", "adaptive") == "adaptive"
             and type(expected) is str and re.fullmatch(r"[a-f0-9]{64}", expected)
             and batch.get("steps") and all(step.get("status") == "completed" for step in batch["steps"]),
-            "COMPARISON_NOT_AVAILABLE", "Finish a comparable adaptive start before authorizing a fixed companion.")
+            "COMPARISON_NOT_AVAILABLE", "A fixed companion needs a verified adaptive run with committed actions and a comparable stop.")
     require(parent.get("comparison_request_id") in (None, request_id), "COMPARISON_ALREADY_ACCEPTED",
             "This adaptive study already owns an original completed or recoverable fixed comparison.")
     require(intent["selection"] == selected and intent["authorization"] == grant,

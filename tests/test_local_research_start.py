@@ -158,12 +158,52 @@ class LocalResearchStartTests(unittest.TestCase):
         self.post("research-start", {**body, "request_id": confirm["request_id"]}, code=409, error="IDEMPOTENCY_CONFLICT")
         self.assertEqual(len(self.manager.describe()["projects"]), 2)
 
-    def test_companion_requires_completed_adaptive_and_preserves_accepted_owner_on_interruption(self):
-        waiting = self.post("research-start", self.body("missing", with_evidence=False))
+    def test_missing_evidence_stop_can_be_compared_with_one_fixed_companion(self):
+        body = self.body("missing", with_evidence=False)
+        body["authorization"]["max_tool_calls"] = 2
+        body["authorization"]["allowed_methods"].append("data.grouped-quality-profile")
+        waiting = self.post("research-start", body)
         self.assertEqual(waiting["status"], "waiting")
-        self.post("research-start-compare", {"request_id": "missing-fixed", "adaptive_request_id": "missing"},
+        self.assertEqual(waiting["batch"]["stop"]["code"], "MISSING_EVIDENCE")
+        self.assertTrue(waiting["batch"]["stop"]["missing_evidence"])
+        self.assertEqual(waiting["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 0})
+        confirm = {"request_id": "missing-fixed", "adaptive_request_id": waiting["request_id"]}
+        fixed = self.post("research-start-compare", confirm)
+        self.assertEqual(fixed["status"], "completed")
+        self.assertEqual(fixed["batch"]["usage"], {"local_tool_calls": 2, "evidence_reads": 0})
+        self.assertEqual(fixed["authorization"], waiting["authorization"])
+        self.assertEqual(fixed["batch"]["comparison_sha256"], waiting["batch"]["comparison_sha256"])
+        _, original = self.request(self.server, "/api/local-workbench/research-start/missing.json")
+        self.assertEqual(original["status"], "completed")
+        self.assertEqual(original["result"], waiting)
+        self.assertEqual(original["comparison_request_id"], fixed["request_id"])
+        self.assertEqual(self.post("research-start-compare", confirm), {**fixed, "replayed": True})
+        self.post("research-start-compare", {**confirm, "request_id": "another-fixed"},
+                  code=409, error="COMPARISON_ALREADY_ACCEPTED")
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/another-fixed.json")[0], 404)
+        self.assertEqual(len(self.manager.describe()["projects"]), 2)
+
+    def test_unapproved_second_action_cannot_be_compared(self):
+        body = self.body("unapproved", with_evidence=False)
+        body["authorization"]["allowed_methods"].remove("research.source-selection")
+        result = self.post("research-start", body)
+        self.assertEqual(result["status"], "not_authorized")
+        self.post("research-start-compare", {"request_id": "unapproved-fixed", "adaptive_request_id": "unapproved"},
                   code=409, error="COMPARISON_NOT_AVAILABLE")
-        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/missing-fixed.json")[0], 404)
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/unapproved-fixed.json")[0], 404)
+        self.assertEqual(len(self.manager.describe()["projects"]), 1)
+
+    def test_failed_action_cannot_be_compared(self):
+        with patch.object(tabular, "execute", side_effect=RuntimeError("Deliberate local tool failure")):
+            failed = self.post("research-start", self.body("failed", with_evidence=False))
+        self.assertEqual(failed["status"], "failed")
+        self.assertEqual(failed["batch"]["stop"]["code"], "TOOL_FAILED")
+        self.post("research-start-compare", {"request_id": "failed-fixed", "adaptive_request_id": "failed"},
+                  code=409, error="COMPARISON_NOT_AVAILABLE")
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/failed-fixed.json")[0], 404)
+        self.assertEqual(len(self.manager.describe()["projects"]), 1)
+
+    def test_companion_preserves_accepted_owner_on_interruption(self):
         adaptive = self.post("research-start", self.body())
         confirm = {"request_id": "fixed-pending", "adaptive_request_id": adaptive["request_id"]}
         with patch.object(intake, "_project_for_intent", side_effect=RuntimeError("Interrupted before publication")):
@@ -179,7 +219,7 @@ class LocalResearchStartTests(unittest.TestCase):
         self.assertTrue(fixed["replayed"])
         self.assertEqual(adaptive["batch"]["comparison_sha256"], fixed["batch"]["comparison_sha256"])
         self.assertEqual(fixed["batch"]["grant"]["mode"], "fixed")
-        self.assertEqual(len(self.manager.describe()["projects"]), 3)
+        self.assertEqual(len(self.manager.describe()["projects"]), 2)
 
     def test_concurrent_confirmations_share_one_fixed_owner(self):
         adaptive = self.post("research-start", self.body())
