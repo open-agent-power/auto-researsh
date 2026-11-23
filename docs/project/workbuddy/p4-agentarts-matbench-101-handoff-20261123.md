@@ -8,4 +8,6 @@
 
 独立诊断文件已复制到云电脑仓库的 `runs/continuous-20261123-second/agentarts-diagnostic-101/`，独立评审原目录为 `/workspace/scratch/matbench-101-agentarts-diagnostic/`。核对中国站账户、`cn-southwest-2` 区域和可用额度后，在单独的 101 草稿沿现有七节点装载 `lookup-node.py`、`audit-node.py`、`followup-node.py` 和 `prompts.json`。开始输入取 `query.json` 的字符串 `{"row":"mb-steels-101"}`。第一轮审计引用本次查询结果和第一决定。第二决定必须返回本次审计实际生成的新观察编号，结果校验再读取审计输出和第二决定。云端验收需留原节点结果、平台 Trace 和实测用量，原 058/139 草稿沿原输入保留。
 
+云电脑的手工配置输入包位于 `runs/continuous-20261123-second/agentarts-101-operator-pack/agentarts-matbench-101-operator-input.zip`，包含五份原样输入、逐字段七节点绑定、说明及清单。两次构建字节一致，SHA-256 为 `701dee7a2e07ff290b610bfe67c29602133c43c9832be2b255d72e42e9c80c98`。此包从已定位的 101 样本开始。平台真实 Trace、完整材料流程和回流仍待验收。
+
 完整原档与 `steel_strength.json.gz` 保持在 `/workspace/scratch/p3-matbench-original-locator-verification/`。独立诊断目录内的 `original-542.excerpt.json` 和 `verification.json` 分别保存原对象与实际三步回执。回执 SHA-256 为 `535be3cb1db0be79f79e371ebaee6f82a4d2d0897d880e6792fe069353f1f56f`。
