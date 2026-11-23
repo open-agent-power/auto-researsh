@@ -33,6 +33,8 @@ const sourceNames: Record<string, string> = {
   "tabular-quality-source-v1": "表格质量包",
 };
 const m4Encoding = "m4-hourly-gzip-base64-v1";
+const matbenchMethod = "materials.matbench-steels-published-score";
+const sourceMethod = "research.source-selection";
 
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
   const wrapper = el("label", "local-field"); wrapper.append(el("span", "local-label", label), control);
@@ -70,6 +72,8 @@ export function createLocalResearchStart(host: Host): {
   const source = el("input"); source.type = "file"; source.accept = ".json,application/json"; source.required = true;
   const entry = el("select"), libraryField = field("资料入口", entry), fileField = field("已登记格式的资料包", source);
   entry.setAttribute("aria-label", "资料入口");
+  const libraryHint = el("p", "", "先复算 Matbench 钢材公开预测，再核查 Citrine v3 原件。工具调用和原件读取各至少 1 次，连续行动设为 2。保留五折评分和来源读取两项工具。");
+  libraryHint.id = "research-start-library-scope"; libraryHint.hidden = true;
   const sourceHint = el("p", "detail-note");
   const capTools = amount(2, 1), capReads = amount(1, 0), capActions = amount(2, 1);
   const budget = input(500); budget.required = true; budget.defaultValue = "local-research:cpu-only";
@@ -87,7 +91,7 @@ export function createLocalResearchStart(host: Host): {
   more.append(el("summary", "", "限定本次可读取的原件（可选）"), field("资料库原件 SHA-256", knowledgeHash),
     field("也可随请求附原件", original, "UTF-8 文本，最大 2.5 MiB。"), field("原件出处 URL 或本地标识", originalUrl), field("使用许可或访问说明", license),
     field("允许读取的行号范围", lines), field("希望用原件核对什么", purpose));
-  fields.append(field("研究问题", question), libraryField, fileField, sourceHint, limits, options, more);
+  fields.append(field("研究问题", question), libraryField, libraryHint, fileField, sourceHint, limits, options, more);
   const note = el("p", "detail-note"), submit = el("button", "action-button primary", "授权并开始研究"); submit.type = "submit";
   form.append(fields, note, submit); editor.append(form); section.append(editor);
   const resultView = el("div", "research-start-receipt"), status = el("p", "detail-note");
@@ -122,10 +126,17 @@ export function createLocalResearchStart(host: Host): {
     const allowOriginalRetry = originalPending() && notFound && !!marker?.bodySha256;
     fields.disabled = busy || locked || pending() && !allowOriginalRetry;
     const fromLibrary = !!entry.value;
+    const matbenchLibrary = fromLibrary && Array.isArray(config.library_entries) && config.library_entries.map(object)
+      .some(item => item.entry_id === entry.value && object(item.scope).dataset === "matbench_steels");
+    const incompatibleGrant = matbenchLibrary && (!(capTools.valueAsNumber >= 1) || !(capReads.valueAsNumber >= 1)
+      || capActions.valueAsNumber !== 2 || !chosen.has(matbenchMethod) || !chosen.has(sourceMethod));
+    libraryHint.hidden = !matbenchLibrary;
+    if (matbenchLibrary) entry.setAttribute("aria-describedby", libraryHint.id);
+    else entry.removeAttribute("aria-describedby");
     source.required = !fromLibrary; fileField.hidden = sourceHint.hidden = more.hidden = fromLibrary;
     for (const control of originalFields) { control.disabled = !original.files?.length; control.required = !control.disabled; }
     for (const control of originalFields) if (fromLibrary) control.disabled = true;
-    submit.disabled = fields.disabled || !chosen.size || !question.value.trim() || !fromLibrary && !source.files?.length;
+    submit.disabled = fields.disabled || incompatibleGrant || !chosen.size || !question.value.trim() || !fromLibrary && !source.files?.length;
     submit.textContent = allowOriginalRetry ? "用原资料重试同一请求" : "授权并开始研究";
     check.hidden = !marker || terminal; check.disabled = busy || config.enabled !== true;
     resume.hidden = !originalPending() || !recoverable(); resume.disabled = busy || recoverLocked;
@@ -137,7 +148,7 @@ export function createLocalResearchStart(host: Host): {
       && Number(authorization.max_evidence_reads) > Number(usage.evidence_reads);
     supply.update({ adaptiveId: marker?.id ?? "", projectId: string(receipt.project_id), activeProjectId: projectId,
       sourceSha256: string(sourceScope.source_sha256), requestId: string(record.supply_request_id),
-      autoLocate: config.matbench_locator_enabled === true && object(receipt.selection).method_id === "materials.matbench-steels-published-score",
+      autoLocate: config.matbench_locator_enabled === true && object(receipt.selection).method_id === matbenchMethod,
       enabled: terminal && config.supply_enabled === true && (canSupply || requestPattern.test(string(record.supply_request_id))) }, locked || busy, recoverLocked || busy);
     const comparable = config.compare_enabled === true && terminal && (receipt.status === "completed" || stoppedForMissing)
       && hashPattern.test(string(batch.comparison_sha256));

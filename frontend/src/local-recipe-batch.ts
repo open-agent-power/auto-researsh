@@ -109,7 +109,9 @@ function matbenchFieldReadback(data: Obj | undefined, selections: MatbenchSelect
   if (readback.schema_version !== "matbench-original-field-verification-v1" || readback.status !== "supported"
     || citation.action_id !== actionId || citation.source_sha256 !== citrineOriginalSha256 || citation.record_json_pointer !== "/542"
     || !selection || locator.kind !== "text_lines" || !valuesAvailable || temperature.unit !== "°C" || strength.unit !== "MPa") {
-    return el("p", "detail-note", readback.status === "waiting" ? "原件字段待核验。" : "暂未读到原件字段核验。");
+    const note = readback.reason === "identity_unconfirmed" ? "目标样本选区未通过核验。"
+      : readback.status === "waiting" ? "原件字段待核验。" : "暂未读到原件字段核验。";
+    return el("p", "", note);
   }
   const read = el("section", "recipe-batch-field-readback"); read.setAttribute("aria-label", "已核对的原件字段");
   const metrics = el("dl", "recipe-batch-metrics");
@@ -274,7 +276,9 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
       const child = object(object(response.result).child ?? object(parent.result).child);
       const state = string(step.status), method = string(step.method_id);
       item.append(el("h5", "", `${host.methodTitle(method)} · ${statusLabels[state] ?? (state || "状态待核对")}`));
-      const decision = object(step.recipe_decision), rationale = string(step.reason || decision.reason || decision.rationale || object(parent.selection_proposal).rationale);
+      const decision = object(step.recipe_decision), reason = string(step.reason || decision.reason || decision.rationale || object(parent.selection_proposal).rationale);
+      const rationale = reason === "The source packet and project's registered evaluation identify the initial analysis."
+        ? "资料包与已登记的评价范围匹配，先做首轮分析。" : reason;
       if (rationale) item.append(el("p", "", rationale));
       const stepArtifact = child.id || child.action_id || object(child.action).id || step.action_id;
       if (state === "completed" && isId(record.request_id) && isId(stepArtifact)) {
