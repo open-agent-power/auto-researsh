@@ -1,5 +1,7 @@
 # 后端索引
 
+Matbench 钢材公开预测由 `materials.matbench-steels-published-score` 在正式五折复算。评分结果保存 312 条预测和误差，依据最大误差生成同项目的原件核对需求。 [原生派发](../../docs/project/workbuddy/w04-matbench-steels-20261122.md#项目原生评分接续)
+
 Job Shop 的 `scheduling.jobshop-availability` 执行初始检查，`scheduling.jobshop-observed-availability` 绑定同项目最新排程与已读设备观测。FT06 的冲突、沿用、约束放宽和过时材料等待均实跑，原 ID 在普通本机进程重放。 [派发与验证](../../docs/project/workbuddy/w04-ortools-jobshop-20261122.md#同项目接续新观测)
 
 M4 Hourly 公开预测由 `forecast.m4-hourly-recompute` 登记封存来源，每次在独立临时目录调用官方评分器，沿原控制器派发、预算和报告。 [执行与验证](../../docs/project/workbuddy/local-loop-20261122.md#m4-官方评分进入项目控制器)

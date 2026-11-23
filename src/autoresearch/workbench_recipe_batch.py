@@ -2,7 +2,7 @@
 
 from . import method_registry as registry, project_knowledge
 from . import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular
-from . import jobshop_adapter, m4_hourly_adapter
+from . import jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
 from .contracts import fingerprint
 from .research_recipe import compile_recipe
 
@@ -11,6 +11,7 @@ PRIMARY_RECIPES = {
     tabular.TOOL_ID: "tabular-quality-audit",
     jobshop_adapter.TOOL_ID: "jobshop-availability",
     m4_hourly_adapter.TOOL_ID: "m4-hourly-official-score",
+    matbench_steels_adapter.TOOL_ID: "matbench-steels-published-score",
 }
 SOURCE_REVIEW = "cited-document-source-review"
 
@@ -106,7 +107,8 @@ def step_choice(state, record, context):
     else:
         wanted = source
         recipe_id = SOURCE_REVIEW
-        reason = "The initial result requests an original source to address its recorded evidence gap."
+        reason = (first_analysis.get("next_decision") or {}).get("reason") or (
+            "The initial result requests an original source to address its recorded evidence gap.")
     condition = next((item for item in context["conditions"] if item["method_id"] == wanted), {})
     if wanted not in body["allowed_methods"]:
         return None, {"status": "not_authorized", "code": "NOT_AUTHORIZED", "reason": "The planned method was outside the authorized tools."}

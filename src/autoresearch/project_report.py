@@ -13,17 +13,19 @@ from . import paper_export, project_workbench, project_selection_view, snapshot_
 from .contracts import ResearchError, canonical, fingerprint
 from .research_project import ResearchProject, safe_path
 from . import project_controller, project_selection
-from . import cpu_report_sections, jobshop_adapter, m4_hourly_adapter
+from . import cpu_report_sections, jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
 
 
 KINDS = {"p02.saved-oof-residuals": "p02", "materials.saved-steel-audit": "steel",
          "software.source-integrity-check": "software", "data.tabular-quality-audit": "tabular",
          "research.retrieval-fixed-pair": "retrieval", "research.weighted-interval-fixed-pair": "scheduling",
          "research.relevance-fixed-pair": "relevance", "research.relevance-validation-pair": "staged_relevance",
-         m4_hourly_adapter.TOOL_ID: "m4_hourly", jobshop_adapter.TOOL_ID: "jobshop"}
+         m4_hourly_adapter.TOOL_ID: "m4_hourly", jobshop_adapter.TOOL_ID: "jobshop",
+         matbench_steels_adapter.TOOL_ID: "matbench_steels"}
 TITLES = {"p02": "P02 保存预测与来源核对报告", "steel": "钢材保存模型与评价复核报告",
           "software": "软件原件捕获一致性报告", "tabular": "表格质量与分组核对报告",
-          "m4_hourly": "M4 Hourly 公开预测评分复算", "jobshop": "设备可用时刻与作业排程", **cpu_report_sections.TITLES}
+          "m4_hourly": "M4 Hourly 公开预测评分复算", "jobshop": "设备可用时刻与作业排程",
+          "matbench_steels": "Matbench 钢材公开预测评分复算", **cpu_report_sections.TITLES}
 
 
 def exporter_code_identity(kind):
@@ -243,6 +245,16 @@ def _summary(kind, state, results):
         if tool:
             check = tool["result"].get("baseline_only_test_check", {})
             detail += " 原基线测试MSE=" + _number(check.get("test_mse")) + " MPa^2；n=" + str(check.get("n", "未知")) + "。"
+    elif kind == "matbench_steels":
+        method = "用固定的 Matbench 官方评分器核对 AMMExpress v2020 公开预测，保留原五折及每条测试记录的误差。"
+        headers = ["折", "样本数", "MAE（MPa）", "RMSE（MPa）", "最大误差（MPa）", "MAPE（比值）"]
+        rows = []
+        if tool:
+            summary = tool["result"]["summary"]
+            for name, fold in summary["folds"].items():
+                rows.append([name, str(fold["test_rows"]), *[_number(fold["scores"][key]) for key in
+                             ("mae", "rmse", "max_error", "mape")]])
+        detail = "五折验证覆盖 312 条材料记录，每条恰在一个测试折。评分复算保留原发布预测，模型训练与记录中的试验条件留待独立核对。"
     elif kind == "m4_hourly":
         method = "使用 Nixtla 官方评分器复算封存的 M4 Hourly 公开预测，保留 SMAPE、MASE、OWA 与上游公布值的差异。"
         headers = ["指标", "上游值", "复算值", "差值", "公布容差"]
@@ -338,6 +350,9 @@ def collect_report(workspace) -> dict:
              "sha256": csv_source["sha256"], "bytes": csv_source["bytes"], "url": spec["source_url"],
              "license_note": spec["license_note"], "provenance_claim": spec["provenance"],
              "notice": "These are the audited CSV input bytes; upstream origin, transformation and licence are submitter declarations, not a verified original external CSV."}])
+    elif KINDS[method_id] == "matbench_steels":
+        source_manifest.extend({"name": name, "role": "pinned_matbench_original", **identity}
+                               for name, identity in source_packet["origins"].items())
     elif KINDS[method_id] == "m4_hourly":
         source_manifest.append({"name": "forecast archive", "role": "recorded_local_archive",
                                 **source_packet["forecast_archive"]})
@@ -1128,7 +1143,8 @@ def _selection_status(value):
 def _selection_action(method, parameters):
     names = {"p02.saved-oof-residuals": "保存OOF诊断", "materials.saved-steel-audit": "钢材保存模型审计",
              "software.source-integrity-check": "原件捕获检查", "research.source-selection": "来源读取",
-             "p02.source-mapping-check": "来源读取", "data.tabular-quality-audit": "表格质量审计"}
+             "p02.source-mapping-check": "来源读取", "data.tabular-quality-audit": "表格质量审计",
+             matbench_steels_adapter.TOOL_ID: "Matbench 钢材公开预测评分复算"}
     names["data.grouped-quality-profile"] = "分组质量画像"
     names["data.workbook-projection-check"] = "工作簿候选投影核对"
     label = names.get(method, method or "未指定方法")

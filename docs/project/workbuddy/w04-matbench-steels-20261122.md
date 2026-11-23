@@ -53,3 +53,22 @@ $r = 'runs/matbench-steels-official-20261122'
 $source = "$r/source-followup"
 .venv/Scripts/python.exe -B scripts/check_matbench_steels_citrine.py --benchmark src/autoresearch/data/matbench_steels.json.gz --companion "$source/steel_strength.json.gz" --original "$source/steeldata_final-autopif_new.json" --row mb-steels-101 --row mb-steels-108 --output "$source/source-trace-new.json"
 ~~~
+
+## 项目原生评分接续
+
+`materials.matbench-steels-published-score` 从项目控制器调用同一份固定官方评分器。固定资料目录包含 `folds.json` 和 `results.json.gz`。接入时先核对两份原件的摘要，再保存发布预测归档和钢材五折。全任务折文件留在上游资料目录，原始摘要与提取后的钢材五折摘要均进入项目。
+
+```bash
+python -B scripts/run_research_project.py prepare-source \
+  --method materials.matbench-steels-published-score \
+  --input "$matbench_inputs" --output "$matbench_packet"
+python -B scripts/run_research_project.py create \
+  --workspace "$matbench_project" --method materials.matbench-steels-published-score \
+  --source "$matbench_packet" --goal '复算公开预测并核原始试验记录' \
+  --budget-ref local:matbench-published-score --max-tool-calls 1
+python -B scripts/run_research_project.py advance-recipe \
+  --workspace "$matbench_project" --request-id matbench-published-score \
+  --recipe examples/research-recipes/matbench-steels-published-score.json --expected-state-version 0
+```
+
+也可用 `LocalWorkbench.import_project` 导入未运行的项目，再提交两轮配方。首轮保存所有 312 条原预测与误差。第二轮的缺件要求引用首轮计算出的最大误差样本 ID。提供相应原件和精确选区时读取原档。评分、原文抽取、样本对应与温度阶段分别由各自原件支撑。保持原请求 ID、原配方与原状态版本可复查已有结果和工具用量。

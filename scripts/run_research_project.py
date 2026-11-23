@@ -113,7 +113,8 @@ def main():
     query.add_argument("--source-sha256", help="Original source SHA-256 for the selected document.")
     prepare = commands.add_parser("prepare-source", help="Host-only capture of an allowlisted domain source; never executes it.")
     prepare.add_argument("--method", choices=("materials.saved-steel-audit", "software.source-integrity-check",
-                                              "data.tabular-quality-audit", "forecast.m4-hourly-recompute"), required=True)
+                                              "data.tabular-quality-audit", "forecast.m4-hourly-recompute",
+                                              "materials.matbench-steels-published-score"), required=True)
     prepare.add_argument("--input", required=True)
     prepare.add_argument("--output", required=True)
 
