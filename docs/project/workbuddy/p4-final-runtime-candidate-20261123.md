@@ -19,3 +19,5 @@ Dockerfile、项目包元数据和运行锁与已验证的 `a8ef6eb` 镜像输�
 本轮 ZIP 和回执保存在 `/workspace/scratch/p4-final-runtime-ed4c2df/`。`verification/bundle-verification.json` 的 SHA-256 为 `188ceef03d0323ad45d58eee5860aa0c2dea4abe735e9d510292b358bbfb4757`，`verification/candidate-host-sdk.json` 为 `c111f89f80c2008667b5871c8c3e9553cad3f689da84469dd0d6cf157bc7f14b`。
 
 `8a2b34e` 发布候选按同样文件清单独立构建两次，均为 1,611,153 字节，226 个源文件逐项核对。SHA-256 `3b4048d5d597dc586ef172df3452f6c257730bb42fd64e0fc9c1fb8878877f49`。由该 ZIP 解出的原样源代码在 SDK 0.1.8 的两个本机进程实跑。原应用请求和 Matbench campaign 状态相同，SQLite 哈希 `4c3c113b637840eba42b4730b874df7c12c9144ab4637a2d12f234ecfb5a7ab3` 保持，新增试验和拟合均为 0。新版候选及回执在 `runs/continuous-20261123-second/p4-final-release-8a2b34e/`。 [同安装的四类工作台入口](p4-multidomain-handoff-20261123.md)
+
+`7c36baa` 版本的运行 ZIP SHA-256 为 `58399ca96769a5656311481317b1e49263a69508c5909b662e2ca317b340b85d`，两次构建逐字节相同，226 个源文件均核对。SDK 0.1.8 从该包分别启动两个本机进程。相同的原应用请求和状态返回同一个 campaign，SQLite SHA-256 `db4ac32acce574e9a016af3f9fede581de82cc4219b04bf27e7ab2f2019bb3a3`。新增试验和拟合均为 0。工作台拷贝安装后回读四个项目，并由最新 CLI 在关闭 OKS 的情况下读回同一个 Matbench 原批次，全档、账本和用量保持。 [本机复跑命令](../../../README.md)

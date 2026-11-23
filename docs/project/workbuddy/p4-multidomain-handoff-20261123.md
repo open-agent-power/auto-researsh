@@ -34,6 +34,8 @@
 | `p4-final-release-8a2b34e/browser/matbench-final-package-report.pdf` | `1f1aca2e1befab355ca33edd1e7c46a8f9d15b21752a89defffb4501c06bbd8d` |
 | `p4-final-release-eb3351e/wheels-a/agentarts_autoresearch-0.1.0-py3-none-any.whl` | `ce538323cb903f65cb84020aa7eacd68bef6a9e95f47a5b2fb887603f7c4e812` |
 | `p4-final-release-eb3351e/runtime-context.zip` | `07bdb9553170bf81f88c9c905fc8cf2563663c6432a67cb28257d2011b389431` |
+| `p4-final-release-7c36baa/wheels-a/agentarts_autoresearch-0.1.0-py3-none-any.whl` | `20e8a69a2ff86f90655b0373c69d4361bafd52b3da290a31a5a5535d3c93f335` |
+| `p4-final-release-7c36baa/runtime-context.zip` | `58399ca96769a5656311481317b1e49263a69508c5909b662e2ca317b340b85d` |
 | `p4-multidomain-handoff/auto-research-multidomain-handoff.zip` | `877c776cf3645a97f6c5302b536e68cdfbe453feb4f8b38a04f181928444b08b` |
 | `deferred-matbench-browser-final/matbench-library-workbench.mp4` | `787ae48c343f75f45c9f61769a668725c744228ab2aa4f406c8f82fedd801ff4` |
 
