@@ -1,0 +1,101 @@
+{
+  "id": "p3-govinfo-29-fmla-condition-claim-v1",
+  "source": {
+    "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-29/CFR-2025-title29-vol3.xml",
+    "bytes": 6136897,
+    "sha256": "e46e5b7492b6692142409542823d16a2cb9d169a79e28085fbab5155dec39207",
+    "sections": 1874
+  },
+  "protocol": {
+    "arms": ["paragraph_presence", "fixed_sentence_bm25", "condition_claim"],
+    "maximum_source_reads": 1,
+    "maximum_candidates": 8,
+    "candidate_rule": "All arms open the same exactly cited paragraph once, or wait if it was withheld. Extract at most eight numeric duration occurrences in source order. Each occurrence retains its sentence and exact normalized paragraph offsets. The supplied proposed value is not used for ranking.",
+    "baseline_rule": "For paragraph presence choose the first occurrence of the proposed quantity, or wait if absent. For the strong fixed baseline rank the candidate sentences by the repository BM25 against the full question; for quantities in the same sentence use the earliest candidate. Compare the selected quantity with the proposal.",
+    "scoped_rule": "Use the identical candidates and require all separately supplied condition and claim anchor phrases as contiguous normalized tokens in the candidate sentence. When the request supplies a trailing qualifier, require it immediately after the numeric duration. Wait when scope was not supplied, no candidate is left, or multiple distinct quantities remain. Compare the unique supported quantity with the proposal. Never open a replacement paragraph.",
+    "score": "Score support/reject/wait using the independently labelled applicable quantity and exact value-plus-context text. For a non-wait prediction, strict evidence also requires the selected occurrence to match the frozen locator. Report any false support of a wrong branch, missed or ambiguous evidence, lexical candidate coverage, repeated cases of the same passage, and actual source reads. Record separately an anchor match and the list of quantities retained by it.",
+    "prediction": "Binding explicit conditions and claim anchors to a duration occurrence can reduce false support of a wrong numeric branch without adding source reads. The evaluation also tests unsupported scope and ambiguous same-sentence quantities. No general legal entailment or model accuracy claim follows from this purposive sample."
+  },
+  "cases": [
+    {
+      "id": "employee-provides-initial-certification",
+      "request": {"question": "How much time does an employee normally have to provide the requested certification after an employer asks for it?", "citation": ["§ 825.305", 2], "proposal": [15, "calendar day"], "conditions": ["after the employer's request"], "claim_anchors": ["employee must provide the requested certification"]},
+      "label": {"status": "supported", "quantity": [15, "calendar day"], "needle": "15 calendar days after the employer's request"}
+    },
+    {
+      "id": "employee-wrong-employer-window",
+      "request": {"question": "Does the employer-request deadline also apply to the employee's certification after unexpected leave? Which period applies to the employee?", "citation": ["§ 825.305", 2], "proposal": [5, "business day"], "conditions": ["after the employer's request"], "claim_anchors": ["employee must provide the requested certification"]},
+      "label": {"status": "rejected", "quantity": [15, "calendar day"], "needle": "15 calendar days after the employer's request"}
+    },
+    {
+      "id": "employer-request-unforeseen-leave",
+      "request": {"question": "What is the ordinary deadline for the employer to ask for certification in the case of unforeseen leave?", "citation": ["§ 825.305", 2], "proposal": [5, "business day"], "conditions": ["in the case of unforeseen leave"], "claim_anchors": ["employer should request"], "after_quantity": "after the leave commences"},
+      "label": {"status": "supported", "quantity": [5, "business day"], "needle": "five business days after the leave commences"}
+    },
+    {
+      "id": "employer-request-wrong-day-type",
+      "request": {"question": "When must the employer ordinarily request certification counted from the start of unforeseen leave?", "citation": ["§ 825.305", 2], "proposal": [5, "calendar day"], "conditions": ["in the case of unforeseen leave"], "claim_anchors": ["employer should request"], "after_quantity": "after the leave commences"},
+      "label": {"status": "rejected", "quantity": [5, "business day"], "needle": "five business days after the leave commences"}
+    },
+    {
+      "id": "premium-cover-termination-notice",
+      "request": {"question": "Before dropping leave coverage for a late premium, how far ahead of the coverage end must the written notice be mailed?", "citation": ["§ 825.212", 1], "proposal": [15, "day"], "conditions": ["before coverage is to cease"], "claim_anchors": ["notice must be mailed"], "after_quantity": "before coverage is to cease"},
+      "label": {"status": "supported", "quantity": [15, "day"], "needle": "15 days before coverage is to cease"}
+    },
+    {
+      "id": "premium-cover-notice-wrong-grace-period",
+      "request": {"question": "How long must the employer give the employee before coverage will be dropped for a late premium payment? Check the advance written notice rather than the unpaid premium itself.", "citation": ["§ 825.212", 1], "proposal": [30, "day"], "conditions": ["before coverage is to cease"], "claim_anchors": ["notice must be mailed"], "after_quantity": "before coverage is to cease"},
+      "label": {"status": "rejected", "quantity": [15, "day"], "needle": "15 days before coverage is to cease"}
+    },
+    {
+      "id": "missing-policy-premium-grace-threshold",
+      "request": {"question": "If there is no longer established employer grace period, how overdue must the employee's premium payment be for the default coverage obligation to cease?", "citation": ["§ 825.212", 1], "proposal": [15, "day"], "conditions": ["absence of an established employer policy providing a longer grace period"], "claim_anchors": ["premium payment is more than"], "after_quantity": "late"},
+      "label": {"status": "rejected", "quantity": [30, "day"], "needle": "30 days late"}
+    },
+    {
+      "id": "recertification-specified-forty-day-example",
+      "request": {"question": "The medical certification exemplifies inability to work for forty days. How long must the employer wait before requesting a recertification under that example?", "citation": ["§ 825.308", 2], "proposal": [30, "day"], "conditions": ["employee will be unable to work"], "claim_anchors": ["employer must wait"], "after_quantity": "before requesting a recertification"},
+      "label": {"status": "rejected", "quantity": [40, "day"], "needle": "40 days before requesting a recertification"}
+    },
+    {
+      "id": "life-condition-recertification",
+      "request": {"question": "What interval applies to recertification in connection with an absence for the example of an employee with a lifetime condition?", "citation": ["§ 825.308", 2], "proposal": [6, "month"], "conditions": ["lifetime condition"], "claim_anchors": ["permitted to request recertification"], "after_quantity": "in connection with an absence"},
+      "label": {"status": "supported", "quantity": [6, "month"], "needle": "six months in connection with an absence."}
+    },
+    {
+      "id": "life-condition-wrong-forty-day-example",
+      "request": {"question": "May the employer request recertification at the same interval for the lifetime condition as for the shorter example? Check the interval for absences due to the lifetime condition.", "citation": ["§ 825.308", 2], "proposal": [40, "day"], "conditions": ["lifetime condition"], "claim_anchors": ["permitted to request recertification"], "after_quantity": "in connection with an absence"},
+      "label": {"status": "rejected", "quantity": [6, "month"], "needle": "six months in connection with an absence."}
+    },
+    {
+      "id": "change-fmla-calculation-method",
+      "request": {"question": "When an employer wants to change the way it determines the leave period, what advance notice must it give all employees?", "citation": ["§ 825.200", 13], "proposal": [12, "week"], "conditions": ["wishing to change to another alternative"], "claim_anchors": ["required to give at least"], "after_quantity": "notice to all employees"},
+      "label": {"status": "rejected", "quantity": [60, "day"], "needle": "60 days notice to all employees"}
+    },
+    {
+      "id": "fitness-certification-safety-conditional",
+      "request": {"question": "What is the maximum frequency of a fitness-for-duty certificate for intermittent absences if there are reasonable safety concerns?", "citation": ["§ 825.312", 6], "proposal": [30, "day"], "conditions": ["if reasonable safety concerns exist"], "claim_anchors": ["employer is entitled to a certification of fitness"], "after_quantity": "if reasonable safety concerns exist"},
+      "label": {"status": "supported", "quantity": [30, "day"], "needle": "30 days if reasonable safety concerns exist"}
+    },
+    {
+      "id": "qualifying-exigency-no-numeric-window",
+      "request": {"question": "Does the advance numeric notice requirement also apply to a foreseeable qualifying exigency?", "citation": ["§ 825.302", 1], "proposal": [30, "day"], "conditions": ["foreseeable leave due to a qualifying exigency"], "claim_anchors": ["notice must be provided"]},
+      "label": {"status": "waiting", "reason": "no_scoped_quantity", "source_context": "For foreseeable leave due to a qualifying exigency notice must be provided as soon as practicable"}
+    },
+    {
+      "id": "recertification-ambiguous-role-unspecified",
+      "request": {"question": "How long is the recertification period?", "citation": ["§ 825.308", 2], "proposal": [40, "day"], "conditions": [], "claim_anchors": ["request recertification"]},
+      "label": {"status": "waiting", "reason": "condition_not_supplied"}
+    },
+    {
+      "id": "grace-and-notice-mixed-ambiguous-claim",
+      "request": {"question": "Is it thirty days overdue or fifteen days notice under this paragraph? The request has not selected a distinct trigger.", "citation": ["§ 825.212", 1], "proposal": [30, "day"], "conditions": ["coverage"], "claim_anchors": ["employer"]},
+      "label": {"status": "waiting", "reason": "multiple_scoped_quantities"}
+    },
+    {
+      "id": "employee-cited-certification-paragraph-withheld",
+      "request": {"question": "Check the ordinary time after the employer's request to return a certification from the specified paragraph.", "citation": ["§ 825.305", 2], "proposal": [15, "calendar day"], "conditions": ["after the employer's request"], "claim_anchors": ["employee must provide the requested certification"], "withhold_citation": true},
+      "label": {"status": "waiting", "reason": "exact_paragraph_unavailable"}
+    }
+  ]
+}
