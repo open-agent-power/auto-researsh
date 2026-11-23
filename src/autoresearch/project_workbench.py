@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 # Import the fixed readers before _runtime_sources() snapshots startup code.
 from . import research_methods, snapshot_viewer, method_registry, stored_project_summary, stored_project_history, saved_study_capsule, tabular_quality_feedback, tabular_quality_conditions, tabular_quality_plan
-from . import matbench_original_preview
+from . import matbench_field_verification, matbench_original_preview
 from .contracts import ResearchError, fingerprint, identifier
 from . import workbench_research_library as research_library
 from .project_knowledge import POINTS
@@ -964,12 +964,19 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         return self.send_data(200, raw, "application/octet-stream", filename)
                     _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved recipe batch JSON identifier.")
                     encoded, separator, action = path[:-5].partition("/artifacts/")
+                    if not separator:
+                        encoded, separator, action = path[:-5].partition("/matbench-fields/")
                     try:
                         request_id = unquote(encoded, encoding="utf-8", errors="strict")
                         action_id = unquote(action, encoding="utf-8", errors="strict")
                     except UnicodeError:
                         raise ResearchError("INVALID_REQUEST", "Invalid recipe batch identifier encoding.") from None
                     identifier(request_id)
+                    if separator == "/matbench-fields/":
+                        identifier(action_id, "action_id")
+                        result = matbench_field_verification.read_batch_fields(local_workspace, request_id, action_id,
+                            artifact_reader=_artifact, receipt_reader=_registered_receipt)
+                        return self.send_json(200, result)
                     if separator:
                         project, state = local_workspace.recipe_batch_action_binding(request_id, action_id)
                         return self.send_data(200, _artifact(project, state, action_id), "application/json; charset=utf-8", action_id + ".json")

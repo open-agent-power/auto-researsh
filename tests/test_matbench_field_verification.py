@@ -29,6 +29,7 @@ class SavedMatbenchFieldVerificationTests(unittest.TestCase):
         with manager._connect(readonly=True) as connection:
             _, cls.project = manager._project(connection, cls.located["project_id"], active=True)
         cls.state = cls.project.status()
+        cls.saved_score = _artifact(cls.project, cls.state, cls.state["actions"][0]["id"])
         action, = cls.state["evidence_actions"]
         cls.artifact = json.loads(_artifact(cls.project, cls.state, action["id"]))
         digest = action["receipt_snapshot_sha256"]
@@ -64,6 +65,8 @@ class SavedMatbenchFieldVerificationTests(unittest.TestCase):
             self.assertEqual(node, field["value"])
         self.assertEqual(self.project.status(), self.state)
         self.assertEqual(self.verify(project=_projection(self.project, self.state)), result)
+        self.assertEqual(self.verify(locator_receipt=None, score_artifact=self.saved_score), result)
+        self.assertIsNone(self.verify(locator_receipt=None, score_artifact=b"{}")["citation"])
         self.assertEqual((result["new_tool_calls"], result["new_source_actions"]), (0, 0))
         self.assertFalse(result["scientific_validation"])
 

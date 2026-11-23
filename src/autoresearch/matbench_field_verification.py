@@ -1,10 +1,15 @@
 """Verify literal values in the saved original for the pinned native Matbench maximum error."""
 
 from decimal import Decimal
+import gzip
+from hashlib import sha256
+import json
 import re
 
 from . import matbench_citrine as citrine, matbench_original_locator as locator, matbench_steels_adapter as matbench
+from . import source_evidence_adapter
 from .contracts import ResearchError
+from .research_project import require
 from .research_recipe import parse_json
 from .source_claim_verification import _UnconfirmedReadback, _binding_valid, _bound_extraction, _require
 
@@ -32,7 +37,7 @@ def _claim_valid(claim):
             and 0 < len(claim["unit"]) <= 24 and claim["scope"] in _INTERPRETATION_SCOPES | {"archive_field"})
 
 
-def _bind_score(project, receipt, located):
+def _bind_score(project, receipt):
     scope = project.get("source_scope", project.get("domain_scope"))
     _require(scope == matbench.SCOPE and bool(project["actions"]), "matbench_project")
     first = project["actions"][0]
@@ -43,12 +48,25 @@ def _bind_score(project, receipt, located):
                 if item["producer"] == matbench.TOOL_ID and item["kind"] == "matbench_published_score"
                 and item["outcome"] == "published_scores_verified" and item["action_id"] == first["id"]]
     _require(len(observed) == 1 and observed[0]["values"]["worst_rows"][0]["row_id"] == ROW_ID, "maximum_error_row")
+    return first, observed[0]["values"]["worst_rows"][0]
+
+
+def _bind_locator_score(located, first, maximum):
     score = located["score"]
     _require(type(score) is dict and score.get("action_id") == first["id"]
              and score.get("result_sha256") == first["result_sha256"]
              and score.get("source_snapshot_sha256") == first["source_snapshot_sha256"]
-             and located["row"] == observed[0]["values"]["worst_rows"][0], "locator_score")
-    return first
+             and located["row"] == maximum, "locator_score")
+
+
+def _bind_saved_score(raw, first, maximum):
+    envelope, result = locator._score_result(raw)
+    _require(envelope["action_id"] == first["id"] and envelope["sha256"] == first["result_sha256"]
+             and envelope["request_sha256"] == first["request_sha256"]
+             and envelope["code_identity"] == first["code_identity"], "saved_score_artifact")
+    dataset = json.loads(gzip.decompress(matbench._dataset()))
+    _, largest = locator._score_rows(result, dataset)
+    _require(largest == maximum, "maximum_error_row")
 
 
 def _bind_original(located, binding):
@@ -79,7 +97,8 @@ def _record_fields(source_bytes, extraction, candidate):
     _require(f"{start}-{end}" == ORIGINAL_LINES["value"] and selected_text == record_text, "original_record_text")
     record = parse_json(record_text.encode(), maximum=32 * 1024, code="INVALID_SAVED_MATBENCH_SOURCE")
     found = [(index, prop) for index, prop in enumerate(record["properties"]) if prop["name"] == "Yield strength, YS"]
-    _require(len(found) == 1 and found[0][1]["units"] == "MPa" and found[0][1] == candidate.get("yield_strength"),
+    _require(len(found) == 1 and found[0][1]["units"] == "MPa"
+             and (candidate is None or found[0][1] == candidate.get("yield_strength")),
              "yield_strength_field")
     property_index, strength = found[0]
     owner = f"{JSON_POINTER}/properties/{property_index}"
@@ -88,7 +107,7 @@ def _record_fields(source_bytes, extraction, candidate):
     temperature_index, temperature = temperatures[0]
     projected_temperature = {"name": temperature["name"], "value": temperature["scalars"], "unit": "°C",
                              "unit_raw": temperature["units"], "stage": None}
-    _require(candidate.get("temperature_conditions") == [projected_temperature], "locator_temperature_field")
+    _require(candidate is None or candidate.get("temperature_conditions") == [projected_temperature], "locator_temperature_field")
     return {"yield_strength": {"name": strength["name"], "value": strength["scalars"], "unit": strength["units"],
                                "json_pointer": owner + "/scalars"},
             "temperature": {**projected_temperature, "json_pointer": f"{owner}/conditions/{temperature_index}/scalars",
@@ -108,20 +127,27 @@ def _claim_outcome(fields, claim):
     return "waiting", "specimen_identity_unconfirmed" if claim["scope"] == "specimen_identity" else "temperature_stage_unreported"
 
 
-def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, binding, locator_receipt, claim=None):
+def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, binding, locator_receipt=None, score_artifact=None, claim=None):
     """Return literal fields only from the native archived score-to-Citrine binding.
 
     The caller loads the saved project, action artifact, receipt and raw original
-    from host storage. Locator data is checked against the reviewed maximum-error
-    row, the native source task and the original selected record.
+    from host storage. The native source task and the reviewed record are checked
+    against either the saved native score artifact or the supplied locator data.
     """
     if claim is not None and not _claim_valid(claim):
         return _waiting("invalid_claim")
     try:
         _require(_binding_valid(binding), "binding")
         extraction, observation_id = _bound_extraction(project, artifact, receipt, source_bytes, binding)
-        candidate = _bind_original(locator_receipt, binding)
-        score = _bind_score(project, receipt, locator_receipt)
+        _require(binding["source_sha256"] == citrine.CITRINE_SHA and binding["locator"] == ORIGINAL_LINES,
+                 "reviewed_original_selection")
+        score, maximum = _bind_score(project, receipt)
+        candidate = None
+        if score_artifact is not None:
+            _bind_saved_score(score_artifact, score, maximum)
+        else:
+            candidate = _bind_original(locator_receipt, binding)
+            _bind_locator_score(locator_receipt, score, maximum)
         fields = _record_fields(source_bytes, extraction, candidate)
     except _UnconfirmedReadback as error:
         return _waiting("identity_unconfirmed", str(error))
@@ -138,3 +164,36 @@ def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, bi
     return {"schema_version": SCHEMA, "status": status, "reason": reason, "claim": claim,
             "fields": fields, "citation": citation, "interpretation": interpretation,
             "scientific_validation": False, "new_tool_calls": 0, "new_source_actions": 0}
+
+
+def read_batch_fields(manager, batch_request_id, source_action_id, *, artifact_reader, receipt_reader):
+    """Resolve a completed native batch and its original artifacts from the host."""
+    record = manager.recipe_batch_record(batch_request_id)
+    if record["status"] != "completed" or record["result"]["status"] != "completed":
+        return _waiting("source_run_incomplete")
+    project, state = manager.recipe_batch_action_binding(batch_request_id, source_action_id)
+    actions = state["actions"]
+    if state["source_scope"] != matbench.SCOPE or not actions or actions[0]["command"] != matbench.TOOL_ID:
+        return _waiting("unsupported_source_scope")
+    artifact = parse_json(artifact_reader(project, state, source_action_id), maximum=8 * 1024 * 1024, code="EVIDENCE_CHANGED")
+    tool = artifact["tool_result"]
+    if tool["tool_id"] != source_evidence_adapter.GENERIC_TOOL_ID:
+        return _waiting("unsupported_source_action")
+    saved = tool["result"]
+    matched = [item for item in saved["selections"]
+               if item["locator"] == ORIGINAL_LINES and item["source"]["sha256"] == citrine.CITRINE_SHA]
+    if len(matched) != 1:
+        return _waiting("identity_unconfirmed", "reviewed_original_selection")
+    selection = matched[0]
+    digest, source = saved["receipt_snapshot_sha256"], selection["source"]
+    receipt, assets = receipt_reader(project, state, digest)
+    binding = {"project_id": state["id"], "snapshot_ref": state["snapshot_ref"], "action_id": source_action_id,
+               "receipt_snapshot_sha256": digest, "source_id": source["id"], "source_sha256": source["sha256"],
+               "selection_id": selection["id"], "locator": selection["locator"],
+               "exact_text_sha256": sha256(selection["extraction"]["text"].encode()).hexdigest()}
+    score_artifact = artifact_reader(project, state, actions[0]["id"])
+    verified = verify_saved_matbench_fields(state, artifact, receipt, assets[source["id"]], binding=binding,
+                                            score_artifact=score_artifact)
+    require(project.status()["snapshot_ref"] == state["snapshot_ref"], "STALE_STATE",
+            "The project changed while verifying its archived Matbench fields.")
+    return verified

@@ -156,3 +156,15 @@ class LocalResearchSupplyTests(unittest.TestCase):
         self.post("research-start-supply-preview", {**body, "row_id": "mb-steels-101"}, code=400, error="INVALID_REQUEST")
         self.assertEqual(self.receipt(adaptive["request_id"], route="research-start"), before)
         self.assertEqual(project.status(), snapshot)
+
+    def test_saved_matbench_fields_refuse_other_domains_and_unrelated_actions(self):
+        adaptive, body = self.waiting()
+        result = self.post("research-start-supply", body)
+        source = result["batch"]["steps"][0]["parent"]["result"]["child"]["id"]
+        score = adaptive["batch"]["steps"][0]["parent"]["result"]["child"]["id"]
+        path = "/api/local-workbench/recipe-batch/" + result["batch_request_id"] + "/matbench-fields/"
+        code, rejected = self.request(self.server, path + source + ".json")
+        self.assertEqual(code, 200)
+        self.assertEqual((rejected["status"], rejected["reason"], rejected["fields"], rejected["citation"]),
+                         ("waiting", "unsupported_source_scope", {}, None))
+        self.assertEqual(self.request(self.server, path + score + ".json")[0], 404)

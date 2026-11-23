@@ -41,3 +41,5 @@ PYTHONPATH=src MATBENCH_ORIGINAL_LOCATOR_INPUTS="$r" \
 PYTHONPATH=src MATBENCH_FIELD_VERIFICATION_INPUTS="$r" \
   python -B -m unittest discover -s tests -p test_matbench_field_verification.py
 ```
+
+工作台可通过 `GET /api/local-workbench/recipe-batch/<batch_request_id>/matbench-fields/<source_action_id>.json` 读取同样的字段。服务从已完成批次绑定原件读取动作，从同一项目打开实际首轮评分工件及原件。请求只含批次和动作标识。项目切换后仍能沿原批次核对。未确认的来源范围和选区返回 `waiting` 与空字段。
