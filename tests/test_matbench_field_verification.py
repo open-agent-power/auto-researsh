@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import unittest
 
+from autoresearch import matbench_original_locator as locator
 from autoresearch.local_workbench import LocalWorkbench
 from autoresearch.matbench_field_verification import verify_saved_matbench_fields
 from autoresearch.project_workbench import _artifact, _projection, _registered_receipt
@@ -57,6 +58,16 @@ class SavedMatbenchFieldVerificationTests(unittest.TestCase):
         temperature, strength = (result["fields"][key] for key in ("temperature", "yield_strength"))
         self.assertEqual((temperature["value"], temperature["unit"], temperature["stage"]), ("816", "°C", None))
         self.assertEqual((strength["value"], strength["unit"]), ("1233.3", "MPa"))
+        identity = result["interpretation"]["specimen_identity"]
+        stage = result["interpretation"]["temperature_stage"]
+        self.assertEqual((identity["status"], identity["missing_evidence"]), ("waiting", locator.MISSING_SPECIMEN))
+        self.assertEqual((stage["status"], stage["missing_evidence"]), ("waiting", locator.MISSING_STAGE))
+        self.assertEqual(identity["requested_original"]["kind"], "dataset_row_to_primary_source_crosswalk")
+        self.assertIn("Citrine v3 /542", identity["requested_original"]["description"])
+        self.assertEqual(stage["requested_original"]["kind"], "row_bound_processing_or_test_record")
+        self.assertIn("816 °C", stage["requested_original"]["description"])
+        self.assertEqual(result["dataset_records"]["url"], "https://citrination.com/datasets/153092/show_files/")
+        self.assertNotEqual(result["dataset_records"]["url"], result["citation"]["source_url"])
         record = json.loads(self.original)
         for field in (temperature, strength):
             node = record
@@ -105,3 +116,5 @@ class SavedMatbenchFieldVerificationTests(unittest.TestCase):
                 result = self.verify(**parameters)
                 self.assertEqual((result["status"], result["reason"], result["fields"], result["citation"]),
                                  ("waiting", "identity_unconfirmed", {}, None))
+                self.assertIsNone(result["interpretation"])
+                self.assertNotIn("dataset_records", result)

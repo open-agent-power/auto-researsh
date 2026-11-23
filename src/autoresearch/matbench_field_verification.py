@@ -158,11 +158,16 @@ def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, bi
                 "record_json_pointer": JSON_POINTER, "row_id": ROW_ID,
                 "score_action_id": score["id"], "score_result_sha256": score["result_sha256"]}
     interpretation = {
-        "temperature_stage": {"status": "waiting", "missing_evidence": locator.MISSING_STAGE},
-        "specimen_identity": {"status": "waiting", "missing_evidence": locator.MISSING_SPECIMEN},
+        "temperature_stage": {"status": "waiting", "missing_evidence": locator.MISSING_STAGE,
+            "requested_original": {"kind": "row_bound_processing_or_test_record",
+                "description": "与同一试验、炉次或试样绑定的原表表头、工序记录或拉伸试验记录，注明 816 °C 属于哪个阶段。"}},
+        "specimen_identity": {"status": "waiting", "missing_evidence": locator.MISSING_SPECIMEN,
+            "requested_original": {"kind": "dataset_row_to_primary_source_crosswalk",
+                "description": "发布者的逐行出处表，将 Citrine v3 /542 对应到原试验报告表行、炉次或试样编号。"}},
     }
+    dataset_records = {"label": "查找待补原件 · Citrine 官方数据目录", "url": "https://citrination.com/datasets/153092/show_files/"}
     return {"schema_version": SCHEMA, "status": status, "reason": reason, "claim": claim,
-            "fields": fields, "citation": citation, "interpretation": interpretation,
+            "fields": fields, "citation": citation, "interpretation": interpretation, "dataset_records": dataset_records,
             "scientific_validation": False, "new_tool_calls": 0, "new_source_actions": 0}
 
 

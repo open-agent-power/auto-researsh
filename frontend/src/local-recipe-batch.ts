@@ -128,10 +128,16 @@ function matbenchFieldReadback(data: Obj | undefined, selections: MatbenchSelect
   }
   read.append(el("p", "recipe-batch-observation", "已核对的原件字段"), metrics,
     el("p", "", `Citrine v3 · /542 · 第 ${selection.lines.replace("-", "–")} 行`));
-  const pending = [];
-  if (object(interpretation.temperature_stage).status === "waiting") pending.push("温度所属工艺或试验阶段待补证。");
-  if (object(interpretation.specimen_identity).status === "waiting") pending.push("试样身份待独立核对。");
-  if (pending.length) read.append(el("p", "", pending.join("")));
+  const originals = el("ul", "recipe-batch-evidence");
+  for (const [key, label] of [["specimen_identity", "试样身份待独立核对。"], ["temperature_stage", "温度所属工艺或试验阶段待补证。"]]) {
+    const item = object(interpretation[key]), description = string(object(item.requested_original).description);
+    if (item.status === "waiting") originals.append(el("li", "", description ? `${label}${description}` : label));
+  }
+  if (originals.childElementCount) {
+    read.append(el("p", "recipe-batch-observation", "待补原件"), originals);
+    const catalog = object(readback.dataset_records), href = safeUrl(catalog.url), title = string(catalog.label);
+    if (href && title) read.append(link(title + " ↗", href, true));
+  }
   return read;
 }
 
