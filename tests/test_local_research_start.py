@@ -1,6 +1,7 @@
 """Exercise fresh automatic recipe selection and interruption through the normal HTTP API."""
 
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from pathlib import Path
 import tempfile
@@ -128,3 +129,70 @@ class LocalResearchStartTests(unittest.TestCase):
         self.assertEqual(result["project_id"], original["id"])
         self.assertEqual(project.status(), original)
         self.assertEqual(len(self.manager.describe()["projects"]), 1)
+
+    def test_explicit_companion_reuses_original_resources_and_cannot_be_duplicated(self):
+        body = self.body()
+        body["authorization"]["max_tool_calls"] = 2
+        body["authorization"]["allowed_methods"].append("data.grouped-quality-profile")
+        adaptive = self.post("research-start", body)
+        self.assertEqual(len(self.manager.describe()["projects"]), 1)
+        confirm = {"request_id": "fixed-study", "adaptive_request_id": adaptive["request_id"]}
+        fixed = self.post("research-start-compare", confirm)
+        self.assertEqual(fixed["adaptive_request_id"], adaptive["request_id"])
+        self.assertNotEqual(adaptive["project_id"], fixed["project_id"])
+        self.assertIsNotNone(adaptive["batch"]["comparison_sha256"])
+        self.assertEqual(adaptive["batch"]["comparison_sha256"], fixed["batch"]["comparison_sha256"])
+        self.assertEqual(adaptive["selection"], fixed["selection"])
+        self.assertEqual(adaptive["authorization"], fixed["authorization"])
+        self.assertEqual(fixed["batch"]["grant"]["mode"], "fixed")
+        self.assertEqual(adaptive["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 1})
+        self.assertEqual(fixed["batch"]["usage"], {"local_tool_calls": 2, "evidence_reads": 0})
+        _, original = self.request(self.server, "/api/local-workbench/research-start/start-study.json")
+        self.assertEqual(original["comparison_request_id"], fixed["request_id"])
+        self.assertEqual(original["result"], adaptive)
+        _, companion = self.request(self.server, "/api/local-workbench/research-start/fixed-study.json")
+        self.assertEqual(companion["intent"]["adaptive_request_id"], adaptive["request_id"])
+        self.assertEqual(self.post("research-start-compare", confirm), {**fixed, "replayed": True})
+        self.assertEqual(self.post("research-start-resume", {"request_id": fixed["request_id"]}), {**fixed, "replayed": True})
+        self.post("research-start-compare", {**confirm, "request_id": "another-fixed"}, code=409, error="COMPARISON_ALREADY_ACCEPTED")
+        self.post("research-start", {**body, "request_id": confirm["request_id"]}, code=409, error="IDEMPOTENCY_CONFLICT")
+        self.assertEqual(len(self.manager.describe()["projects"]), 2)
+
+    def test_companion_requires_completed_adaptive_and_preserves_accepted_owner_on_interruption(self):
+        waiting = self.post("research-start", self.body("missing", with_evidence=False))
+        self.assertEqual(waiting["status"], "waiting")
+        self.post("research-start-compare", {"request_id": "missing-fixed", "adaptive_request_id": "missing"},
+                  code=409, error="COMPARISON_NOT_AVAILABLE")
+        self.assertEqual(self.request(self.server, "/api/local-workbench/research-start/missing-fixed.json")[0], 404)
+        adaptive = self.post("research-start", self.body())
+        confirm = {"request_id": "fixed-pending", "adaptive_request_id": adaptive["request_id"]}
+        with patch.object(intake, "_project_for_intent", side_effect=RuntimeError("Interrupted before publication")):
+            self.post("research-start-compare", confirm, code=500, error="LOCAL_COMMAND_FAILED")
+        _, parent = self.request(self.server, "/api/local-workbench/research-start/start-study.json")
+        _, pending = self.request(self.server, "/api/local-workbench/research-start/fixed-pending.json")
+        self.assertEqual(parent["comparison_request_id"], "fixed-pending")
+        self.assertEqual(pending["status"], "preparing")
+        self.assertIsNone(pending["intent"]["project_id"])
+        self.post("research-start-compare", {**confirm, "request_id": "different-fixed"},
+                  code=409, error="COMPARISON_ALREADY_ACCEPTED")
+        fixed = self.post("research-start-resume", {"request_id": confirm["request_id"]})
+        self.assertTrue(fixed["replayed"])
+        self.assertEqual(adaptive["batch"]["comparison_sha256"], fixed["batch"]["comparison_sha256"])
+        self.assertEqual(fixed["batch"]["grant"]["mode"], "fixed")
+        self.assertEqual(len(self.manager.describe()["projects"]), 3)
+
+    def test_concurrent_confirmations_share_one_fixed_owner(self):
+        adaptive = self.post("research-start", self.body())
+        base = {"adaptive_request_id": adaptive["request_id"]}
+
+        def confirm(request_id):
+            status, _ = self.request(self.server, "/api/local-workbench/research-start-compare", "POST",
+                                     {**base, "request_id": request_id}, self.headers)
+            return status, request_id
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            res = list(executor.map(confirm, ("fixed-a", "fixed-b")))
+        self.assertEqual(sorted(status for status, _ in res), [200, 409])
+        failed = next(request_id for status, request_id in res if status == 409)
+        self.post("research-start-compare", {**base, "request_id": failed}, code=409, error="COMPARISON_ALREADY_ACCEPTED")
+        self.assertEqual(len(self.manager.describe()["projects"]), 2)

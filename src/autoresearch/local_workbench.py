@@ -3656,6 +3656,9 @@ class LocalWorkbench:
         return inline
 
     def start_research(self, body):
+        return self._start_research(body)
+
+    def _start_research(self, body, *, adaptive_request_id=None):
         try:
             digest = _body(body, research_start.FIELDS)
             entry = body["source"]
@@ -3666,14 +3669,25 @@ class LocalWorkbench:
         except ResearchError as error:
             raise research_start.PreflightRejected(error.code, str(error)) from error
         return research_start.start(self, body, digest, raw, prepared,
-                                    identity=research_start_boot_identity, max_projects=MAX_PROJECTS)
+                                    identity=research_start_boot_identity, max_projects=MAX_PROJECTS,
+                                    adaptive_request_id=adaptive_request_id)
 
     def research_start_record(self, request_id):
         return research_start.read_record(self, request_id)
 
+    def compare_research_start(self, body):
+        _body(body, ("request_id", "adaptive_request_id"))
+        adaptive_id = identifier(body["adaptive_request_id"], "adaptive_request_id")
+        _require(body["request_id"] != adaptive_id, "INVALID_REQUEST", "The fixed companion needs its own newly confirmed request ID.")
+        record = research_start.read_record(self, adaptive_id)
+        original = research_start.original_body(self, record)
+        return self._start_research({**original, "request_id": body["request_id"]}, adaptive_request_id=adaptive_id)
+
     def resume_research_start(self, body):
         _body(body, ("request_id",))
-        return self.start_research(research_start.original_body(self, body["request_id"]))
+        record = research_start.read_record(self, body["request_id"])
+        return self._start_research(research_start.original_body(self, record),
+                                    adaptive_request_id=record["intent"].get("adaptive_request_id"))
 
     def recipe_batch(self, body):
         return self._run_batch(body, recipe_run=True)
@@ -3681,7 +3695,7 @@ class LocalWorkbench:
     def batch(self, body):
         return self._run_batch(body, recipe_run=False)
 
-    def _run_batch(self, body, *, recipe_run, start_request_id=None):
+    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None):
         implementation_identity = recipe_batch_code_identity if recipe_run else batch_code_identity
         fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
         if recipe_run:
@@ -3708,6 +3722,8 @@ class LocalWorkbench:
                 _, project = self._project(con, body["project_id"], active=old is None or old["status"] != "completed")
                 if old is not None:
                     self._check_batch_record(old, digest)
+                    _require(expected_comparison_sha256 is None or old["intent"].get("comparison_sha256") == expected_comparison_sha256,
+                             "COMPARISON_INPUT_MISMATCH", "The original authorized batch has a different comparison identity.")
                     if old["status"] == "completed":
                         self._read_batch_record(body["request_id"], expect_recipe=recipe_run)
                         return dict(copy.deepcopy(old["result"]), replayed=True)
@@ -3740,6 +3756,8 @@ class LocalWorkbench:
                     if recipe_run:
                         runtime = {key: intent[key] for key in ("project_code_identity", "controller_code_identity", "batch_code_identity")}
                         intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline, runtime=runtime)
+                        _require(expected_comparison_sha256 is None or intent["comparison_sha256"] == expected_comparison_sha256,
+                                 "COMPARISON_INPUT_MISMATCH", "The fixed project has different inputs or starting limits from the adaptive study.")
                     record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent)
                     record.update(schema_version="local-workbench-batch-v1", body=copy.deepcopy(body), steps=[])
                     self._seal_batch(record); self._save(con, body["request_id"], record)

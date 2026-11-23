@@ -29,7 +29,7 @@ class PreflightRejected(ResearchError):
 
 
 def discovery():
-    return {"enabled": True, "max_packet_bytes": MAX_PACKET_BYTES, "max_request_bytes": MAX_START_BYTES,
+    return {"enabled": True, "compare_enabled": True, "max_packet_bytes": MAX_PACKET_BYTES, "max_request_bytes": MAX_START_BYTES,
             "max_question_chars": 512, "max_tool_calls": 8, "max_evidence_reads": READ_LIMIT, "max_actions": 2,
             "allowed_methods": sorted(TOOLS), "source_schemas": sorted(ROUTES)}
 
@@ -82,7 +82,7 @@ def authorize(body, selected):
 def batch_body(body, intent):
     return {"request_id": intent["batch_request_id"], "project_id": intent["project_id"],
             "expected_state_version": intent["state_version"], "question": body["question"],
-            "mode": "adaptive", "max_actions": intent["authorization"]["max_actions"],
+            "mode": intent.get("mode", "adaptive"), "max_actions": intent["authorization"]["max_actions"],
             "allowed_methods": intent["authorization"]["effective_methods"], "source_receipt_sha256s": [],
             "knowledge_scope": body["knowledge_scope"], "evidence": body["evidence"]}
 
@@ -94,12 +94,40 @@ def _save(manager, con, record):
 
 def _validate(record, request_id, digest):
     intent = record.get("intent", {})
-    require(record.get("schema_version") == SCHEMA and record.get("status") in ("preparing", "incomplete", "completed")
+    mode = intent.get("mode", "adaptive")
+    require(mode in ("adaptive", "fixed") and (mode == "fixed") == bool(intent.get("adaptive_request_id"))
+            and record.get("schema_version") == SCHEMA and record.get("status") in ("preparing", "incomplete", "completed")
             and intent.get("request_id") == request_id and intent.get("request_sha256") == digest
             and intent.get("batch_request_id") == "research-start-batch-" + digest[:32]
             and record.get("record_sha256") == fingerprint({k: v for k, v in record.items() if k != "record_sha256"}),
             "EVIDENCE_CHANGED", "The saved start request or its continuation identity changed.")
     return intent
+
+
+def _load(con, request_id, *, linked=False):
+    row = con.execute("SELECT digest,record FROM requests WHERE command=? AND id=?", (COMMAND, request_id)).fetchone()
+    require(row is not None, "EVIDENCE_CHANGED" if linked else "ARTIFACT_NOT_FOUND",
+            "The saved research start is unavailable.")
+    record = tabular._parse(row["record"].encode("utf-8"))
+    return record, _validate(record, request_id, row["digest"])
+
+
+def _check_links(con, record, intent):
+    primary_id, companion_id = intent.get("adaptive_request_id"), record.get("comparison_request_id")
+    if primary_id:
+        primary, parent = _load(con, primary_id, linked=True)
+        require(primary["status"] == "completed" and parent.get("mode", "adaptive") == "adaptive"
+                and primary.get("comparison_request_id") == intent["request_id"]
+                and intent["selection"] == parent["selection"] and intent["authorization"] == parent["authorization"]
+                and intent["comparison_sha256"] == primary["result"]["batch"]["comparison_sha256"],
+                "EVIDENCE_CHANGED", "The companion's original adaptive grant differs.")
+    if companion_id:
+        _, companion = _load(con, companion_id, linked=True)
+        require(intent.get("mode", "adaptive") == "adaptive" and companion.get("mode") == "fixed"
+                and companion.get("adaptive_request_id") == intent["request_id"]
+                and companion["selection"] == intent["selection"] and companion["authorization"] == intent["authorization"]
+                and companion["comparison_sha256"] == record["result"]["batch"]["comparison_sha256"],
+                "EVIDENCE_CHANGED", "The saved adaptive start no longer matches its companion.")
 
 
 def _input_folder(manager, digest):
@@ -141,16 +169,24 @@ def _check_completed(manager, record, intent):
     result = record.get("result")
     require(type(result) is dict and result.get("project_id") == intent["project_id"]
             and result.get("selection") == intent["selection"] and result.get("authorization") == intent["authorization"]
-            and result.get("batch_request_id") == intent["batch_request_id"],
+            and result.get("batch_request_id") == intent["batch_request_id"]
+            and result.get("adaptive_request_id") == intent.get("adaptive_request_id"),
             "EVIDENCE_CHANGED", "The saved study receipt differs from its start authorization.")
-    with manager._connect(readonly=True) as con:
-        row, project = manager._project(con, intent["project_id"])
+    try:
+        with manager._connect(readonly=True) as con:
+            row, project = manager._project(con, intent["project_id"])
+        continuation = manager._read_batch_record(intent["batch_request_id"], expect_recipe=True)
+    except ResearchError as error:
+        if error.code in ("ARTIFACT_NOT_FOUND", "PROJECT_NOT_FOUND"):
+            raise ResearchError("EVIDENCE_CHANGED", "The accepted study's original project or batch record is unavailable.") from error
+        raise
     require(row["slot"] == intent["request_sha256"]
             and _sha(_read_file(safe_path(project.root / "source.json"), MAX_PACKET_BYTES)) == intent["selection"]["source_sha256"],
             "EVIDENCE_CHANGED", "The managed project source differs from the original study start receipt.")
-    continuation = manager._read_batch_record(intent["batch_request_id"], expect_recipe=True)
     require(continuation["status"] == "completed" and continuation["body"]["project_id"] == intent["project_id"]
-            and continuation["result"]["status"] == result["status"] and continuation["result"]["batch"] == result["batch"],
+            and continuation["body"]["mode"] == intent.get("mode", "adaptive")
+            and continuation["result"]["status"] == result["status"] and continuation["result"]["batch"] == result["batch"]
+            and (intent.get("mode") != "fixed" or intent["comparison_sha256"] == result["batch"]["comparison_sha256"]),
             "EVIDENCE_CHANGED", "The saved recipe batch differs from the original study start receipt.")
 
 
@@ -167,19 +203,43 @@ def prepare(manager, body, digest, raw):
     return selected, grant, original
 
 
-def start(manager, body, digest, raw, prepared, *, identity, max_projects):
+def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, grant, runtime):
+    parent, intent = _load(con, adaptive_request_id)
+    result = parent.get("result") or {}
+    batch = result.get("batch") or {}
+    expected = batch.get("comparison_sha256")
+    require(parent["status"] == result.get("status") == "completed" and intent.get("mode", "adaptive") == "adaptive"
+            and type(expected) is str and re.fullmatch(r"[a-f0-9]{64}", expected)
+            and batch.get("steps") and all(step.get("status") == "completed" for step in batch["steps"]),
+            "COMPARISON_NOT_AVAILABLE", "Finish a comparable adaptive start before authorizing a fixed companion.")
+    require(parent.get("comparison_request_id") in (None, request_id), "COMPARISON_ALREADY_ACCEPTED",
+            "This adaptive study already owns an original completed or recoverable fixed comparison.")
+    require(intent["runtime"] == runtime, "CODE_CHANGED", "A comparable fixed run requires the adaptive study's original implementation.")
+    require(intent["selection"] == selected and intent["authorization"] == grant,
+            "EVIDENCE_CHANGED", "A comparison must use the same original source and authorized limits.")
+    _check_completed(manager, parent, intent)
+    return parent, expected
+
+
+def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None):
     selected, grant, original = prepared
     request_id = body["request_id"]
     batch_id = "research-start-batch-" + digest[:32]
+    mode = "fixed" if adaptive_request_id is not None else "adaptive"
     with manager._writer():
         with manager._connect() as con:
             old = manager._old(con, body, digest)
             if old is not None:
                 intent = _validate(old, request_id, digest)
+                require(intent.get("mode", "adaptive") == mode and intent.get("adaptive_request_id") == adaptive_request_id,
+                        "IDEMPOTENCY_CONFLICT", "Use the original adaptive or fixed authorization for this ID.")
+                _check_links(con, old, intent)
                 if old["status"] == "completed":
                     _check_completed(manager, old, intent)
                     return manager._completed(old)
             runtime = identity()
+            parent, expected = (None, None) if adaptive_request_id is None else _comparison_parent(
+                manager, con, request_id, adaptive_request_id, selected, grant, runtime)
             folder = _input_folder(manager, digest)
             if old is None:
                 manager._no_staged_switch(con, manager._active(con))
@@ -192,10 +252,15 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects):
                 write_bytes_once(safe_path(folder / "start-request.json"), original)
                 intent = {"request_id": request_id, "request_sha256": digest, "question": body["question"],
                           "selection": selected, "authorization": grant, "batch_request_id": batch_id,
-                          "project_id": None, "state_version": None, "runtime": runtime}
+                          "project_id": None, "state_version": None, "runtime": runtime, "mode": mode}
+                if parent is not None:
+                    intent.update(adaptive_request_id=adaptive_request_id, comparison_sha256=expected)
                 record = manager._accept(con, body, digest, COMMAND, intent)
                 record["schema_version"] = SCHEMA
                 _save(manager, con, record)
+                if parent is not None:
+                    parent["comparison_request_id"] = request_id
+                    _save(manager, con, parent)
             else:
                 record = old
                 require(intent["runtime"] == runtime, "CODE_CHANGED", "An unfinished start requires its original implementation.")
@@ -220,10 +285,13 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects):
                 require(managed.root == target, "WORKBENCH_CHANGED", "The start's original project binding changed.")
             manager._no_staged_switch(con, manager._active(con) if manager._active(con) != state["id"] else None)
             con.execute("INSERT OR REPLACE INTO metadata VALUES('active_project_id',?)", (state["id"],))
-        continued = manager._run_batch(batch_body(body, intent), recipe_run=True, start_request_id=request_id)
+        continued = manager._run_batch(batch_body(body, intent), recipe_run=True, start_request_id=request_id,
+                                       expected_comparison_sha256=expected)
         saved = manager._read_batch_record(batch_id, expect_recipe=True)
         result = manager._response(COMMAND, request_id, state["id"], status=continued["status"],
                                    selection=selected, authorization=grant, batch_request_id=batch_id, batch=continued["batch"])
+        if adaptive_request_id is not None:
+            result["adaptive_request_id"] = adaptive_request_id
         record.update(status="completed" if saved["status"] == "completed" else "incomplete", result=result)
         with manager._connect() as con:
             _save(manager, con, record)
@@ -233,19 +301,18 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects):
 def read_record(manager, request_id):
     identifier(request_id)
     with manager._connect(readonly=True) as con:
-        row = con.execute("SELECT digest,record FROM requests WHERE command=? AND id=?", (COMMAND, request_id)).fetchone()
-        require(row is not None, "ARTIFACT_NOT_FOUND", "No saved research start matches this request ID.")
-        record = tabular._parse(row["record"].encode("utf-8"))
-        intent = _validate(record, request_id, row["digest"])
+        record, intent = _load(con, request_id)
+        _check_links(con, record, intent)
     if record["status"] == "completed":
         _check_completed(manager, record, intent)
     return record
 
 
-def original_body(manager, request_id):
-    record = read_record(manager, request_id)
-    digest = record["intent"]["request_sha256"]
+def original_body(manager, record):
+    intent = record["intent"]
+    digest = intent["request_sha256"]
     raw = _read_file(safe_path(_input_folder(manager, digest) / "start-request.json"), MAX_START_BYTES)
     body = parse_json(raw, maximum=MAX_START_BYTES, code="EVIDENCE_CHANGED")
-    require(fingerprint(body) == digest and body.get("request_id") == request_id, "EVIDENCE_CHANGED", "The original study intake changed.")
+    require(fingerprint(body) == digest and body.get("request_id") == intent["request_id"],
+            "EVIDENCE_CHANGED", "The original study intake changed.")
     return body

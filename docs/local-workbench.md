@@ -484,3 +484,9 @@ unknown Controller 查询要求 `project_id` 和 `snapshot_ref` 各恰好一次�
 同源 CSRF 规则随普通写入口应用。`GET /api/local-workbench` 的 `research_start` 字段给出可用状态、限额、来源包版本与工具列表。拒绝原件、证据或授权的预检错误附 `preflight_rejected: true`，表达当次提交在生成意图之前结束。
 
 受理过的 `GET /api/local-workbench/research-start/<request_id>.json` 返回 `preparing`、`incomplete` 或 `completed`。第一种可能暂无 `intent.project_id`。提交 `POST /api/local-workbench/research-start-resume`，正文只含原 `request_id`，可恢复原包、原授权及同一次批次。响应中的 `batch_request_id` 可沿原配方工件接口核对结果。未找到原请求时读取会返回 404 和 `ARTIFACT_NOT_FOUND`。开始回执展示已审核配方，其中工具和额度来自原授权，后续动作继续使用同一项目账本。
+
+### 同原件和额度的固定对照
+
+`POST /api/local-workbench/research-start-compare` 接收新 `request_id` 与已完成的 `adaptive_request_id`。这一步是单独确认的本机授权，会创建一个固定流程伴随项目。服务从原受理记录读取同一问题、原包、证据、工具与额度，在派发前核对两个项目的比较摘要。原项目的执行记录和用量继续保留。
+
+一个自主研究开始请求只有一个固定伴随请求。已受理时，原 `research-start/<request_id>.json` 返回 `comparison_request_id`。按此 ID 可读取固定臂的回执和工件，也可调用原 `research-start-resume` 恢复处于 `preparing` 或 `incomplete` 的固定臂。提交其他 ID 会返回 `COMPARISON_ALREADY_ACCEPTED`。只有已有完整可比较原受理记录的研究可以确认固定伴随。两臂的具体执行、停止与用量以各自回执为准。

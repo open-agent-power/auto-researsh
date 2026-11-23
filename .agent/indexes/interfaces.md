@@ -230,3 +230,5 @@ S039新增`advance-delegated-batch`：最多2selection及可选1个原Host plan 
 - 有界配方运行沿本机工作台 `recipe-batch` 写入口，`recipe-batch-resume` 接收项目与原请求身份。只读运行记录及已完成工件以同一批次身份校验。派发沿用保存候选和工具／来源额度。 [接口和恢复](../../docs/local-workbench.md#有界配方运行与对照)
 
 - 同源工作台 `POST /api/local-workbench/research-start` 核验一个密封资料包并选择获准的首个配方。原请求 GET 与按 ID 恢复沿原合作式项目锁、配方批次和额度。 [开始研究接口](../../docs/local-workbench.md#从已核验资料包启动研究)
+
+- `POST /api/local-workbench/research-start-compare` 单独确认固定伴随项目，从原受理请求复用输入和额度并核起始摘要。自主臂 GET 通过 `comparison_request_id` 回接唯一伴随记录。 [固定对照入口](../../docs/local-workbench.md#同原件和额度的固定对照)

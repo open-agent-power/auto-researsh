@@ -668,6 +668,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/recipe-batch-resume": "resume_recipe_batch",
                             "/api/local-workbench/research-start": "start_research",
                             "/api/local-workbench/research-start-resume": "resume_research_start",
+                            "/api/local-workbench/research-start-compare": "compare_research_start",
                             "/api/local-workbench/continue": "continue_research",
                             "/api/local-workbench/staged-continue": "continue_staged",
                             "/api/local-workbench/continuation-preview": "preview_continuation",
@@ -717,7 +718,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                               "EXECUTION_UNKNOWN", "BUDGET_EXHAUSTED", "CODE_CHANGED", "CONFIG_CHANGED", "IDEMPOTENCY_CONFLICT",
                               "CONDITION_NOT_SATISFIED", "INTAKE_INCOMPLETE", "REPORT_INCOMPLETE", "OPERATION_INCOMPLETE", "PROJECT_LIMIT",
                               "HOST_GRANT_CHANGED", "HOST_DECISION_LIMIT", "HOST_SELECTION_PENDING", "HOST_USAGE_UNKNOWN",
-                              "HOST_CLI_BUDGET_EXHAUSTED", "NO_HOST_CANDIDATES", "WORKBENCH_RESTART_REQUIRED"} else 400)
+                              "HOST_CLI_BUDGET_EXHAUSTED", "NO_HOST_CANDIDATES", "WORKBENCH_RESTART_REQUIRED",
+                              "COMPARISON_NOT_AVAILABLE", "COMPARISON_ALREADY_ACCEPTED", "COMPARISON_INPUT_MISMATCH"} else 400)
                 details = ({"preflight_rejected": True} if getattr(error, "research_start_preflight", False)
                            and parsed.path == "/api/local-workbench/research-start" else {})
                 return self.project_error(status, error.code, _RESTART_REQUIRED_MESSAGE if error.code == "WORKBENCH_RESTART_REQUIRED"
@@ -756,7 +758,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     _require(not parsed.query, "INVALID_QUERY", "Workspace metadata does not accept a query.")
                     description = local_workspace.describe()
                     if "research_start" in description:
-                        description["research_start"]["enabled"] = allow_local_actions
+                        description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions)
                     return self.send_json(200, {**description, "enabled": allow_local_actions, "csrf_token": csrf_token,
                                                 "read_only": getattr(local_workspace, "read_only", False)})
                 if getattr(local_workspace, "read_only", False) and parsed.path not in {"/api/local-workbench/saved-study-reference", "/api/local-workbench/project-summary", "/api/local-workbench/study-capsule", "/api/local-workbench/study-capsule.zip", "/api/local-workbench/unknown-controller-requests.json"}:
