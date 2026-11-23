@@ -3,9 +3,9 @@
     "schema_version": "project-progress-report-v2",
     "timezone": "Asia/Shanghai",
     "start_time": "2026-11-23T21:44:05+08:00",
-    "checkpoint_time": "2026-11-23T23:08:00+08:00",
-    "next_alignment": "2026-11-24T00:44:05+08:00",
-    "status": "active_single_writer",
+    "checkpoint_time": "2026-11-24T00:44:06+08:00",
+    "next_alignment": null,
+    "status": "aligned_local_acceptance_complete_cloud_and_source_dependencies_open",
     "base_commit": "a53f59c2f633bee788e20a6cd1c98638ac1f8adc",
     "verified_browser_source": "7e6131ca9a88ad2bb34b4a4cb6ff675952865e09",
     "run_root": "runs/continuous-20261123-second",
@@ -36,7 +36,11 @@
       "crash_recovery_added": {
         "local_tool_calls": 0,
         "evidence_reads": 1
-      }
+      },
+      "latest_paired_readback": "runs/continuous-20261123-second/p4-final-readback-video/verification.json",
+      "latest_paired_readback_video": "runs/continuous-20261123-second/p4-final-readback-video/matbench-saved-study-readback.mp4",
+      "agentarts_local_code_node_diagnostic": "runs/continuous-20261123-second/agentarts-diagnostic-101/verification.json",
+      "agentarts_operator_input_bundle": "runs/continuous-20261123-second/agentarts-101-operator-pack/agentarts-matbench-101-operator-input.zip"
     },
     "verification": {
       "p2_gates_passed": 11,
@@ -45,16 +49,99 @@
       "python_targeted_skipped": 9,
       "python_targeted_subtests_passed": 3,
       "frontend_test_files_passed": 5,
-      "normalized_full_status": "running"
+      "normalized_full_status": "finished_with_inherited_failures",
+      "normalized_full": {
+        "exact_source_commit": "eb3351e792c1e0d355572e9f0e6f03f435525d07",
+        "published_software_commit": "7c36baa89a09ada906e4fea6203c747edd1bee2b",
+        "same_python_product_blob_and_mode_count": 217,
+        "preserved_baseline_source_commit": "a53f59c2f633bee788e20a6cd1c98638ac1f8adc",
+        "passed": 2290,
+        "failed": 14,
+        "skipped": 30,
+        "passed_subtests": 2113,
+        "same_failure_entries": 14,
+        "new_failure_entries": [],
+        "removed_failure_entries": [],
+        "matrix": "runs/continuous-20261123-second/full-regression-comparison/observed-matrix.json",
+        "independent_review": "runs/continuous-20261123-second/full-regression-comparison/independent-eb3351e.json",
+        "archive": "runs/continuous-20261123-second/final-source-full-eb3351e"
+      },
+      "focused_after_full": {
+        "released_package_source_changed": false,
+        "integrated_source_commit": "17e898a69af6a85fd5518dd8235cc614ad5abe74",
+        "standalone_cli_source": "936a1f0239d2935c93e9be46331929c1c56c1e97",
+        "test_only_source": "17e898a",
+        "integrated_passed": 39,
+        "integrated_passed_subtests": 63,
+        "integrated_log": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/focused-integrated-final/pytest.log",
+          "sha256": "e9ae6697380d9c67297fc2590a6c188616659a45249d4f5ff33060291fc467bb"
+        },
+        "earlier_matrix_failures_addressed_in_focused_run": {
+          "cli_recovery": [
+            "FAILED tests/test_experience_pair.py::ExperiencePairTests::test_pair_and_cli_preserve_native_prompts_all_other_values_and_source_bytes",
+            "SUBFAILED(change='project') tests/test_experience_pair.py::ExperiencePairTests::test_snapshot_or_host_change_during_publication_stops_and_retains_artifacts",
+            "SUBFAILED(change='host') tests/test_experience_pair.py::ExperiencePairTests::test_snapshot_or_host_change_during_publication_stops_and_retains_artifacts",
+            "FAILED tests/test_experience_pair.py::ExperiencePairTests::test_verifier_rejects_changed_raw_bytes_even_when_json_values_are_identical"
+          ],
+          "expectations_only": [
+            "FAILED tests/test_local_host_model_http.py::LocalHostModelHTTPTests::test_default_disabled_origin_active_and_host_path_gates_precede_dispatch",
+            "FAILED tests/test_method_budget_costs.py::SourceBudgetCostTests::test_missing_materials_stay_blocked_and_unknown_source_keeps_reservation",
+            "FAILED tests/test_project_multi_method.py::ProjectMultiMethodTests::test_unknown_followup_blocks_new_work_and_allowance_change"
+          ]
+        },
+        "unretested_full_after_focused_patch": [
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_audit_receipt_interruption_resumes_original_action_ids",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_changed_case_between_primary_and_decision_cannot_dispatch",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_different_rules_measure_both_final_arms",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_partial_shadow_publication_cannot_dispatch",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_state_drift_after_anchor_cannot_accept_conditional",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_synthetic_native_lifecycle_with_fixed_history",
+          "FAILED tests/test_unchanged_recall_mrr_loss.py::UnchangedRecallLossTests::test_verified_source_loader_ignores_valid_but_forged_pyc"
+        ],
+        "remaining_historical_bundle_references": 6,
+        "remaining_harness_prefix_couplings": 1,
+        "harness_probe": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/independent-harness-cache-prefix.json",
+          "sha256": "7ed3855b4e165420bbcd3b5090515bf04730887fbc259d074144f9d190c908dd"
+        },
+        "independent_cli_log": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/focused-experience-cli.log",
+          "sha256": "96727e05d742f4766de90c2040a256ff1314edc1c9149bd57e6d78c9c18934cb"
+        },
+        "independent_host_before": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/isolated-host-contract/before.log",
+          "sha256": "468d222e79270f5685a22d2d2f7bdc9b39df712ee163463020d2bc5064bf3e87"
+        },
+        "independent_host_after": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/isolated-host-contract/after.log",
+          "sha256": "fe4da531b2a73ad81ceeb74992c44d597b5a8382b12915ede021d482c5dee666"
+        }
+      }
     },
     "new_paid_model_or_api_calls": 0,
     "historical_cash_settlement": "unknown",
-    "next": "Qualify the host catalog provision and deployment receipt, improve catalog authorization guidance, and confirm full regression deltas.",
+    "next": "In the existing verified AgentArts China workspace in cn-southwest-2, confirm available authorized usage and run the separate mb-steels-101 draft for two rounds. Capture original Trace, raw node output and resource usage before evaluating the platform-native response intake.",
     "blocked": [
-      "AgentArts platform session and authorized current usage",
-      "official Word template bytes",
-      "historical original stage replies and ledgers"
-    ]
+      "verified AgentArts China session, authorized remaining usage, live material Trace and native platform intake",
+      "native ARM64 build and deployment runner",
+      "official Word template bytes and team member handoff, fields and photo",
+      "publisher specimen crosswalk and matched experiment header or procedure",
+      "historical author stages, Windows artifacts and budget ledger"
+    ],
+    "final_runtime_source": "7c36baa89a09ada906e4fea6203c747edd1bee2b",
+    "evidence_index": "runs/continuous-20261123-second/release-evidence-index.json",
+    "alignment": {
+      "aligned_at": "2026-11-24T00:44:06+08:00",
+      "due_at": "2026-11-24T00:44:05+08:00",
+      "last_lease_takeover": "2026-11-23T22:55:17+08:00",
+      "lease_takeover_scope": "same owner re-claimed after expiry; no competing owner observed in the accessible lease journal",
+      "previous_scheduled_automation": "paused",
+      "p2_gate": "PASS (11/11)",
+      "historical_w05_draft_gate": "DRAFT_NEEDS_PLAN",
+      "g5_pin": "PINS_MATCH_LIVE_BYTES",
+      "round_receipt": "runs/continuous-20261123-second/round-align-0044.json"
+    }
   },
   "cloud_continuation_20261123": {
     "schema_version": "project-progress-report-v2",
