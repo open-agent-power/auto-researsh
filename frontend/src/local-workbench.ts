@@ -1289,6 +1289,7 @@ export async function mountLocalWorkbench(): Promise<void> {
       { cache: "no-store", signal: AbortSignal.timeout(15000) });
     const value = obj(await response.json());
     if (response.status === 404 && value.code === "ARTIFACT_NOT_FOUND") return null;
+    if (value.code === "EVIDENCE_CHANGED") throw new ResearchStartError("保存的研究资料校验失败。核对原授权对应的文件后，按原请求继续。", false);
     if (!response.ok) throw Error("原运行读取失败。");
     return value;
   }
@@ -1300,8 +1301,9 @@ export async function mountLocalWorkbench(): Promise<void> {
         headers: { "Content-Type": "application/json", "X-AutoResearch-CSRF": text(description.csrf_token, "") },
         body: JSON.stringify(body), signal: AbortSignal.timeout(120000) });
       const value = obj(await response.json());
-      if (!response.ok) throw new ResearchStartError("研究请求未获完整回执（" + text(value.code, String(response.status)) + "）。",
-        value.preflight_rejected === true);
+      if (!response.ok) throw new ResearchStartError(value.code === "EVIDENCE_CHANGED"
+        ? "研究资料校验失败，请核对与原授权对应的文件。"
+        : "研究请求未获完整回执（" + text(value.code, String(response.status)) + "）。", value.preflight_rejected === true);
       return value;
     } finally {
       try { await refresh(); }

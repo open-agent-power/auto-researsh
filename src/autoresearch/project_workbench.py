@@ -800,7 +800,9 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                               "HOST_GRANT_CHANGED", "HOST_DECISION_LIMIT", "HOST_SELECTION_PENDING", "HOST_USAGE_UNKNOWN",
                               "HOST_CLI_BUDGET_EXHAUSTED", "NO_HOST_CANDIDATES", "WORKBENCH_RESTART_REQUIRED",
                               "COMPARISON_NOT_AVAILABLE", "COMPARISON_ALREADY_ACCEPTED", "COMPARISON_INPUT_MISMATCH",
-                              "SUPPLY_NOT_AVAILABLE", "SUPPLY_ALREADY_ACCEPTED"} else 400)
+                              "SUPPLY_NOT_AVAILABLE", "SUPPLY_ALREADY_ACCEPTED"}
+                          or (error.code == "EVIDENCE_CHANGED" and parsed.path in (
+                              "/api/local-workbench/research-start-resume", "/api/local-workbench/research-start-supply-resume")) else 400)
                 details = ({"preflight_rejected": True} if getattr(error, "research_start_preflight", False)
                            and parsed.path in ("/api/local-workbench/research-start", "/api/local-workbench/research-start-compare",
                                                "/api/local-workbench/research-start-supply",
@@ -1149,6 +1151,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
             except ResearchError as error:
                 status = (409 if error.code in {"REPORT_STALE", "STALE_STATE", "TASK_NOT_AVAILABLE", "WORKBENCH_RESTART_REQUIRED"}
                           or (parsed.path == "/api/project/plan-context.json" and error.code in {"EVIDENCE_CHANGED", "CODE_CHANGED", "STALE_SELECTION_CONTEXT"})
+                          or (error.code == "EVIDENCE_CHANGED" and parsed.path.startswith(
+                              ("/api/local-workbench/research-start/", "/api/local-workbench/research-start-supply/")))
                           else 400 if error.code in {"INVALID_QUERY", "INVALID_REQUEST", "INVALID_SAVED_MATERIALS", "INVALID_PLAN_CONTEXT",
                                                    "INVALID_SOURCE_SELECTION"}
                           else 404 if error.code in {"ARTIFACT_NOT_FOUND", "ARTIFACT_NOT_AVAILABLE", "PROJECT_NOT_FOUND"} else 500)

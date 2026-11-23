@@ -113,6 +113,26 @@ class LocalResearchLibraryTests(unittest.TestCase):
         self.assertEqual(fixed["batch"]["usage"], {"local_tool_calls": 2, "evidence_reads": 0})
         self.assertEqual(self.catalog.calls, [(ENTRY, QUESTION)])
 
+    def test_changed_saved_intake_is_reported_as_a_recovery_conflict(self):
+        with patch.object(self.manager, "_run_batch", side_effect=RuntimeError("Interrupted before dispatch")):
+            self.assertEqual(self.start()[0], 500)
+        path = "/research-start/one-library-start.json"
+        status, pending = self.get(path)
+        self.assertEqual((status, pending["status"]), (200, "incomplete"))
+        frozen = self.manager.root / "inputs" / pending["intent"]["request_sha256"] / "start-request.json"
+        original = frozen.read_bytes()
+        with self.manager._writer():
+            frozen.write_bytes(original[:-1])
+        try:
+            for status, result in (self.get(path), self.post("research-start-resume", {"request_id": self.body["request_id"]})):
+                self.assertEqual((status, result["code"]), (409, "EVIDENCE_CHANGED"))
+            self.assertFalse(self.manager.binding()[0].status()["actions"])
+        finally:
+            frozen.write_bytes(original)
+        self.assertEqual(self.get(path), (200, pending))
+        self.assertEqual(self.post("research-start-resume", {"request_id": self.body["request_id"]})[1]["status"], "completed")
+        self.assertEqual(self.catalog.calls, [(ENTRY, QUESTION)])
+
     def test_wait_and_invalid_grant_do_not_accept_any_command(self):
         status, result = self.start(question=QUESTION.replace("19.01", "19.02"))
         self.assertEqual((status, result["status"], result["project_id"]), (200, "waiting", None))

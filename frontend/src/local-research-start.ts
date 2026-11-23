@@ -244,7 +244,10 @@ export function createLocalResearchStart(host: Host): {
     if (!marker || busy) return;
     lookedUp = marker.id; busy = true; controls();
     try { await reconcile(); }
-    catch { status.textContent = "未取得原运行状态，可继续核对原请求。"; }
+    catch (error) {
+      if (error instanceof ResearchStartError) { record = {}; notFound = false; status.textContent = error.message; }
+      else status.textContent = "未取得原运行状态，可继续核对原请求。";
+    }
     finally { busy = false; controls(); host.changed(); }
   }
 
