@@ -11,6 +11,7 @@ const isHash = (value: unknown): value is string => /^[a-f0-9]{64}$/.test(string
 const units = { hour: "小时", day: "天", "business day": "工作日", "calendar day": "日历日", workweek: "工作周", week: "周", month: "月", year: "年" };
 const waitReasons: Record<string, string> = {
   no_scoped_occurrence: "没有找到同时符合所填原文条件和主张短语的数值。", ambiguous_occurrence: "符合的原文位置不唯一，请补充限定短语。",
+  exception_scope_unresolved: "原文含例外或触发条件。请补充所问情形适用的原文限定和期限。",
   unsupported_quantity_form: "命中的数值写法需人工核对。", candidate_budget_exceeded: "选区包含过多候选，请选择更具体的原文选区。",
   invalid_claim: "请核对整数、单位和原文短语。", identity_unconfirmed: "原件或已保存选区的身份需核对。",
 };

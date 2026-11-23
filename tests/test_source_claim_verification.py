@@ -29,11 +29,14 @@ class SavedSourceClaimTests(unittest.TestCase):
             "The facility period includes 1 hour, 2 hours, 3 hours, 4 hours, 5 hours, 6 hours, 7 hours, 8 hours and 9 hours.\r\n"
             "For a split condition\r\n"
             "paid leave is 8 hours.\r\n"
+            "On a written request, confirmation is due within five business days, absent severe weather.\r\n"
+            "On an oral request, written confirmation uses the next cycle, unless the next cycle starts less than one week after the request, in which case confirmation is due on the subsequent cycle.\r\n"
         )
         self.original = self.text.encode()
         body = evidence_fixtures.LocalEvidenceTests.body(self)
         body["sources"][0]["bytes_base64"] = base64.b64encode(self.original).decode()
-        locators = {"overtime": "2", "ambiguous": "3", "fraction": "4", "mismatch": "5", "overflow": "6", "split": "7-8"}
+        locators = {"overtime": "2", "ambiguous": "3", "fraction": "4", "mismatch": "5", "overflow": "6", "split": "7-8",
+                    "absence": "9", "exception": "10"}
         body["selections"] = [{**body["selections"][0], "id": name, "locator": {"kind": "text_lines", "value": line}}
                               for name, line in locators.items()]
         registered = self.manager.register_evidence(body)
@@ -90,6 +93,22 @@ class SavedSourceClaimTests(unittest.TestCase):
         precise = self.verify("ambiguous", claim={**claim, "conditions": ["arrives late"]})
         self.assertEqual((precise["status"], precise["raw"]), ("supported", "one hour"))
         self.assertEqual(precise["span"][0], self.selected("3").index("one hour"))
+
+    def test_exception_conditions_do_not_lend_quantities_to_different_claims(self):
+        absence = {"proposal": [5, "business day"], "conditions": ["severe weather"], "claim_anchors": ["confirmation is due"]}
+        branch = {"proposal": [1, "week"], "conditions": ["the next cycle starts less than"],
+                  "claim_anchors": ["confirmation is due on the subsequent cycle"]}
+        for name, claim in (("absence", absence), ("exception", branch)):
+            with self.subTest(selection=name):
+                result = self.verify(name, claim=claim)
+                self.assertEqual((result["status"], result["reason"], result["span"], result["new_source_actions"]),
+                                 ("waiting", "exception_scope_unresolved", None, 0))
+        first = self.verify("absence", claim={**absence, "conditions": ["absent severe weather"]})
+        second = self.verify("exception", claim={"proposal": [1, "week"], "conditions": ["on an oral request"],
+                             "claim_anchors": ["unless the next cycle starts less than"], "after_quantity": "after the request"})
+        self.assertEqual((first["status"], first["raw"]), ("supported", "five business days"))
+        self.assertEqual((second["status"], second["raw"]), ("supported", "one week"))
+        self.assertEqual(self.project.status(), self.state)
 
     def test_tamper_or_unknown_action_never_yields_a_citation(self):
         rewrites = {"locator": {"kind": "text_lines", "value": "3"},

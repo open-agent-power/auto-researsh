@@ -29,6 +29,7 @@ _NUMERAL_FRAGMENT = re.compile(
 )
 _INTEGER = re.compile(r"(?:[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})\Z")
 _SENTENCE_END = re.compile(r"\r\n|[\r\n]|(?<=[.!?])(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bU\.S\.)[^\S\r\n]+(?=[A-Z(])")
+_EXCEPTION_BRANCH = re.compile(r"\b(?:unless|in\s+which\s+case)\b", re.I)
 _SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 
 
@@ -155,6 +156,30 @@ def _wait(reason):
             "interpretation_status": "literal_phrase_match_only"}
 
 
+def _words(text):
+    return " " + " ".join(retrieval_lexical.tokens(text)) + " "
+
+
+def _unresolved_exception(words, sentence, quantity, conditions, claims):
+    for condition in conditions:
+        absence = " absent" + condition
+        if (absence in words and not any(absence in explicit for explicit in conditions)
+                and condition not in words.replace(absence, " ")):
+            return True
+
+    before = None
+    for marker in _EXCEPTION_BRANCH.finditer(sentence):
+        branch = marker.group().lower()
+        if marker.end() <= quantity.start():
+            before = branch
+            continue
+        if marker.start() >= quantity.end() and before == "unless" and branch != "unless":
+            trigger, consequent = _words(sentence[:marker.start()]), _words(sentence[marker.end():])
+            return any(anchor in consequent and anchor not in trigger for anchor in claims)
+        break
+    return False
+
+
 def _verify_quantity(extraction, claim):
     text = extraction["text"]
     candidates = []
@@ -168,16 +193,23 @@ def _verify_quantity(extraction, claim):
             candidates.append((start, sentence, match))
         if stop is not None:
             start = stop.end()
-    anchors = [" " + " ".join(retrieval_lexical.tokens(anchor)) + " "
-               for anchor in claim["conditions"] + claim["claim_anchors"]]
+    conditions = list(map(_words, claim["conditions"]))
+    claims = list(map(_words, claim["claim_anchors"]))
+    anchors = conditions + claims
     suffix = retrieval_lexical.tokens(claim.get("after_quantity", ""))
     eligible = []
+    exception_uncertain = False
     for index, (start, sentence, match) in enumerate(candidates, 1):
-        words = " " + " ".join(retrieval_lexical.tokens(sentence)) + " "
+        words = _words(sentence)
         if all(anchor in words for anchor in anchors) and retrieval_lexical.tokens(sentence[match.end():])[:len(suffix)] == suffix:
+            if _unresolved_exception(words, sentence, match, conditions, claims):
+                exception_uncertain = True
+                continue
             amount = _read_amount(match, sentence[:match.start()])
             eligible.append((index, start, match, amount))
     decision = {"candidate_count": len(candidates), "eligible_candidate_ids": [item[0] for item in eligible]}
+    if exception_uncertain:
+        return {**_wait("exception_scope_unresolved"), **decision}
     if not eligible:
         return {**_wait("no_scoped_occurrence"), **decision}
     if any(item[-1] is None for item in eligible):
