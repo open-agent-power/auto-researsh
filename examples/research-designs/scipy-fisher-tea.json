@@ -1,0 +1,36 @@
+{
+  "id": "scipy-fisher-teatasting-v1",
+  "question": "For the published TeaTasting example, does the upper-tail Fisher result and its odds-ratio estimate agree between implementations?",
+  "source": {
+    "r_release": "4.5.1",
+    "r_help_url": "https://svn.r-project.org/R/tags/R-4-5-1/src/library/stats/man/fisher.test.Rd",
+    "r_help_sha256": "e82ee08d4c7d0d9ba4d8787384b931e96733742dda736a42ea65f42dbd5babe7",
+    "r_algorithm_url": "https://svn.r-project.org/R/tags/R-4-5-1/src/library/stats/R/fisher.test.R",
+    "r_algorithm_sha256": "47fcef3b2725414d308e26aae4933c6f78092fd59707510e15a3d246223e1e21",
+    "r_amd64_image": "docker.io/library/r-base@sha256:a5845a19dbe67a49284a328ad2505cf8688aecaf22e4bbbac581044bbbd11c94",
+    "scipy_version": "1.15.3",
+    "scipy_commit": "e29dcb65a2040f04819b426a04b60d44a8f69c04",
+    "scipy_fisher_sha256": "01b665feba503fd53684d00ca6f322550fa41d414e09da482ab97f48d64b8a5b",
+    "scipy_odds_ratio_sha256": "cd9bd9b03edfb4a79652bca95de51aa5c368ab4d3a5e575502430c0b744b6d61"
+  },
+  "table": {
+    "row_dimension": "Guess",
+    "column_dimension": "Truth",
+    "rows": ["Milk", "Tea"],
+    "columns": ["Milk", "Tea"],
+    "counts": [[3, 1], [1, 3]],
+    "readout": "Keep the documented row and column ordering and the fixed margins of four and four."
+  },
+  "acceptance": {
+    "alternatives": {"greater": [17, 70], "less": [69, 70], "two-sided": [34, 70]},
+    "published_r_greater_display": 0.2429,
+    "exact_absolute_tolerance": 1e-12,
+    "conditional_estimate_r_absolute_tolerance": 1e-4,
+    "sample_odds_ratio": 9,
+    "conditional_mean_for_observed_count": 3,
+    "conditional_mean_tolerance": 1e-10,
+    "reversed_column_less_matches_original_greater": true,
+    "follow_up": "If the exact p-values agree and sample and conditional odds-ratio estimates differ, independently count all four cells in the workbench and read the R documentation that defines the returned estimate. Confirm the estimate choice before interpreting a discrepancy.",
+    "budget": "One independent R program, two SciPy evaluation processes for replay, two native local count actions and one original-source read. No model or paid API calls."
+  }
+}
