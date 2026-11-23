@@ -123,6 +123,27 @@ npm --prefix frontend run build
 
 构建生成Python包内的`web/index.html`、`app.js`、`app.css`和`vendor-licenses.txt`；这些是本地服务直接交付的资产，勿手改生成文件。源码、依赖锁和生成资产一同版本化；运行已构建版本不需要Node进程或CDN。只改变Python代码时无需重新安装前端依赖。
 
+### 核验 Matbench 资料库的单批次运行
+
+按资料库指南准备已核验的 `catalog.json`，使用固定的 Matbench Python 和本机 OKS。将 `$MANAGER` 指向新的工作台目录，`$CHECK` 指向新的验证输出目录。下面两条命令分别在服务端和调用端运行。 [目录准备](docs/project/workbuddy/p3-oks-matbench-library-probe-20261123.md#在主机准备目录)
+
+```bash
+"$MATBENCH_PY" -B scripts/serve_local_workbench.py --root "$MANAGER" --port 18791 --enable-local-actions \
+  --research-catalog "$LIBRARY/catalog.json" --oks-executable "$OKS_EXE"
+"$MATBENCH_PY" -B scripts/run_oks_matbench_library.py native --port 18791 --output "$CHECK"
+```
+
+停止服务后，用同一个 `$MANAGER` 和新端口重启，省略目录与 OKS 配置。`native-replay` 从验证文件取原请求 ID，核对评分、原件行定位、完整源字节和项目用量。
+
+```bash
+"$MATBENCH_PY" -B scripts/serve_local_workbench.py --root "$MANAGER" --port 18792 --enable-local-actions
+"$MATBENCH_PY" -B scripts/run_oks_matbench_library.py native-replay --port 18792 --output "$CHECK"
+```
+
+`native` 实际使用一次评分和一次来源取证。重放新增评分和取证次数均为零。原 `run` 与 `replay` 命令仍可验证已保存的两阶段探针。 [原生研究入口](docs/local-workbench.md#从核准的本机-oks-资料库启动)
+
+### 查看与导出已有钢材证据
+
 安装报告依赖，先将**已有**钢材任务制成只读证据快照，再打开本机界面：
 
 ```powershell

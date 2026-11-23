@@ -1,4 +1,4 @@
-"""Provision the production Matbench OKS catalog or run the staged verification probe."""
+"""Provision and verify the production Matbench OKS workflow or replay its staged probe."""
 
 import argparse
 from contextlib import contextmanager
@@ -18,8 +18,8 @@ import run_oks_source_entry as govinfo
 from workbench_evidence_requests import Workbench, encode, save
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from autoresearch import matbench_citrine as citrine, matbench_steels_adapter as matbench
-from autoresearch.contracts import ResearchError, canonical, fingerprint
+from autoresearch import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_source
+from autoresearch.contracts import ResearchError, canonical, fingerprint, identifier
 from autoresearch.local_workbench import LocalWorkbench
 from autoresearch.matbench_original_locator import MISSING_SPECIMEN, MISSING_STAGE
 from autoresearch.oks_source_entry import (LocalOKSSourceCatalog, MATBENCH_RAW_HEADING, MATBENCH_SCHEMA,
@@ -37,6 +37,7 @@ RECIPES = (PRIMARY_RECIPES[matbench.TOOL_ID], SOURCE_REVIEW)
 GRANT = {"budget_ref": "local:oks-matbench-steels-approved-entry", "max_tool_calls": 1, "max_evidence_reads": 1,
          "max_actions": 2, "allowed_methods": METHODS}
 START_ID = "oks-matbench-steels-start"
+NATIVE_START_ID = "oks-matbench-steels-native-start"
 SUPPLY_ID = "oks-matbench-steels-original"
 ROOT_ROUTE = "/api/local-workbench"
 
@@ -308,6 +309,100 @@ def replay(output):
     return proof
 
 
+def checked_native(workbench, request, response):
+    """Verify the source from the original one-batch study through ordinary readbacks."""
+    state = workbench.get("/api/project")
+    batch = response["batch"]
+    if (response["status"] != "completed" or state["id"] != response["project_id"]
+            or response["request_id"] != request["request_id"] or state["snapshot_ref"] != batch["snapshot_ref"]
+            or [step["method_id"] for step in batch["steps"] if step["status"] == "completed"] != METHODS
+            or batch["usage"] != {"local_tool_calls": 1, "evidence_reads": 1}
+            or tuple(state["budget"][key] for key in ("local_tool_calls_used", "evidence_reads_used")) != (1, 1)):
+        raise ValueError("The active original study must contain one native score and one source action.")
+    record = workbench.get(f"{ROOT_ROUTE}/research-start/{quote(request['request_id'], safe='')}.json")
+    intent = record["intent"]
+    if (record["result"] != response or intent["batch_request_id"] != response["batch_request_id"]
+            or intent["library"]["request"] != request or record.get("supply_request_id") is not None):
+        raise ValueError("The saved native request, original grant, or batch identity differs.")
+    score_action, = state["actions"]
+    source_action, = state["evidence_actions"]
+    score_raw, score = checked_artifact(workbench, score_action)
+    source_raw, source_artifact = checked_artifact(workbench, source_action)
+    located = batch["original_resolution"]
+    score_result = score["tool_result"]["result"]
+    rows = score_result["held_out_predictions"]
+    if (len(rows) != 312 or score_result["summary"]["verified_scores"] != 20
+            or located["row"] != max(rows, key=lambda row: row["absolute_error_mpa"])
+            or located["selection_basis"] != "maximum_held_out_absolute_error"
+            or located["score"]["artifact_sha256"] != digest(score_raw)
+            or located["score"]["action_id"] != score_action["id"]
+            or len(batch["steps"]) != 2 or batch["steps"][1]["based_on_action_id"] != score_action["id"]):
+        raise ValueError("The original selection is not bound to the batch's committed maximum-error score.")
+    selected, = source_artifact["tool_result"]["result"]["selections"]
+    observation, = source_action["observations"]
+    evidence, = observation["evidence_refs"]
+    locator = selected["locator"]
+    if (locator != located["selection"]["locator"] or locator != evidence["locator"]
+            or selected["source"]["sha256"] != citrine.CITRINE_SHA or evidence["source_sha256"] != citrine.CITRINE_SHA):
+        raise ValueError("The readback did not select the authorized exact full archive and location.")
+    receipt_id = quote(evidence["receipt_snapshot_sha256"], safe="")
+    source_id = quote(evidence["source_id"], safe="")
+    with urlopen(f"{workbench.base}/api/project/evidence-source/{receipt_id}/{source_id}", timeout=30) as stream:
+        original = stream.read(citrine.CITRINE_BYTES + 1)
+    if len(original) != citrine.CITRINE_BYTES or digest(original) != citrine.CITRINE_SHA:
+        raise ValueError("The full original source download differs from the pinned Citrine bytes.")
+    extracted = tabular_source.extract_selection(original, locator)["text"]
+    if extracted != observation["exact_text"] or extracted != selected["extraction"]["text"] or workbench.get("/api/project") != state:
+        raise ValueError("Rereading the original changed the exact extraction, project snapshot, or budget.")
+    return {"project_id": state["id"], "snapshot_ref": state["snapshot_ref"], "budget": state["budget"],
+            "batch_id": response["batch_request_id"], "usage": batch["usage"], "row": located["row"],
+            "score_artifact_sha256": digest(score_raw), "source_artifact_sha256": digest(source_raw),
+            "original_sha256": citrine.CITRINE_SHA, "original_bytes": len(original), "locator": locator,
+            "selected_text_sha256": digest(extracted.encode())}
+
+
+def native(workbench, output, request_id):
+    identifier(request_id)
+    catalog = workbench.get(ROOT_ROUTE)["research_start"]["library_entries"]
+    if not any(entry["entry_id"] == ENTRY_ID for entry in catalog):
+        raise ValueError("Configure this Workbench with the approved Matbench OKS catalog.")
+    output.mkdir(parents=True)
+    request = {"request_id": request_id, "entry_id": ENTRY_ID, "question": QUESTION, "authorization": GRANT}
+    save(output / "native-request.json", request)
+    response = workbench.post("research-start-library", request)
+    if response["replayed"]:
+        raise ValueError("This start ID already exists. Use its saved native-replay verification.")
+    readback = checked_native(workbench, request, response)
+    resumed = workbench.post("research-start-resume", {"request_id": request_id})
+    if resumed != {**response, "replayed": True} or workbench.get("/api/project")["snapshot_ref"] != readback["snapshot_ref"]:
+        raise ValueError("Same-ID replay differs from the original result or changes its study state.")
+    save(output / "native-verification.json", {"request": request, "result": response, "readback": readback})
+    return {"request_id": request_id, **readback}
+
+
+def native_replay(workbench, output):
+    if workbench.get(ROOT_ROUTE)["research_start"]["library_entries"]:
+        raise ValueError("Reopen the same Workbench without configuring an OKS catalog for the cold verification.")
+    saved = json.loads((output / "native-verification.json").read_bytes())
+    request, result = saved["request"], saved["result"]
+    state = workbench.get("/api/project")
+    resumed = workbench.post("research-start-resume", {"request_id": request["request_id"]})
+    if resumed != {**result, "replayed": True} or workbench.get("/api/project") != state:
+        raise ValueError("Cold replay changed the original result or project ledger.")
+    readback = checked_native(workbench, request, result)
+    if readback != saved["readback"]:
+        raise ValueError("Cold source reread differs from the originally verified action and exact source.")
+    proof = {"request_id": request["request_id"], "replayed": True, "new_native_scores": 0,
+             "new_native_source_reads": 0, "no_catalog_configured": True, **readback}
+    receipt = output / "native-replay.json"
+    if receipt.exists():
+        if json.loads(receipt.read_bytes()) != proof:
+            raise ValueError("The original cold verification record differs.")
+    else:
+        save(receipt, proof)
+    return proof
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="stage", required=True)
@@ -321,8 +416,18 @@ def main():
         if mode is not replay_parser:
             mode.add_argument("--inputs", required=True, type=Path)
             mode.add_argument("--oks", required=True, type=Path)
+    native_parser = sub.add_parser("native", help="Verify one original two-action batch on an OKS-enabled Workbench.")
+    native_parser.add_argument("--request-id", default=NATIVE_START_ID, help="Use an unused local study request ID.")
+    cold_parser = sub.add_parser("native-replay", help="Verify the saved original study on a cold Workbench without OKS.")
+    for mode in (native_parser, cold_parser):
+        mode.add_argument("--output", required=True, type=Path)
+        mode.add_argument("--port", required=True, type=int, help="Loopback Workbench port.")
     args = parser.parse_args()
-    if args.stage == "replay":
+    if args.stage == "native":
+        result = native(Workbench(args.port), args.output, args.request_id)
+    elif args.stage == "native-replay":
+        result = native_replay(Workbench(args.port), args.output)
+    elif args.stage == "replay":
         result = replay(args.output)
     elif args.stage == "run":
         result = run(args.inputs.absolute(), args.oks.absolute(), args.output)
