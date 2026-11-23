@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from check_matbench_steels_citrine import CITRINE, CITRINE_SHA, COMPANION_SHA, execute as trace_sources
+from autoresearch.matbench_citrine import records_with_lines
 from run_matbench_steels_official import COMMIT, HASHES, execute as score_published
 from workbench_evidence_requests import Workbench, encode, save, selection, source
 
@@ -18,20 +19,6 @@ QUESTION = "For Matbench steels mb-steels-058, what Temperature does the origina
 GAP = "Find process or testing records that identify the specimen and explain which stage the 1038 °C condition describes."
 ARMS = {"fixed": "fixed", "adaptive": "adaptive", "missing": "adaptive"}
 METHODS = ["data.tabular-quality-audit", "data.grouped-quality-profile", "research.source-selection"]
-
-
-def records_with_lines(raw, indices):
-    """Select complete, unchanged JSON object text and original archive line numbers."""
-    text = raw.decode("utf-8")
-    decoder = json.JSONDecoder()
-    cursor = text.index("[") + 1
-    for index in range(max(indices) + 1):
-        while text[cursor].isspace() or text[cursor] == ",":
-            cursor += 1
-        _, end = decoder.raw_decode(text, cursor)
-        if index in indices:
-            yield index, text.count("\n", 0, cursor) + 1, text.count("\n", 0, end) + 1, text[cursor:end]
-        cursor = end
 
 
 def prepare(args):

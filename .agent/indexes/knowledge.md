@@ -26,6 +26,7 @@ S057 plan-only opt-in `staged_retrieval_adverse_query`复用原v3供原query、�
 | 原文检索、限定来源和继续阅读 | [资料进入研究](../../docs/knowledge.md) | [KnowledgeIndex](../../src/autoresearch/knowledge.py)：catalogue/search/read_source；已有 SQLite FTS5 |
 | OKS 来源与配方召回 | [GovInfo 本地接线](../../docs/project/workbuddy/w05-oks-pilot-20261122.md#实际-oks-检索配方执行与等待) · [实测 AgentArts 快照接入](../../docs/project/workbuddy/agentarts-oks-govinfo-20261122.md) | [本地演示入口](../../scripts/run_oks_govinfo_demo.py)调用原 OKS CLI，以固定 XML 清单核对原文及定位，再交给原控制器 |
 | 读取检索结果、来源身份与定位 | [知识工作台](../../docs/knowledge-workbench.md) | [knowledge_browser.py](../../src/autoresearch/knowledge_browser.py)；引用合法仍需核对解释 |
+| Matbench 原生结果对应 Citrine 原件 | [最大误差与原件定位实测](../../docs/project/workbuddy/p3-matbench-original-locator-20261123.md) | [matbench_original_locator.locate](../../src/autoresearch/matbench_original_locator.py) 从完整评分工件及两份固定来源生成唯一选区或保留待证候选 |
 | 带适用条件的历史经验 | [条件记忆](../../docs/research-memory.md) | [ResearchMemory](../../src/autoresearch/research_memory.py)：recall/set_status；不能把模型判断直接当事实 |
 | 经验进入后续模型请求 | [记忆接线](../../docs/c01-memory-loop.md) | [c01_memory_context.py](../../src/autoresearch/c01_memory_context.py)；已有案例接口不证明跨任务收益 |
 | 外部资料和数据进入研究 | [公开来源接入](../../docs/public-source-connector.md)、[自适应研究设计](../../docs/research/adaptive-research.md) | [EuropePmcSource](../../src/autoresearch/europe_pmc.py)已接固定官方DOI公开GET；通用搜索、任意下载及其他提供方仍待建 |
