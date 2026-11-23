@@ -99,6 +99,15 @@ P2 现行门禁核到 10 张实际调用、6 张完整最小例和 2 张同输�
 3. **P3** · 工作台一次授权后按反馈跑两轮，原请求与用量可恢复。Matbench 实际复算后定位最大误差并读原 Citrine；固定和接续对照可并排查看。Fairlearn 已在独立 HMDA 数据核验误差分项和旧来源错配。FCC 独立题中范围识别少一次读证，严格命中持平，排序默认保持。 [材料两轮和对照](p3-recipe-workbench-20261123.md) · [公平性跨数据集](p3-fairlearn-cross-dataset-20261123.md) · [FCC 新卷](govinfo-scope-field-title47-20261123.md)
 4. **P4** · 固定源码 wheel 已在干净环境读取实跑工件、前端与报告。云端材料工作流的真实运行、实时 OKS、原生平台回流和参赛材料原件纳入后续验收。 [干净安装与待件](p4-local-reproducibility-20261123.md)
 
+### 11 月 23 日晚连续推进
+
+北京时间 21:44 在当前会话开始连续开发，暂停此前另设的定时续作。三小时对齐按实际执行时间计算。 [持续接续约定](../../execution/AUTONOMY.md)
+
+- **P2** · Statsmodels Longley 和 SciPy Fisher 两条正式替代配方已入库，保留原候选中的两条部分回放。云工作区现行门禁 11 项通过。 [入库与复跑](p2-admitted-recipes-20261123.md)
+- **P3** · 工作台从问题与封存资料自选方法，原授权推进两轮。相同起点可明确开启一次固定对照，包含缺证等待的运行。独审使用真实进程终止和冷重启核对原 ID。Fairlearn 另完成原生同项目评分、资料回读和配对区间。 [启动与对照](p3-fresh-research-start-20261123.md) · [原生 HMDA](p3-fairlearn-hmda-native-20261123.md) · [区间](p3-fairlearn-hmda-intervals-20261123.md)
+- **W05** · FMLA 的 16 个冻结请求核对同段内的适用条件。再用原生取证回执验证错误数值、条件改写和同值多处。 [冻结评测](govinfo-fmla-condition-claim-20261123.md) · [保存原件复核](p3-installed-source-claim-20261123.md)
+- **P4** · 新 wheel 在干净环境读取保存的两轮、固定对照和两份完整原件。脱敏包可从空目录校验。中国站的材料实际运行和可核验平台回流仍缺工作会话。 [离线可复核交付](p4-portable-evidence-20261123.md)
+
 ## 首批上游工作流
 
 | 工作流 | 起点和复用重点 |

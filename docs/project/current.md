@@ -1,5 +1,7 @@
 # 当前自主研究开发
 
+2026-11-23 **项目总览可从核验过的资料包直接启动两轮。** 桌面和手机分别跑通 Matbench 与 Delaware HMDA 表格。固定对照依同一问题、资料、工具和起始额度另行确认。真实中断测试核对两个流程的原请求恢复，并保存未取得结果时的原额度预留。十条入库配方均有实跑与工作台回执。 [工作台实测](workbuddy/p3-fresh-research-start-20261123.md) · [十条配方](workbuddy/p2-admitted-recipes-20261123.md) · [干净安装与脱敏包](workbuddy/p4-portable-evidence-20261123.md)
+
 2026-11-23 **云电脑已接通材料评分、原件接续和固定流程对照。** Matbench 原生复算 312 条预测并保存 20 个折内分数。首轮定位最大误差，第二轮读完整 Citrine 原件，确认记录的 816 °C 字段，阶段解释仍待证。真实 OKS、Fairlearn 独立 HMDA、BEIR 原 Elasticsearch 和 FCC 新题均已运行。历史原件、平台和上游完整度分别按持续计划核对。 [本轮配方运行](workbuddy/p3-recipe-workbench-20261123.md) · [持续推进计划](workbuddy/continuous-plan.md#11-月-23-日云电脑推进)
 
 2026-11-22 **给定来源身份时，项目可在检索前限定原件和选区。** 六个真实项目十五个新用例经 Python 和 HTTP 验证。十一条相关题首条命中 6 / 10 / 11，分别为原返回、返回后筛来源及检索前限定。三条错配拒绝，一条有效选区无匹配返回空。本机六题证据判断通过五题，保留 Fairlearn 的跨数据集误用。 [限定原件的检索与实际错例](workbuddy/p3-project-source-scope-20261122.md)
