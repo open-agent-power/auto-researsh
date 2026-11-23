@@ -6,6 +6,6 @@
 
 本机逐段运行原查询、审计和结果校验代码，只替换了内嵌目录。查询得到 `/542`。固定操作者决定 `read_matches` 后，审计返回观察 `163adb6e495191dd7832f450322cf365c856c5d67bf571ca89faf8097963ec08`，第二决定引用该观察和 `/542`，实际返回 816 °C。原件的屈服强度为 1233.3 MPa，温度阶段和试样身份仍待原实验记录。用旧 058 观察编号替换会被拒绝。LLM、云端运行和拟合均为零。 [原实验出处缺口](p3-matbench-101-primary-source-20261123.md)
 
-独立诊断文件在 `/workspace/scratch/matbench-101-agentarts-diagnostic/`。若已核对平台账户、区域和可用额度，在单独的 101 草稿沿现有七节点装载 `lookup-node.py`、`audit-node.py`、`followup-node.py` 和 `prompts.json`。开始输入取 `query.json` 的字符串 `{"row":"mb-steels-101"}`。第一轮审计引用本次查询结果和第一决定。第二决定必须返回本次审计实际生成的新观察编号，结果校验再读取审计输出和第二决定。云端验收需留原节点结果和实测用量，原 058/139 草稿沿原输入保留。
+独立诊断文件已复制到云电脑仓库的 `runs/continuous-20261123-second/agentarts-diagnostic-101/`，独立评审原目录为 `/workspace/scratch/matbench-101-agentarts-diagnostic/`。核对中国站账户、`cn-southwest-2` 区域和可用额度后，在单独的 101 草稿沿现有七节点装载 `lookup-node.py`、`audit-node.py`、`followup-node.py` 和 `prompts.json`。开始输入取 `query.json` 的字符串 `{"row":"mb-steels-101"}`。第一轮审计引用本次查询结果和第一决定。第二决定必须返回本次审计实际生成的新观察编号，结果校验再读取审计输出和第二决定。云端验收需留原节点结果、平台 Trace 和实测用量，原 058/139 草稿沿原输入保留。
 
 完整原档与 `steel_strength.json.gz` 保持在 `/workspace/scratch/p3-matbench-original-locator-verification/`。独立诊断目录内的 `original-542.excerpt.json` 和 `verification.json` 分别保存原对象与实际三步回执。回执 SHA-256 为 `535be3cb1db0be79f79e371ebaee6f82a4d2d0897d880e6792fe069353f1f56f`。

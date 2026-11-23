@@ -21,6 +21,8 @@
 
 `eb3351e` 定版加入原文比较词的否定检查。该版本 wheel 和运行 ZIP 各自两次构建字节一致。复制安装后实际加载网页文件，回读上述四个同库项目，55 个原账文件保存原字节。对 `no greater than 12 months` 核对原句和方向通过，新增研究行动为 0。 [独立范围验证](govinfo-prospective-clause-scope-20261123.md)
 
+最终 `7c36baa` 安装包又验证了已保存两臂的精确配对和原档下载。40.67 秒回看录屏记录在新浏览器打开对照、下载完整原件和刷新。两类待补证据仍可见，32 个归档文件逐字节相同，浏览器提交和新增研究行动均为 0。同一安装包从 CLI 回读原请求时没有配置 OKS，17 个项目文件保持原字节。 [目录与无目录回读](p3-oks-matbench-library-probe-20261123.md)
+
 ## 可复核材料
 
 云端本机 `runs/continuous-20261123-second/` 保留回执和录屏。19.25 秒 H.264 录屏依次展示问题、授权、配对和已读取的原文。脱敏 ZIP 带六项材料，完整校验文件集合、体积、UTF-8 文本筛查和哈希。两臂对照截图另经实际目视核对。完整研究原件、模型、输入包和本机存储留在原授权环境。 [材料校验脚本](../../../scripts/verify_redacted_delivery.py)
@@ -38,5 +40,6 @@
 | `p4-final-release-7c36baa/runtime-context.zip` | `58399ca96769a5656311481317b1e49263a69508c5909b662e2ca317b340b85d` |
 | `p4-multidomain-handoff/auto-research-multidomain-handoff.zip` | `877c776cf3645a97f6c5302b536e68cdfbe453feb4f8b38a04f181928444b08b` |
 | `deferred-matbench-browser-final/matbench-library-workbench.mp4` | `787ae48c343f75f45c9f61769a668725c744228ab2aa4f406c8f82fedd801ff4` |
+| `p4-final-readback-video/matbench-saved-study-readback.mp4` | `f10051fe62faf7df4e520b75530edd2b6be9269f57afad5c8053905ffb1a3a08` |
 
-赛题平台材料另保留七节点配置和三项等待或错配控制。中国站材料线上运行、平台原生回流和 ARM64 发布仍待真实平台验收。 [AgentArts 接续准备](p4-agentarts-material-staging-20261123.md) · [ARM64 依赖和构建条件](p4-arm64-dependency-feasibility-20261123.md)
+赛题平台材料另保留七节点配置和三项等待或错配控制。独立 101 材料诊断已核验本机代码节点及实际原件。中国站材料线上运行、平台原生回流和 ARM64 发布仍待真实平台验收。 [AgentArts 接续准备](p4-agentarts-material-staging-20261123.md) · [101 单例交接](p4-agentarts-matbench-101-handoff-20261123.md) · [ARM64 依赖和构建条件](p4-arm64-dependency-feasibility-20261123.md)
