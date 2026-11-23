@@ -1,0 +1,66 @@
+{
+  "schema_version": "workbench-condition-claim-controls-v1",
+  "source": {
+    "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-29/CFR-2025-title29-vol3.xml",
+    "sha256": "e46e5b7492b6692142409542823d16a2cb9d169a79e28085fbab5155dec39207"
+  },
+  "case_sources": {
+    "mandatory-overtime": {
+      "citation": ["§ 825.205", 6],
+      "citation_label": "29 CFR § 825.205(c)",
+      "needle": "eight hours"
+    },
+    "leave-increment": {
+      "citation": ["§ 825.205", 1],
+      "citation_label": "29 CFR § 825.205(a)(1)",
+      "needle": "one hour",
+      "explicit_needle_prefix": "leave in "
+    }
+  },
+  "cases": [
+    {
+      "id": "wrong-hours-in-same-sentence",
+      "case_source": "mandatory-overtime",
+      "conditions": ["normally be required to work for 48 hours", "unable to work more than 40 hours that week"],
+      "claim_anchors": ["the employee would utilize"],
+      "after_quantity": "of FMLA-protected leave",
+      "proposal": [40, "hour"],
+      "expected": ["rejected", "precise_occurrence", false]
+    },
+    {
+      "id": "actual-overtime-leave-hours",
+      "case_source": "mandatory-overtime",
+      "conditions": ["normally be required to work for 48 hours", "unable to work more than 40 hours that week"],
+      "claim_anchors": ["the employee would utilize"],
+      "after_quantity": "of FMLA-protected leave",
+      "proposal": [8, "hour"],
+      "expected": ["supported", "precise_occurrence", true]
+    },
+    {
+      "id": "minimum-schedule-condition-rephrased",
+      "case_source": "mandatory-overtime",
+      "conditions": ["ordinarily has to put in a 48-hour week", "unable to work more than 40 hours that week"],
+      "claim_anchors": ["the employee would utilize"],
+      "after_quantity": "of FMLA-protected leave",
+      "proposal": [8, "hour"],
+      "expected": ["waiting", "no_scoped_occurrence", null]
+    },
+    {
+      "id": "two-identical-leave-increments",
+      "case_source": "leave-increment",
+      "conditions": ["employer accounts for other forms of leave"],
+      "claim_anchors": ["leave"],
+      "proposal": [1, "hour"],
+      "expected": ["waiting", "ambiguous_occurrence", true]
+    },
+    {
+      "id": "explicit-leave-increment-occurrence",
+      "case_source": "leave-increment",
+      "conditions": ["employee arrives at work several minutes late"],
+      "claim_anchors": ["may account for FMLA leave in a shorter increment"],
+      "proposal": [1, "hour"],
+      "expected": ["supported", "precise_occurrence", true]
+    }
+  ],
+  "wrong_identity_controls": ["project_id", "snapshot_ref", "action_id", "selection_id", "source_sha256", "locator", "exact_text_sha256", "source_bytes"]
+}
