@@ -20,16 +20,8 @@ def save(path, document):
 
 def execute(data, original, output, split_seed=None):
     os.environ.update({"OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1"})
-    import lightgbm as lgb
     import pandas as pd
-    from fairlearn.metrics import MetricFrame, equalized_odds_difference, false_negative_rate, false_positive_rate
-    from fairlearn.postprocessing import ThresholdOptimizer
-    from fairlearn.reductions import EqualizedOdds, ExponentiatedGradient
-    from sklearn.compose import ColumnTransformer
-    from sklearn.metrics import balanced_accuracy_score
     from sklearn.model_selection import train_test_split
-    from sklearn.pipeline import Pipeline
-    from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
     source_metrics = json.loads((original / "metrics.json").read_bytes())
     source_prediction_path = original / "test-predictions.csv"
@@ -67,10 +59,25 @@ def execute(data, original, output, split_seed=None):
     if split_seed is not None:
         design["split_seed"] = split_seed
     save(output / "design.json", design)
+    evaluate_holdout(features, labels, groups, sample, validation, test, ["EDUCATION", "MARRIAGE"],
+                     output, {"commit": COMMIT, "data_sha256": DATA_SHA, "versions": versions})
+
+
+def evaluate_holdout(features, labels, groups, sample, validation, test, categorical, output, source_metadata):
+    """Fit on the training subset, select on validation, and audit the test predictions."""
+    import lightgbm as lgb
+    import pandas as pd
+    from fairlearn.metrics import MetricFrame, equalized_odds_difference, false_negative_rate, false_positive_rate
+    from fairlearn.postprocessing import ThresholdOptimizer
+    from fairlearn.reductions import EqualizedOdds, ExponentiatedGradient
+    from sklearn.compose import ColumnTransformer
+    from sklearn.metrics import balanced_accuracy_score
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
     def make_estimator():
         encode = ColumnTransformer([("categories", OneHotEncoder(handle_unknown="ignore", sparse_output=False),
-                                     ["EDUCATION", "MARRIAGE"])], remainder="passthrough").set_output(transform="pandas")
+                                     categorical)], remainder="passthrough").set_output(transform="pandas")
         estimator = lgb.LGBMClassifier(objective="binary", metric="auc", learning_rate=0.03, num_leaves=10,
                                        max_depth=3, random_state=SEED, n_jobs=1, verbose=-1)
         return Pipeline([("encode", encode), ("scale", StandardScaler().set_output(transform="pandas")),
@@ -127,7 +134,7 @@ def execute(data, original, output, split_seed=None):
                        "equalized_odds_difference": float(equalized_odds_difference(
                            test_y, predictions[arm], sensitive_features=test_g))}
     predictions.to_csv(output / "test-predictions.csv", index=False, lineterminator="\n")
-    save(output / "metrics.json", {"commit": COMMIT, "data_sha256": DATA_SHA, "versions": versions,
+    save(output / "metrics.json", {**source_metadata,
                                     "seed": SEED, "test_rows": len(test), "group_counts": test_g.value_counts().to_dict(),
                                     "fitting_rows": len(sample), "validation_rows": len(validation), "selected_arm": chosen_arm,
                                     "predictions_sha256": sha256((output / "test-predictions.csv").read_bytes()).hexdigest(),

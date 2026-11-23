@@ -48,10 +48,12 @@ def load_split(root, name):
 
 def verify_group_counts(profile, splits):
     groups = {item["group_id"]: item for item in profile["groups"]}
+    expected_groups = 2 * sum(len(split["metrics"]["group_counts"]) for split in splits)
+    expected_rows = sum(split["metrics"]["test_rows"] for split in splits)
     if (profile["numeric_columns"] != list(METHODS) or profile["group_columns"] != ["split", "group", "label"]
-            or profile["summary"]["group_count"] != 8 or profile["summary"]["complete_group_rows"] != 21000
+            or profile["summary"]["group_count"] != expected_groups or profile["summary"]["complete_group_rows"] != expected_rows
             or profile["summary"]["incomplete_group_rows"] != 0):
-        raise RuntimeError("The native grouped audit did not cover all eight groups and all test records.")
+        raise RuntimeError("The native grouped audit did not cover every group and test record.")
     zero_index = profile["counts_order"].index("zero")
     finite_index = profile["counts_order"].index("finite")
     checked = 0
