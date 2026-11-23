@@ -1,0 +1,160 @@
+import { el } from "./dom";
+import { readResearchOriginal, ResearchStartError } from "./research-original";
+
+type Obj = Record<string, unknown>;
+type Binding = { adaptiveId: string; projectId: string; activeProjectId: string; sourceSha256: string; enabled: boolean; requestId?: string };
+type Marker = { parent: string; id: string; bodySha256: string | null };
+type Host = {
+  submit(route: "research-start-supply" | "research-start-supply-resume", body: Obj): Promise<Obj>;
+  read(id: string): Promise<Obj | null>;
+  activate(projectId: string): Promise<void>;
+  changed(): void;
+  encode(bytes: Uint8Array): string;
+  sha256(bytes: Uint8Array): Promise<string>;
+  requestId(): string;
+};
+const storageKey = "autoresearch.local-research-supply.v1";
+const isId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_.:-]{1,160}$/.test(value);
+const isHash = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const obj = (value: unknown): Obj => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Obj : {};
+
+function field(name: string, element: HTMLElement): HTMLElement {
+  const label = el("label", "local-field"); label.append(el("span", "local-label", name), element); return label;
+}
+
+function readMarker(): Marker | null {
+  try {
+    const seen = obj(JSON.parse(sessionStorage.getItem(storageKey) ?? "null"));
+    if (isId(seen.id) && isId(seen.parent) && (seen.bodySha256 === null || isHash(seen.bodySha256)))
+      return { id: seen.id, parent: seen.parent, bodySha256: seen.bodySha256 };
+  } catch { /* Accepted supply can still be found through the original run. */ }
+  return null;
+}
+
+export function createLocalResearchSupply(host: Host): {
+  element: HTMLElement; update(binding: Binding, locked: boolean, recoverLocked: boolean): void; pending(): boolean; parentId(): string;
+} {
+  const section = el("section", "research-supply"); section.hidden = true;
+  const editor = el("details", "local-advanced"); editor.append(el("summary", "", "补交已指定的原件并继续"));
+  const form = el("form"), fields = el("fieldset", "local-fieldset"), source = el("input"), origin = el("input"), note = el("input"), lines = el("input"), purpose = el("input");
+  source.type = "file"; source.accept = ".txt,.md,.json,.csv,text/plain";
+  for (const control of [origin, note, lines, purpose]) { control.type = "text"; control.required = true; }
+  source.required = true; origin.maxLength = 2000; note.maxLength = 500; purpose.maxLength = 400;
+  lines.pattern = "[1-9][0-9]*(?:-[1-9][0-9]*)?"; lines.placeholder = "12-18";
+  const expected = el("p", "detail-note");
+  fields.append(expected, field("缺失的文本原件", source), field("原件出处 URL 或本地标识", origin), field("使用许可或访问说明", note),
+    field("允许读取的行号范围", lines), field("希望用原件核对什么", purpose));
+  const submit = el("button", "action-button primary", "按原授权补交并读证"); submit.type = "submit";
+  form.append(fields, submit); editor.append(form); section.append(editor);
+  const switchProject = el("button", "text-button", "切回等待补证的原项目"), check = el("button", "text-button", "核对原补证请求"), resume = el("button", "action-button", "继续原补证请求");
+  switchProject.type = check.type = resume.type = "button";
+  const status = el("p", "detail-note"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
+  const open = el("a", "text-button", "查看同项目补证结果和原件 →"); open.href = "#/research?focus=recipe-batch";
+  const actions = el("div", "local-actions"); actions.append(switchProject, check, resume, open); section.append(status, actions);
+  let binding: Binding = { adaptiveId: "", projectId: "", activeProjectId: "", sourceSha256: "", enabled: false };
+  let marker = readMarker(), record: Obj | null = null, complete = false, busy = false, checked = false, locked = true, recoverLocked = true, lookedUp = "";
+  const active = (): boolean => binding.projectId === binding.activeProjectId;
+  const forStudy = (): boolean => !!marker && marker.parent === binding.adaptiveId;
+  const pending = (): boolean => !!marker && !complete && (!binding.adaptiveId || forStudy());
+
+  function setMarker(next: Marker | null): void {
+    marker = next;
+    try { if (marker) sessionStorage.setItem(storageKey, JSON.stringify(marker)); else sessionStorage.removeItem(storageKey); }
+    catch { /* Server-side accepted requests are durable. */ }
+  }
+
+  function controls(): void {
+    const known = forStudy(), pendingHere = known && !complete, canRetry = pendingHere && checked && !record && !!marker?.bodySha256;
+    section.hidden = !binding.enabled || !isHash(binding.sourceSha256);
+    editor.hidden = !active() || complete || pendingHere && !canRetry;
+    fields.disabled = busy || locked; submit.disabled = fields.disabled;
+    submit.textContent = canRetry ? "用相同原件重试原补证" : "按原授权补交并读证";
+    switchProject.hidden = active() || pendingHere || complete;
+    switchProject.disabled = busy || locked;
+    check.hidden = !pendingHere; check.disabled = busy;
+    resume.hidden = !pendingHere || !record || !["preparing", "incomplete"].includes(String(record.status));
+    resume.disabled = busy || recoverLocked || !active();
+    open.hidden = !complete || !active();
+    expected.textContent = "使用本项目剩余的一次原件读取。原件 SHA-256 为 " + binding.sourceSha256;
+  }
+
+  function accept(receipt: Obj): void {
+    if (receipt.request_id !== marker?.id || receipt.adaptive_request_id !== binding.adaptiveId || receipt.project_id !== binding.projectId)
+      throw Error("补证回执身份待核对。");
+    complete = true; form.reset(); editor.open = false;
+    const reads = obj(obj(receipt.batch).usage).evidence_reads;
+    status.textContent = receipt.status === "completed" && reads === 1 ? "已在原项目读取补交的原件。"
+      : "已保存补证回执，请查看原项目的结果或停点。";
+  }
+
+  async function lookup(): Promise<void> {
+    if (!forStudy() || !marker || busy) return;
+    const id = marker.id; lookedUp = id; busy = true; controls();
+    try {
+      record = await host.read(id); checked = true;
+      if (!record) {
+        status.textContent = "尚未取得本次补证回执，可继续核对原请求。";
+        if (marker.bodySha256) editor.open = true;
+      } else {
+        const intent = obj(record.intent);
+        if (intent.request_id !== id || intent.adaptive_request_id !== binding.adaptiveId || intent.project_id !== binding.projectId)
+          throw Error("补交资料的保存身份待核对。");
+        if (record.status === "completed") accept(obj(record.result));
+        else status.textContent = "补证已登记，沿原请求核对或继续。";
+      }
+    } catch { checked = false; status.textContent = "补证记录待核对。"; }
+    finally { busy = false; controls(); host.changed(); }
+  }
+
+  async function run(route: "research-start-supply" | "research-start-supply-resume", body: Obj): Promise<void> {
+    try {
+      const receipt = await host.submit(route, body);
+      if (receipt.status === "needs_review") { status.textContent = "读取结果待核对，原项目已保留额度预留。"; }
+      else accept(receipt);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "补证执行未确认。";
+      try { record = marker ? await host.read(marker.id) : null; checked = true; } catch { checked = false; }
+      if (record?.status === "completed") accept(obj(record.result));
+      else if (!record && checked && route === "research-start-supply" && error instanceof ResearchStartError && error.preflightRejected) {
+        setMarker(null); status.textContent = message; editor.open = true;
+      } else status.textContent = message + " 保留原补证请求核对。";
+    }
+  }
+
+  form.addEventListener("submit", event => { event.preventDefault(); void (async () => {
+    const file = source.files?.[0];
+    if (!file || busy || locked || !active() || !form.reportValidity()) return;
+    busy = true; controls();
+    try {
+      const capture = await readResearchOriginal(file, { origin: origin.value, license: note.value, lines: lines.value, purpose: purpose.value }, host.encode);
+      if (await host.sha256(capture.bytes) !== binding.sourceSha256) throw Error("所选原件与原项目等待的 SHA-256 不一致。");
+      const retrying = forStudy() && !complete, id = retrying && marker ? marker.id : host.requestId();
+      const body = { request_id: id, adaptive_request_id: binding.adaptiveId, evidence: capture.evidence };
+      const bodySha256 = await host.sha256(new TextEncoder().encode(JSON.stringify(body)));
+      if (retrying && bodySha256 !== marker?.bodySha256) throw Error("请恢复同一份原件、选区及说明。");
+      if (locked || !active()) throw Error("原项目状态已有变化，请先核对。");
+      setMarker({ parent: binding.adaptiveId, id, bodySha256 }); lookedUp = id; checked = false; record = null;
+      status.textContent = "正在按原授权补证…"; host.changed();
+      await run("research-start-supply", body);
+    } catch (error) { status.textContent = error instanceof Error ? error.message : "准备原件未完成。"; }
+    finally { busy = false; controls(); host.changed(); }
+  })(); });
+  switchProject.onclick = () => { if (!switchProject.disabled) void host.activate(binding.projectId); };
+  check.onclick = () => { void lookup(); };
+  resume.onclick = () => { void (async () => {
+    if (!marker || busy || resume.disabled) return;
+    busy = true; controls();
+    try { await run("research-start-supply-resume", { request_id: marker.id }); }
+    finally { busy = false; controls(); host.changed(); }
+  })(); };
+
+  return { element: section, pending, parentId: () => marker?.parent ?? "", update(next, lock, recoverLock) {
+    if (binding.adaptiveId !== next.adaptiveId) { complete = checked = false; record = null; lookedUp = ""; form.reset(); status.textContent = ""; }
+    binding = next; locked = lock; recoverLocked = recoverLock;
+    if (isId(next.requestId) && (marker?.parent !== next.adaptiveId || marker.id !== next.requestId)) {
+      setMarker({ parent: next.adaptiveId, id: next.requestId, bodySha256: null }); complete = false;
+    }
+    controls();
+    if (binding.enabled && forStudy() && marker?.id !== lookedUp) void lookup();
+  } };
+}

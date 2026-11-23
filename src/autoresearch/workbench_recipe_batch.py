@@ -2,7 +2,7 @@
 
 from . import method_registry as registry, project_knowledge
 from . import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular
-from . import jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
+from . import fairlearn_hmda_adapter, jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
 from .contracts import fingerprint
 from .research_recipe import compile_recipe
 
@@ -12,6 +12,7 @@ PRIMARY_RECIPES = {
     jobshop_adapter.TOOL_ID: "jobshop-availability",
     m4_hourly_adapter.TOOL_ID: "m4-hourly-official-score",
     matbench_steels_adapter.TOOL_ID: "matbench-steels-published-score",
+    fairlearn_hmda_adapter.TOOL_ID: "fairlearn-hmda-saved-score",
 }
 SOURCE_REVIEW = "cited-document-source-review"
 

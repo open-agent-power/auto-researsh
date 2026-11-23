@@ -546,6 +546,40 @@ def _batch_source_download(project, state, action_id, source_id):
     return _source_download(project, state, result["receipt_snapshot_sha256"], source_id)
 
 
+def _verify_project_source_claim(project_binding, body):
+    from .source_claim_verification import verify_saved_source_claim
+
+    _require(type(body) is dict and set(body) == {"project_id", "snapshot_ref", "action_id", "selection_id", "claim"},
+             "INVALID_REQUEST", "Use one project, snapshot, saved source action and selection with the proposed claim.")
+    for key in ("project_id", "action_id", "selection_id"):
+        identifier(body[key], key)
+    _require(type(body["snapshot_ref"]) is str and re.fullmatch(r"[a-f0-9]{64}", body["snapshot_ref"]),
+             "INVALID_REQUEST", "Use a complete project snapshot identity.")
+    project, snapshot, _ = project_binding()
+    state = _bound_state(project, snapshot)
+    _require((state["id"], state["snapshot_ref"]) == (body["project_id"], body["snapshot_ref"]),
+             "STALE_STATE", "Use the current project snapshot for a saved source claim.")
+    action_id = body["action_id"]
+    artifact = snapshot_viewer._json(_artifact(project, state, action_id))
+    tool = artifact["tool_result"]
+    _require(tool["tool_id"] == method_registry.SOURCE, "ARTIFACT_NOT_AVAILABLE", "Choose a completed native source read.")
+    tool_result = tool["result"]
+    selection = next((item for item in tool_result["selections"] if item["id"] == body["selection_id"]), None)
+    _require(selection is not None and selection["locator"]["kind"] == "text_lines",
+             "INVALID_SOURCE_SELECTION", "Choose a saved text-line selection from the original action.")
+    source, digest = selection["source"], tool_result["receipt_snapshot_sha256"]
+    receipt, assets = _registered_receipt(project, state, digest)
+    binding = {key: body[key] for key in ("project_id", "snapshot_ref", "action_id", "selection_id")}
+    binding.update(receipt_snapshot_sha256=digest, source_id=source["id"], source_sha256=source["sha256"],
+                   locator=selection["locator"], exact_text_sha256=hashlib.sha256(selection["extraction"]["text"].encode()).hexdigest())
+    result = verify_saved_source_claim(state, artifact, receipt, assets[source["id"]], binding=binding, claim=body["claim"])
+    current, current_snapshot, _ = project_binding()
+    latest = _bound_state(current, current_snapshot)
+    _require((latest["id"], latest["snapshot_ref"]) == (state["id"], state["snapshot_ref"]),
+             "STALE_STATE", "The project changed while verifying the saved source claim.")
+    return result
+
+
 def _evidence_task_view(project, before):
     task = project.evidence_task()
     # An unread source proposal temporarily replaces the displayed next task.
@@ -669,6 +703,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/staged-feedback-plan-preview": "preview_staged_feedback_plan",
                             "/api/local-workbench/staged-feedback-plan": "save_staged_feedback_plan",
                             "/api/local-workbench/staged-feedback-plan-resume": "resume_staged_feedback_plan",
+                            "/api/local-workbench/verify-source-claim": "verify_saved_source_claim",
                             "/api/local-workbench/tabular-quality-registration": "register_tabular_quality_conditions",
                             "/api/local-workbench/advance-tabular-quality-feedback": "advance_tabular_quality_feedback",
                             "/api/local-workbench/quality-plan": "save_quality_plan",
@@ -716,6 +751,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                          "INVALID_REQUEST", "One bounded content length is required.")
                 length = int(lengths[0])
                 limit = MAX_LOCAL_EVIDENCE_REQUEST_BYTES if parsed.path == "/api/local-workbench/evidence" else MAX_LOCAL_REQUEST_BYTES
+                if parsed.path == "/api/local-workbench/verify-source-claim":
+                    limit = 8192
                 _require(0 < length <= limit, "INPUT_TOO_LARGE", "Local request exceeds the input limit.")
                 self.connection.settimeout(10)
                 self._request_body_read = True
@@ -723,7 +760,9 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 _require(len(raw) == length, "INVALID_REQUEST", "The complete request body was not received.")
                 body = _local_body(raw)
                 command = commands[parsed.path]
-                if command in ("model_advance", "model_plan_advance"):
+                if command == "verify_saved_source_claim":
+                    result = _verify_project_source_claim(binding, body)
+                elif command in ("model_advance", "model_plan_advance"):
                     _require(claude_executable is not None, "MODEL_DISABLED", "Host model selection was not enabled.")
                     result = getattr(local_workspace, command)(body, executable=claude_executable)
                 elif command in ("continue_research", "model_resume"):

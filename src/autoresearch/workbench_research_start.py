@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
+from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import method_registry as registry, grouped_quality_adapter as grouped
 from . import workbench_recipe_batch as recipe_batch
 from .contracts import ResearchError, canonical, fingerprint, identifier
@@ -19,8 +19,8 @@ SCHEMA = "local-workbench-research-start-v1"
 FIELDS = ("request_id", "question", "source", "authorization", "evidence", "knowledge_scope")
 MAX_PACKET_BYTES = 8 * 1024 * 1024
 MAX_START_BYTES = 12 * 1024 * 1024
-ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench}
-TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, grouped.TOOL_ID, registry.SOURCE}
+ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench, hmda.SOURCE_SCHEMA: hmda}
+TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, grouped.TOOL_ID, registry.SOURCE}
 READ_LIMIT = 8
 
 
@@ -55,7 +55,7 @@ def select_source(raw, expected_sha256):
             "evaluation_ref": registry.evaluation_ref(adapter.TOOL_ID), "source_schema": schema,
             "source_sha256": expected_sha256, "source_snapshot_sha256": verified["snapshot_sha256"],
             "domain_scope": verified["scope"], "basis": "reviewed_source_schema_and_native_packet_validation"}
-    return selection, verified["steel_folds"] if adapter is matbench else None
+    return selection, verified
 
 
 def authorize(body, selected):
@@ -86,6 +86,24 @@ def batch_body(body, intent):
             "mode": intent.get("mode", "adaptive"), "max_actions": intent["authorization"]["max_actions"],
             "allowed_methods": intent["authorization"]["effective_methods"], "source_receipt_sha256s": [],
             "knowledge_scope": body["knowledge_scope"], "evidence": body["evidence"]}
+
+
+def _hmda_followup(body, verified, grant):
+    scope = {"document_id": None, "source_sha256": hmda.VALIDATION_SHA}
+    require(body["knowledge_scope"] is None or body["knowledge_scope"] == scope,
+            "INVALID_SOURCE_SELECTION", "The HMDA holdout uses the archived validation record from its own split.")
+    evidence = body["evidence"]
+    if evidence is None and grant["max_actions"] > 1 and grant["max_evidence_reads"] > 0 and registry.SOURCE in grant["effective_methods"]:
+        evidence = {"sources": [{"id": "hmda-validation", "file_name": hmda.VALIDATION_FILE,
+                                  "bytes_base64": verified["archive_base64"][hmda.VALIDATION_FILE],
+                                  "url": hmda.STUDY_URL, "media_type": "text/plain",
+                                  "license_note": "Archived project validation record derived from the pinned public CFPB HMDA disclosure."}],
+                    "selections": [{"id": label, "source_id": "hmda-validation", "locator": {"kind": "text_lines", "value": lines}, "claim": claim}
+                                   for label, lines, claim in (
+                                       ("criteria", "2-19", "Archived validation metrics and the balanced-accuracy floor."),
+                                       ("selection", "166-172", "Chosen arm and inner model on the archived validation split."))],
+                    "remaining_questions": [hmda.REMAINING]}
+    return {**body, "knowledge_scope": scope, "evidence": evidence}
 
 
 def _save(manager, con, record):
@@ -192,16 +210,18 @@ def _check_completed(manager, record, intent):
 
 
 def prepare(manager, body, digest, raw):
-    selected, steel_folds = select_source(raw, body["source"]["sha256"])
+    selected, verified = select_source(raw, body["source"]["sha256"])
     grant = authorize(body, selected)
+    steel_folds = verified["steel_folds"] if selected["method_id"] == matbench.TOOL_ID else None
+    resolved = _hmda_followup(body, verified, grant) if selected["method_id"] == hmda.TOOL_ID else body
     batch_id = "research-start-batch-" + digest[:32]
     original = canonical(body).encode("utf-8")
     require(len(original) <= MAX_START_BYTES, "INPUT_TOO_LARGE", "Research start exceeds its bounded request size.")
     # Validate the exact inline evidence and user-facing question before a
     # project exists. A real project ID and version are bound after intake.
     preview = {"project_id": "project-" + "0" * 32, "state_version": 0, "batch_request_id": batch_id, "authorization": grant}
-    manager._recipe_batch_inputs(batch_body(body, preview))
-    return selected, grant, original, steel_folds
+    manager._recipe_batch_inputs(batch_body(resolved, preview))
+    return selected, grant, original, steel_folds, resolved
 
 
 def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, grant):
@@ -225,7 +245,7 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
 
 
 def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None):
-    selected, grant, original, steel_folds = prepared
+    selected, grant, original, steel_folds, resolved = prepared
     request_id = body["request_id"]
     batch_id = "research-start-batch-" + digest[:32]
     mode = "fixed" if adaptive_request_id is not None else "adaptive"
@@ -296,7 +316,7 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 require(managed.root == target, "WORKBENCH_CHANGED", "The start's original project binding changed.")
             manager._no_staged_switch(con, manager._active(con) if manager._active(con) != state["id"] else None)
             con.execute("INSERT OR REPLACE INTO metadata VALUES('active_project_id',?)", (state["id"],))
-        continued = manager._run_batch(batch_body(body, intent), recipe_run=True, start_request_id=request_id,
+        continued = manager._run_batch(batch_body(resolved, intent), recipe_run=True, start_request_id=request_id,
                                        expected_comparison_sha256=expected)
         saved = manager._read_batch_record(batch_id, expect_recipe=True)
         result = manager._response(COMMAND, request_id, state["id"], status=continued["status"],

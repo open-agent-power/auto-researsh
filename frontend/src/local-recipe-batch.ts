@@ -10,7 +10,7 @@ type Host = {
   methodTitle(id: string): string;
   encode(bytes: Uint8Array): string;
 };
-type ActionSummary = { text: string; sourceIds: string[] };
+type ActionSummary = { text: string; sourceIds: string[]; excerpts?: { label: string; text: string }[] };
 
 const object = (value: unknown): Obj => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Obj : {};
 const objects = (value: unknown): Obj[] => Array.isArray(value) ? value.map(object) : [];
@@ -60,12 +60,25 @@ function summarizeArtifact(artifact: Obj, actionId: string, resultSha: string, m
     throw Error("原行动工件身份不一致。");
   if (["research.source-selection", "p02.source-mapping-check"].includes(method)) {
     const selections = objects(result.selections);
-    return { text: `保存了 ${selections.length} 个原文选区。`, sourceIds: [...new Set(selections.map(selection => object(selection.source).id).filter(isId))] };
+    const excerpts = selections.slice(0, 4).flatMap(selection => {
+      const raw = string(object(selection.extraction).text), locator = object(selection.locator);
+      if (!raw) return [];
+      const text = raw.length <= 1600 ? raw : raw.slice(0, 1600) + "…";
+      return [{ label: `${string(object(selection.source).id)} · ${string(locator.value)}`, text }];
+    });
+    return { text: `保存了 ${selections.length} 个原文选区。`, excerpts,
+      sourceIds: [...new Set(selections.map(selection => object(selection.source).id).filter(isId))] };
   }
   if (method === "materials.matbench-steels-published-score") {
     const summary = object(result.summary), mae = object(object(summary.aggregates).mae), worst = objects(summary.worst_rows)[0];
     const discrepancy = worst ? `最大误差 ${numeric(worst.absolute_error_mpa)} MPa，样本 ${string(worst.row_id)}。` : "";
     return { text: `复算 ${count(summary.rows)} 条预测和 ${count(summary.verified_scores)} 项官方折内分数。五折 MAE ${numeric(mae.mean)} MPa。${discrepancy}`, sourceIds: [] };
+  }
+  if (method === "data.fairlearn-hmda-saved-score") {
+    const summary = object(result.summary), contrast = object(summary.validation_selected_contrast);
+    const change = (value: unknown): string => typeof value === "number" ? numeric(value * 100) + " 个百分点" : "未记录";
+    const femaleFNR = object(object(contrast.group_rate_deltas).female).false_negative_rate;
+    return { text: `复算 ${count(summary.test_rows)} 条留出预测。最大组间误差差距变化 ${change(contrast.equalized_odds_delta)}，平衡准确率变化 ${change(contrast.balanced_accuracy_delta)}，女性组漏判率变化 ${change(femaleFNR)}。`, sourceIds: [] };
   }
   return { text: progressFeedback(tool, false), sourceIds: [] };
 }
@@ -175,10 +188,15 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
           summary = host.read(path).then(artifact => summarizeArtifact(artifact, actionId, resultSha, method));
           summaries.set(path, summary);
         }
-        const { text, sourceIds } = await summary;
+        const { text, sourceIds, excerpts } = await summary;
         if (!item.isConnected) return;
         value.textContent = text;
         for (const source of sourceIds) value.after(link("下载保存原件 ↓", `${batchPath}/originals/${encodeURIComponent(actionId)}/${encodeURIComponent(source)}`));
+        if (excerpts?.length) {
+          const details = el("details", ""); details.append(el("summary", "", "查看已读原文"));
+          for (const excerpt of excerpts) details.append(el("p", "detail-note", excerpt.label), el("pre", "project-source-text", excerpt.text));
+          value.after(details);
+        }
       } catch {
         summaries.delete(path);
         value.textContent = "行动结果暂未读到，仍可下载原记录核对。";

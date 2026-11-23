@@ -7,12 +7,17 @@ import json
 import unittest
 
 import test_local_evidence as evidence_fixtures
+import test_local_workbench_http as http_fixtures
 from autoresearch.contracts import fingerprint
 from autoresearch.project_workbench import _projection
 from autoresearch.source_claim_verification import verify_saved_source_claim
 
 
 class SavedSourceClaimTests(unittest.TestCase):
+    serve = http_fixtures.LocalWorkbenchHTTPTests.serve
+    request = http_fixtures.LocalWorkbenchHTTPTests.request
+    session = http_fixtures.LocalWorkbenchHTTPTests.session
+
     def setUp(self):
         evidence_fixtures.LocalEvidenceTests.setUp(self)
         self.text = (
@@ -121,6 +126,22 @@ class SavedSourceClaimTests(unittest.TestCase):
             with self.subTest(claim=modification):
                 rejected = self.verify(claim={**claim, **modification})
                 self.assertEqual((rejected["reason"], rejected["span"]), ("invalid_claim", None))
+
+    def test_http_verifies_only_the_bound_active_saved_selection(self):
+        server = self.serve(local_workspace=self.manager, allow_local_actions=True)
+        route, headers = "/api/local-workbench/verify-source-claim", self.session(server)
+        binding = self.binding()
+        body = {key: binding[key] for key in ("project_id", "snapshot_ref", "action_id", "selection_id")}
+        body["claim"] = self.claim
+        code, verified = self.request(server, route, "POST", body, headers)
+        self.assertEqual((code, verified), (200, self.verify()))
+        for change, expected in (({"snapshot_ref": "0" * 64}, "STALE_STATE"), ({"selection_id": "missing"}, "INVALID_SOURCE_SELECTION"),
+                                 ({"source_id": "notes"}, "INVALID_REQUEST")):
+            code, rejected = self.request(server, route, "POST", {**body, **change}, headers)
+            self.assertGreaterEqual(code, 400)
+            self.assertEqual(rejected["code"], expected)
+        self.assertEqual(self.request(server, route, "POST", body, {})[0], 403)
+        self.assertEqual(self.project.status(), self.state)
 
     def assert_refused(self, result, field):
         self.assertEqual((result["status"], result["reason"], result.get("field"), result["span"]),

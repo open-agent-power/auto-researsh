@@ -13,6 +13,10 @@
 
 产品展示时应连同 `literal_phrase_match_only` 呈现结果。短语的前提、作用域、例外及否定是否完整，仍由独立科学或领域审定确认。这一接口只处理已保存且可重新精确提取的纯文本行选择。 [字段与错例](../../../tests/test_source_claim_verification.py)
 
+本机可写工作台开放 `POST /api/local-workbench/verify-source-claim`，沿用同源请求与 CSRF。正文最多 8 KiB，包含 `project_id`、`snapshot_ref`、`action_id`、`selection_id` 和 `claim`。主机从完成回执重建其余绑定，加载词面前后核对同一项目及快照。请求不记入研究动作或来源额度。
+
+在「研究推进」展开「开展下一步」和「补充资料与选区」，打开「核对已读原文中的期限」。390×844 的浏览器已用真实保存的 FMLA 原文验证三个请求。40 小时被驳回，8 小时匹配到同一句的 `eight hours`，合理改写等待字面条件。刷新前后的项目快照及预算一致。 [两条原始法规选区](p3-workbench-condition-claim-20261123.md)
+
 ## 复跑
 
 沿用两段固定 FMLA 原件，通过 Workbench 的原生注册和来源配方执行。新增的证据回执 GET 与其他三个读取端点共同形成可保存包。用相同根目录在另一进程重启，再重放五条写请求和复核，确认预算、快照及字节一致。命令与输入见先前 [Workbench 控制实验](p3-workbench-condition-claim-20261123.md)。

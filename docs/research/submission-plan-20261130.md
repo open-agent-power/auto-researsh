@@ -18,11 +18,9 @@
 
 ## 日期与提交依据
 
-以下外部日期和赛事要求沿用11月6日的核对记录，本次未重新查询。
+2026 年 11 月 23 日核对华为人才在线中国创新赛页面。同日 17:56 更新的官方赛程写明，报名于 **11 月 30 日**结束，初赛上传作品截止 **12 月 15 日 18:00（北京时间）**。本项目继续以 11 月 30 日作为团队准备目标。 [华为官方赛程](https://e.huawei.com/cn/talent/#/ict/innovation-details?zoneCode=027425&zoneId=98269700&compId=85132021&divisionName=%E4%B8%AD%E5%9B%BD%E5%8C%BA&type=C002) · [组织通知](https://chuangxin.dlut.edu.cn/info/1020/16867.htm)
 
-2026年11月30日为创新赛报名结束，12月进行初赛，确切作品提交日期尚未提供。11月30日是团队准备目标，作品提交节点仍须按后续正式通知确认。[组织通知](https://chuangxin.dlut.edu.cn/info/1020/16867.htm)
-
-赛题2初赛要求Word作品信息表，以及基于AgentArts构建与运行完整流程的Demo视频，初赛无Demo链接要求。国赛另要求在线可交互Demo地址、Agent设计文档、Skill/MCP说明（如有）及社区分享截图。最新版信息表模板仍待确认。[官网赛题要求](https://e.huawei.com/cn/talent/#/ict/innovation-details?zoneCode=027425&zoneId=98269700&compId=85132021&divisionName=%E4%B8%AD%E5%9B%BD%E5%8C%BA&type=C002)
+赛题 2 初赛要求提交 Word 作品信息收集表，在材料中展示基于 AgentArts 构建和运行的完整流程视频。初赛无需在线 Demo 链接。官网模板区列出赛题 2 的 Word 模板 `fileId=16769`，以及单独的总决赛答辩 PPT 版本。公开浏览器打开 Word 链接后返回系统错误，下载字节待核。 [赛题要求](https://e.huawei.com/cn/talent/#/ict/innovation-details?zoneCode=027425&zoneId=98269700&compId=85132021&divisionName=%E4%B8%AD%E5%9B%BD%E5%8C%BA&type=C002) · [赛题 2 初赛 Word 模板](https://e.huawei.com/cn/talent/backplatform/#/download?fileId=16769&edocId=M3T1A82N1317412811624698043)
 
 ## 当前研究与产品交付
 
@@ -87,4 +85,4 @@ AgentArts试接已恢复。中国站`cn-southwest-2`已扫码登录，在“开�
 
 目前使用证据只有代理工程试用及知情复看，两位真人完整使用和真人反馈引起的后续决定仍待取得。A64是四行工程样例，尚无真实多轮自主RSI、科学收益、效率改善或真实用户价值的对应证据。当前CLI计划接线的工程核对不等于新增真实CLI科研调用。
 
-AgentArts真实模型回流、计划采用、原项目迁入及完整工作台核对已完成，后续行动、报告及正式平台视频仍待逐段收口，不能据此宣称完整作品已具备提交条件。确切作品提交日期和最新版模板尚未确认，赛事外部依据仍限于11月6日冻结记录。
+AgentArts 真实模型回流、计划采用、原项目迁入及完整工作台核对已完成。后续行动、报告及正式平台视频仍待逐段收口。12 月 15 日 18:00 截止及赛题 2 模板链接已核对，模板字节和团队资料待接续。

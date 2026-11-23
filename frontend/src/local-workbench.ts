@@ -5,12 +5,14 @@ import { createStagedSuccessorPreviewPanel } from "./staged-successor-preview";
 import { createStagedSuccessorSavePanel } from "./staged-successor-save";
 import { createProjectPages, type ProjectOperation } from "./project-pages";
 import { createLocalEvidencePanel } from "./local-evidence";
+import { createLocalSourceClaimPanel } from "./local-source-claim";
 import { createLocalExperiencePanel } from "./local-experience";
 import { createLocalBatchPanel, continuationStopReason } from "./local-batch";
 import { createLocalModelPanel } from "./local-model";
 import { createLocalRecipePanel } from "./local-recipe";
 import { createLocalRecipeBatchPanel } from "./local-recipe-batch";
-import { createLocalResearchStart, ResearchStartError } from "./local-research-start";
+import { createLocalResearchStart, type StartRoute } from "./local-research-start";
+import { ResearchStartError } from "./research-original";
 import { createResearchDesignPanel } from "./research-design";
 import { progressFeedback, researcherFeedbackItems, sourceQuestionText } from "./project-view";
 
@@ -42,6 +44,7 @@ const methodNames: Record<string, string> = {
   "data.grouped-quality-profile": "查看零值与缺失集中于哪些组",
   "data.numeric-association": "查看数值字段与目标的关联",
   "materials.matbench-steels-published-score": "复算 Matbench 官方五折预测误差",
+  "data.fairlearn-hmda-saved-score": "复算 Fairlearn HMDA 留出误差和分组差距",
   "data.prediction-baseline": "比较保存预测与公平基线",
   "data.prediction-grouped": "核对各组的保存预测误差",
   "data.prediction-sensitivity": "核对移除样本或组后的比较变化",
@@ -893,6 +896,8 @@ export async function mountLocalWorkbench(): Promise<void> {
   const navigationBlocked = (): boolean => successorBlocked() || otherNavigationBlocked();
   const unknownExecution = (): boolean => items(context?.blockers).some(item => /UNKNOWN|NEEDS_REVIEW/.test(text(item.code, ""))) || current.execution_status === "unknown";
   const evidencePanel = createLocalEvidencePanel({ read, submit: body => submit(command("evidence", body)), announce });
+  const sourceClaimPanel = createLocalSourceClaimPanel({ verify: body => previewLocal("verify-source-claim", body) });
+  const evidenceOperations = el("div"); evidenceOperations.append(evidencePanel.element, sourceClaimPanel.element);
   const experiencePanel = createLocalExperiencePanel({ read, submit: (name, body, recover) => submit(recover
     ? { command: name, requestId: text(body.request_id, ""), body: JSON.stringify(body), uncertain: false, recoverExperience: true }
     : command(name, body)), canRecover: canRecoverExperience, announce,
@@ -912,6 +917,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     ? { command: "recipe-batch", requestId: text(body.request_id, ""), body: JSON.stringify(body), uncertain: false, recoverBatch: true }
     : command("recipe-batch", body)), canRecover: body => canRecoverBatch(body, "recipe-batch"), methodTitle: id => methodNames[id] ?? (id || "等待"), encode: base64 });
   const researchStart = createLocalResearchStart({ command: submitResearchStart, read: readResearchStart,
+    activate: async projectId => { await submit(command("select", { project_id: projectId })); },
     changed: controls, methodTitle: id => methodNames[id] ?? id, encode: base64, sha256,
     requestId: () => requestId("research-start") });
   const designPanel = createResearchDesignPanel({ read, submit: (name, body) => submit(command(name, body)), announce });
@@ -939,7 +945,7 @@ export async function mountLocalWorkbench(): Promise<void> {
   const feedbackPanel = createResearcherFeedbackPanel({ current: () => current, context: () => context, submit: body => submit(command("feedback", body)) });
   const workspacePages = createProjectPages(host, { shared: [message, pendingNotice, toolbar], management: [switching, createSection], researchStart: researchStart.element,
     planning: [planPanel.element, stagedSuccessorSave.element, stagedSuccessorPreview.element, stagedHypothesisPanel.element, modelPanel.planElement, modelPanel.improvementElement, recipePanel.effectiveElement, feedbackPanel.element], feedback: feedbackPanel.element,
-    operations: { action: runSection, evidence: evidencePanel.element, continuation: batchPanel.element, model: modelPanel.element, recipe: recipePanel.element },
+    operations: { action: runSection, evidence: evidenceOperations, continuation: batchPanel.element, model: modelPanel.element, recipe: recipePanel.element },
     agentArts: modelPanel.agentArtsElement, recipeBatch: recipeBatchPanel.element, design: designPanel.element, designLibrary: designPanel.libraryElement, experience: experiencePanel.element, reportButton, announce });
   function planContinuation(requestId = ""): Obj | undefined {
     return items(description.continuations).find(record => record.project_id === activeId() && record.record_status === "incomplete"
@@ -1276,15 +1282,15 @@ export async function mountLocalWorkbench(): Promise<void> {
     const value: unknown = await response.json(); if (!response.ok) throw Error("读取失败：" + text(obj(value).code, String(response.status)));
     return obj(value);
   }
-  async function readResearchStart(id: string): Promise<Obj | null> {
-    const response = await fetch(`/api/local-workbench/research-start/${encodeURIComponent(id)}.json`,
+  async function readResearchStart(id: string, kind = "research-start"): Promise<Obj | null> {
+    const response = await fetch(`/api/local-workbench/${kind}/${encodeURIComponent(id)}.json`,
       { cache: "no-store", signal: AbortSignal.timeout(15000) });
     const value = obj(await response.json());
     if (response.status === 404 && value.code === "ARTIFACT_NOT_FOUND") return null;
     if (!response.ok) throw Error("原运行读取失败。");
     return value;
   }
-  async function submitResearchStart(route: "research-start" | "research-start-resume" | "research-start-compare", body: Obj): Promise<Obj> {
+  async function submitResearchStart(route: StartRoute, body: Obj): Promise<Obj> {
     if (busy || description.enabled !== true) throw Error("工作台当前不能提交研究请求。");
     busy = true; controls();
     try {
@@ -1301,14 +1307,18 @@ export async function mountLocalWorkbench(): Promise<void> {
       finally { busy = false; controls(); }
     }
   }
-  async function previewLocal(name: "recipe-preview" | "plan-fact-check" | "staged-feedback-plan-preview", body: Obj): Promise<Obj> {
+  async function previewLocal(name: "recipe-preview" | "plan-fact-check" | "staged-feedback-plan-preview" | "verify-source-claim", body: Obj): Promise<Obj> {
     const response = await fetch("/api/local-workbench/" + name, {
       method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "Content-Type": "application/json", "X-AutoResearch-CSRF": text(description.csrf_token, "") },
       body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
     });
     const result = obj(await response.json());
-    if (!response.ok) throw Error((name === "recipe-preview" ? "外环核对失败：" : name === "plan-fact-check" ? "断言核对失败：" : "后续决策预览失败：") + text(result.code, String(response.status)));
+    if (!response.ok) {
+      const operation = { "recipe-preview": "外环核对", "plan-fact-check": "断言核对", "staged-feedback-plan-preview": "后续决策预览",
+        "verify-source-claim": "原文核对" }[name];
+      throw Error(operation + "失败（" + text(result.code, String(response.status)) + "）。");
+    }
     return result;
   }
   function candidates(): void {
@@ -1368,6 +1378,7 @@ export async function mountLocalWorkbench(): Promise<void> {
       current = {}; context = null;
       recipeBatchPanel.update(description, current);
       researchStart.update({}, current);
+      sourceClaimPanel.update({}, current);
       document.body.classList.add("saved-study-only");
       $("nav-project-title").textContent = "只读宿主";
       $("project-label").textContent = "只读保存记录";
@@ -1452,6 +1463,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     showPending();
     if (description.enabled !== true) announce("当前服务没有启用写入模式，不能提交本地命令。", true);
     researchStart.update(obj(description.research_start), current, items(description.pending_requests));
+    sourceClaimPanel.update(description, current);
     downloads(); controls();
   }
   async function submit(pending: Pending): Promise<Obj | null> {

@@ -1,11 +1,14 @@
-import { el, safeUrl } from "./dom";
+import { el } from "./dom";
+import { createLocalResearchSupply } from "./local-research-supply";
+import { readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
 type Marker = { id: string; bodySha256: string | null; comparisonId?: string };
-type StartRoute = "research-start" | "research-start-resume" | "research-start-compare";
+export type StartRoute = "research-start" | "research-start-resume" | "research-start-compare" | "research-start-supply" | "research-start-supply-resume";
 type Host = {
   command(route: StartRoute, body: Obj): Promise<Obj>;
-  read(id: string): Promise<Obj | null>;
+  read(id: string, kind?: "research-start-supply"): Promise<Obj | null>;
+  activate(projectId: string): Promise<void>;
   changed(): void;
   methodTitle(id: string): string;
   encode(bytes: Uint8Array): string;
@@ -13,19 +16,19 @@ type Host = {
   requestId(): string;
 };
 
-export class ResearchStartError extends Error {
-  constructor(message: string, readonly preflightRejected: boolean) { super(message); }
-}
-
 const key = "autoresearch.local-research-start.v1";
 const hashPattern = /^[0-9a-f]{64}$/;
 const requestPattern = /^[A-Za-z0-9_.:-]{1,160}$/;
-const localSourcePattern = /^(?:urn|local):[^\s]+$/;
 const object = (value: unknown): Obj => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Obj : {};
 const string = (value: unknown): string => typeof value === "string" ? value : "";
 const statuses: Record<string, string> = {
   completed: "已保存结果", waiting: "等待所需原件", limit_reached: "达到授权上限", blocked: "当前条件阻断",
   failed: "执行失败", needs_review: "原请求待核查", interrupted: "原运行中断", incomplete: "原运行待接续", preparing: "原请求已登记",
+};
+const sourceNames: Record<string, string> = {
+  "matbench-steels-published-source-v1": "Matbench 钢材评分包",
+  "fairlearn-hmda-saved-source-v1": "Fairlearn HMDA 留出预测包",
+  "tabular-quality-source-v1": "表格质量包",
 };
 
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
@@ -91,6 +94,9 @@ export function createLocalResearchStart(host: Host): {
   const comparisonNote = el("p", "detail-note"); comparisonNote.setAttribute("role", "status");
   compare.type = checkComparison.type = "button";
   actions.append(check, resume, compare, checkComparison, openResult); resultView.append(status, actions, comparisonNote); resultView.hidden = true; section.append(resultView);
+  const supply = createLocalResearchSupply({ submit: host.command, read: id => host.read(id, "research-start-supply"),
+    activate: host.activate, changed: host.changed, encode: host.encode, sha256: host.sha256, requestId: host.requestId });
+  section.append(supply.element);
 
   let config: Obj = {}, projectId = "", marker = readMarker(), record: Obj = {}, receipt: Obj = {};
   let busy = false, locked = true, recoverLocked = true, notFound = false, terminal = false, lookedUp = "", optionsKey = "", initialized = false;
@@ -98,7 +104,7 @@ export function createLocalResearchStart(host: Host): {
   const chosen = new Set<string>();
   const originalPending = (): boolean => !!marker && !terminal;
   const comparisonPending = (): boolean => !!marker?.comparisonId && !comparisonReceipt.project_id;
-  const pending = (): boolean => originalPending() || comparisonPending();
+  const pending = (): boolean => originalPending() || comparisonPending() || supply.pending();
   const recoverable = (): boolean => record.resumable === true || ["preparing", "incomplete", "interrupted"].includes(string(record.status));
 
   function store(next: Marker | null): void {
@@ -118,6 +124,12 @@ export function createLocalResearchStart(host: Host): {
     const batch = object(receipt.batch), steps = Array.isArray(batch.steps) ? batch.steps.map(object) : [];
     const stoppedForMissing = receipt.status === "waiting" && object(batch.stop).code === "MISSING_EVIDENCE"
       && steps.length > 0 && steps.every(step => step.status === "completed");
+    const authorization = object(receipt.authorization), usage = object(batch.usage), sourceScope = object(object(batch.knowledge).source_scope);
+    const canSupply = stoppedForMissing && Number(authorization.max_actions) > steps.length
+      && Number(authorization.max_evidence_reads) > Number(usage.evidence_reads);
+    supply.update({ adaptiveId: marker?.id ?? "", projectId: string(receipt.project_id), activeProjectId: projectId,
+      sourceSha256: string(sourceScope.source_sha256), requestId: string(record.supply_request_id),
+      enabled: terminal && config.supply_enabled === true && (canSupply || requestPattern.test(string(record.supply_request_id))) }, locked || busy, recoverLocked || busy);
     const comparable = config.compare_enabled === true && terminal && (receipt.status === "completed" || stoppedForMissing)
       && hashPattern.test(string(batch.comparison_sha256));
     compare.hidden = !comparable || !!comparisonReceipt.project_id;
@@ -131,19 +143,7 @@ export function createLocalResearchStart(host: Host): {
 
   async function attachment(): Promise<Obj | null> {
     const file = original.files?.[0]; if (!file) return null;
-    if (!file.size || file.size > 2.5 * 1024 * 1024) throw Error("请选择 2.5 MiB 内的非空原件。");
-    const locator = lines.value.trim(), [first, last = first] = locator.split("-").map(Number);
-    const declaredUrl = originalUrl.value.trim(), url = safeUrl(declaredUrl) ?? (localSourcePattern.test(declaredUrl) ? declaredUrl : null);
-    const licenseNote = license.value.trim(), claim = purpose.value.trim();
-    if (!url || !licenseNote || !claim || !Number.isSafeInteger(first) || !Number.isSafeInteger(last) || first < 1 || last < first || last - first >= 256)
-      throw Error("请填写出处、使用说明、核对目的和最多 256 行的原件选区。");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let decoded: string;
-    try { decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-    catch { throw Error("随附原件必须是 UTF-8 文本。"); }
-    if (last > decoded.split(/\r\n?|\n/).length) throw Error("选区超出了原件实际行数。");
-    return { sources: [{ id: "run-original", file_name: file.name, bytes_base64: host.encode(bytes), url, media_type: "text/plain", license_note: licenseNote }],
-      selections: [{ id: "run-selection", source_id: "run-original", locator: { kind: "text_lines", value: locator }, claim }], remaining_questions: [] };
+    return (await readResearchOriginal(file, { origin: originalUrl.value, license: license.value, lines: lines.value, purpose: purpose.value }, host.encode)).evidence;
   }
 
   function showReceipt(next: Obj): void {
@@ -294,7 +294,8 @@ export function createLocalResearchStart(host: Host): {
     if (!initialized) { editor.open = !projectId; initialized = true; }
     question.maxLength = Number(config.max_question_chars); capTools.max = String(config.max_tool_calls);
     capReads.max = String(config.max_evidence_reads); capActions.max = String(config.max_actions);
-    sourceHint.textContent = `支持 Matbench 钢材评分包和表格质量包。单包上限 ${Number(config.max_packet_bytes) / (1024 * 1024)} MiB。`;
+    const schemas = Array.isArray(config.source_schemas) ? config.source_schemas.map(string) : [];
+    sourceHint.textContent = `支持${schemas.map(schema => sourceNames[schema] ?? schema).join("、")}。单包上限 ${Number(config.max_packet_bytes) / (1024 * 1024)} MiB。`;
     note.textContent = "工作台会核验资料并选择配方，按反馈继续。最多使用上方授权次数。";
     const methods = Array.isArray(config.allowed_methods) ? config.allowed_methods.filter((id): id is string => typeof id === "string") : [];
     if (optionsKey !== JSON.stringify(methods)) {
@@ -308,7 +309,9 @@ export function createLocalResearchStart(host: Host): {
     }
     if (!marker) {
       const pendingStart = pendingRequests.filter(item => item.command === "research_start");
-      const id = pendingStart.length === 1 ? string(pendingStart[0].request_id) : "";
+      const pendingSupply = pendingRequests.filter(item => item.command === "research_supply");
+      const id = pendingSupply.length === 1 ? string(pendingSupply[0].adaptive_request_id)
+        : pendingStart.length === 1 ? string(pendingStart[0].request_id) : supply.parentId();
       if (requestPattern.test(id)) store({ id, bodySha256: null });
     }
     controls();
