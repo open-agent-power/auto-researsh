@@ -30,6 +30,14 @@ _NUMERAL_FRAGMENT = re.compile(
 _INTEGER = re.compile(r"(?:[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})\Z")
 _SENTENCE_END = re.compile(r"\r\n|[\r\n]|(?<=[.!?])(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bU\.S\.)[^\S\r\n]+(?=[A-Z(])")
 _EXCEPTION_BRANCH = re.compile(r"\b(?:unless|in\s+which\s+case)\b", re.I)
+_RELATIONS = {
+    "no later than": "lte", "not later than": "lte", "not to exceed": "lte", "does not exceed": "lte",
+    "no more than": "lte", "not more than": "lte", "at most": "lte", "within": "lte",
+    "no less than": "gte", "not less than": "gte", "at least": "gte",
+    "less than": "lt", "fewer than": "lt", "shorter than": "lt",
+    "more than": "gt", "longer than": "gt", "greater than": "gt", "exceeds": "gt",
+}
+_RELATION_PREFIX = re.compile(r"\b(" + "|".join(r"\s+".join(phrase.split()) for phrase in _RELATIONS) + r")\s+$", re.I)
 _SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 
 
@@ -130,13 +138,14 @@ def _phrase(value):
 
 
 def _claim_valid(claim):
-    if type(claim) is not dict or not CLAIM_FIELDS <= set(claim) <= CLAIM_FIELDS | {"after_quantity"}:
+    if type(claim) is not dict or not CLAIM_FIELDS <= set(claim) <= CLAIM_FIELDS | {"after_quantity", "relation"}:
         return False
     proposal = claim["proposal"]
     return (type(proposal) is list and len(proposal) == 2 and type(proposal[0]) is int
             and 0 <= proposal[0] <= MAX_AMOUNT and type(proposal[1]) is str and proposal[1] in _UNITS
             and all(type(claim[key]) is list and 1 <= len(claim[key]) <= 8 and all(map(_phrase, claim[key]))
                     for key in ("conditions", "claim_anchors"))
+            and ("relation" not in claim or type(claim["relation"]) is str and claim["relation"] in _RELATIONS.values())
             and ("after_quantity" not in claim or _phrase(claim["after_quantity"])))
 
 
@@ -206,7 +215,7 @@ def _verify_quantity(extraction, claim):
                 exception_uncertain = True
                 continue
             amount = _read_amount(match, sentence[:match.start()])
-            eligible.append((index, start, match, amount))
+            eligible.append((index, start, sentence, match, amount))
     decision = {"candidate_count": len(candidates), "eligible_candidate_ids": [item[0] for item in eligible]}
     if exception_uncertain:
         return {**_wait("exception_scope_unresolved"), **decision}
@@ -219,10 +228,22 @@ def _verify_quantity(extraction, claim):
     if len(eligible) != 1:
         return {**_wait("ambiguous_occurrence"), **decision, "quantity_matches_proposal": agrees,
                 "distinct_scoped_quantity_count": len(quantities)}
-    _, start, match, amount = eligible[0]
-    lo, hi = start + match.start(), start + match.end()
+    _, start, sentence, match, amount = eligible[0]
+    comparison = {}
     origin = extraction["start_char"]
-    return {**_wait("precise_occurrence"), **decision, "status": "supported" if agrees else "rejected",
+    if "relation" in claim:
+        marker = _RELATION_PREFIX.search(sentence[:match.start()])
+        if marker is None:
+            return {**_wait("duration_relation_unstated"), **decision}
+        phrase = " ".join(marker[1].casefold().split())
+        observed = _RELATIONS[phrase]
+        comparison = {"source_relation": observed, "relation_phrase": phrase, "relation_matches_proposal": observed == claim["relation"],
+                      "relation_text": sentence[marker.start():match.end()],
+                      "relation_source_span": [origin + start + marker.start(), origin + start + match.end()]}
+    relation_matches = comparison.get("relation_matches_proposal", True)
+    lo, hi = start + match.start(), start + match.end()
+    return {**_wait("precise_occurrence" if relation_matches else "duration_relation_mismatch"), **decision, **comparison,
+            "status": "supported" if agrees and relation_matches else "rejected",
             "quantity_matches_proposal": agrees, "quantity": amount, "raw": match.group(), "span": [lo, hi],
             "source_span": [origin + lo, origin + hi]}
 

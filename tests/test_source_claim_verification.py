@@ -110,6 +110,23 @@ class SavedSourceClaimTests(unittest.TestCase):
         self.assertEqual((second["status"], second["raw"]), ("supported", "one week"))
         self.assertEqual(self.project.status(), self.state)
 
+    def test_explicit_relation_distinguishes_quantities_with_the_same_value(self):
+        claim = {"proposal": [1, "week"], "conditions": ["on an oral request"],
+                 "claim_anchors": ["unless the next cycle starts less than"], "after_quantity": "after the request"}
+        right = self.verify("exception", claim={**claim, "relation": "lt"})
+        wrong = self.verify("exception", claim={**claim, "relation": "gte"})
+        unspecified = self.verify(claim={**self.claim, "relation": "lte"})
+        self.assertEqual((right["status"], right["source_relation"], right["relation_phrase"]), ("supported", "lt", "less than"))
+        start, end = right["relation_source_span"]
+        self.assertEqual(self.text[start:end], "less than one week")
+        self.assertEqual(right["relation_text"], self.text[start:end])
+        self.assertEqual((wrong["status"], wrong["reason"], wrong["quantity_matches_proposal"]),
+                         ("rejected", "duration_relation_mismatch", True))
+        self.assertFalse(wrong["relation_matches_proposal"])
+        self.assertEqual((unspecified["status"], unspecified["reason"], unspecified["span"]), ("waiting", "duration_relation_unstated", None))
+        self.assertNotIn("source_relation", self.verify("exception", claim=claim))
+        self.assertEqual(self.project.status(), self.state)
+
     def test_tamper_or_unknown_action_never_yields_a_citation(self):
         rewrites = {"locator": {"kind": "text_lines", "value": "3"},
                     **{key: "0" * 64 for key in ("snapshot_ref", "receipt_snapshot_sha256", "source_sha256", "exact_text_sha256")},
