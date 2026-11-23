@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from autoresearch.contracts import ResearchError
-from autoresearch.oks_source_entry import GovInfoEntry, _bounded_command, _check_scope
+from autoresearch.oks_source_entry import GovInfoEntry, _bounded_command, _check_scope, _matbench_scope
 
 
 class OKSApprovedSourceTests(unittest.TestCase):
@@ -21,6 +21,13 @@ class OKSApprovedSourceTests(unittest.TestCase):
                          "Does 47 CFR § 19.01 apply?", "What is § 19.01 of Volume 2?", "Is § 19.01 in Part 18?"):
             with self.subTest(question=question):
                 self.assertFalse(_check_scope(question, entry))
+
+    def test_matbench_scope_requires_dynamic_largest_steels_error(self):
+        self.assertTrue(_matbench_scope("What original describes the greatest Matbench steels error?"))
+        self.assertTrue(_matbench_scope("Matbench 钢材最大误差对应的原件是什么？"))
+        self.assertFalse(_matbench_scope("What original describes the greatest Matbench glass error?"))
+        self.assertFalse(_matbench_scope("Find the greatest Matbench steels error for mb-steels-101."))
+        self.assertFalse(_matbench_scope("Find the average Matbench steels error."))
 
     @unittest.skipUnless(os.name == "posix", "Local OKS runs on the reviewed POSIX host.")
     def test_process_stdout_boundary_and_timeout(self):

@@ -136,6 +136,13 @@ def _validate(record, request_id, digest):
     if "library" in intent:
         require(mode == "adaptive", "EVIDENCE_CHANGED", "A library intake must bind the original adaptive study.")
         library_start.validate_metadata(intent["library"], request_id=request_id, question=intent["question"], selected=intent["selection"])
+    descriptor = intent.get("deferred_matbench")
+    matbench_library = library_start.matbench_library(intent.get("library"))
+    require(mode == "fixed" or matbench_library == (descriptor is not None), "EVIDENCE_CHANGED",
+            "The original adaptive Matbench grant must bind its admitted archives.")
+    if descriptor is not None:
+        require(intent["selection"]["method_id"] == matbench.TOOL_ID and descriptor == library_start.deferred_binding(digest),
+                "EVIDENCE_CHANGED", "The saved Matbench archive binding differs from its native intake.")
     return intent
 
 
@@ -154,6 +161,7 @@ def _check_links(con, record, intent):
         require(primary["status"] == "completed" and parent.get("mode", "adaptive") == "adaptive"
                 and primary.get("comparison_request_id") == intent["request_id"]
                 and intent["selection"] == parent["selection"] and intent["authorization"] == parent["authorization"]
+                and ("deferred_matbench" in intent) == ("deferred_matbench" in parent)
                 and intent["comparison_sha256"] == primary["result"]["batch"]["comparison_sha256"],
                 "EVIDENCE_CHANGED", "The companion's original adaptive grant differs.")
     if companion_id:
@@ -161,6 +169,7 @@ def _check_links(con, record, intent):
         require(intent.get("mode", "adaptive") == "adaptive" and companion.get("mode") == "fixed"
                 and companion.get("adaptive_request_id") == intent["request_id"]
                 and companion["selection"] == intent["selection"] and companion["authorization"] == intent["authorization"]
+                and ("deferred_matbench" in companion) == ("deferred_matbench" in intent)
                 and companion["comparison_sha256"] == record["result"]["batch"]["comparison_sha256"],
                 "EVIDENCE_CHANGED", "The saved adaptive start no longer matches its companion.")
 
@@ -168,6 +177,12 @@ def _check_links(con, record, intent):
 def _input_folder(manager, digest):
     require(type(digest) is str and re.fullmatch(r"[a-f0-9]{64}", digest), "EVIDENCE_CHANGED", "Saved start digest changed.")
     return safe_path(manager.root / "inputs" / digest)
+
+
+def _load_deferred_matbench(manager, intent):
+    descriptor = intent.get("deferred_matbench")
+    if descriptor is not None:
+        return library_start.load_matbench_assets(_input_folder(manager, intent["request_sha256"]), descriptor)
 
 
 def _batch_owner_key(batch_id):
@@ -249,6 +264,7 @@ def _project_for_intent(manager, intent, body):
 
 
 def _check_completed(manager, record, intent):
+    _load_deferred_matbench(manager, intent)
     result = record.get("result")
     require(type(result) is dict and result.get("project_id") == intent["project_id"]
             and result.get("selection") == intent["selection"] and result.get("authorization") == intent["authorization"]
@@ -310,7 +326,7 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
 
 
 def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None,
-          library=None, writer_held=False):
+          library=None, writer_held=False, matbench_assets=None):
     selected, grant, original, steel_folds, resolved = prepared
     request_id = body["request_id"]
     batch_id = "research-start-batch-" + digest[:32]
@@ -319,6 +335,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
         require(mode == "adaptive", "INVALID_REQUEST", "A library intake binds the original adaptive study.")
         library_start.validate_metadata(library, request_id=request_id, question=body["question"], selected=selected)
         library_start.check_original(body, library)
+    matbench_library = library_start.matbench_library(library)
+    require(matbench_assets is None or matbench_library, "INVALID_REQUEST", "Only an approved Matbench library may attach these archives.")
     with nullcontext() if writer_held else manager._writer():
         with manager._connect() as con:
             old = manager._old(con, body, digest)
@@ -346,6 +364,10 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                         "A comparable fixed run requires the adaptive study's original implementation.")
             folder = _input_folder(manager, digest)
             if old is None:
+                admitted = _load_deferred_matbench(manager, parent["intent"]) if parent is not None else matbench_assets
+                require(not matbench_library or admitted is not None, "EVIDENCE_CHANGED",
+                        "The approved Matbench archives must be available before native intake.")
+                deferred = library_start.deferred_binding(digest) if admitted is not None else None
                 manager._no_staged_switch(con, manager._active(con))
                 require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import','research_start')").fetchone()[0] < max_projects,
                         "PROJECT_LIMIT", "The shared workbench project limit is exhausted.")
@@ -356,6 +378,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 folder.mkdir(parents=True, exist_ok=True)
                 write_bytes_once(safe_path(folder / "source.json"), raw)
                 write_bytes_once(safe_path(folder / "start-request.json"), original)
+                if deferred is not None:
+                    library_start.persist_matbench_assets(folder, deferred, admitted)
                 intent = {"request_id": request_id, "request_sha256": digest, "question": body["question"],
                           "selection": selected, "authorization": grant, "batch_request_id": batch_id,
                           "project_id": None, "state_version": None, "runtime": runtime, "mode": mode}
@@ -363,6 +387,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                     intent.update(adaptive_request_id=adaptive_request_id, comparison_sha256=expected)
                 if library is not None:
                     intent["library"] = library
+                if deferred is not None:
+                    intent["deferred_matbench"] = deferred
                 record = manager._accept(con, body, digest, COMMAND, intent)
                 record["schema_version"] = SCHEMA
                 _save(manager, con, record)
@@ -371,6 +397,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                     _save(manager, con, parent)
             else:
                 record = old
+                _load_deferred_matbench(manager, intent)
+                deferred = intent.get("deferred_matbench")
                 require(intent["runtime"] == runtime, "CODE_CHANGED", "An unfinished start requires its original implementation.")
                 require(intent["selection"] == selected and intent["authorization"] == grant
                         and _read_source(safe_path(folder / "source.json"), selected) == raw
@@ -393,8 +421,9 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 require(managed.root == target, "WORKBENCH_CHANGED", "The start's original project binding changed.")
             manager._no_staged_switch(con, manager._active(con) if manager._active(con) != state["id"] else None)
             con.execute("INSERT OR REPLACE INTO metadata VALUES('active_project_id',?)", (state["id"],))
+        deferred_options = {"deferred_matbench": deferred} if deferred is not None else {}
         continued = manager._run_batch(batch_body(resolved, intent), recipe_run=True, start_request_id=request_id,
-                                       expected_comparison_sha256=expected)
+                                       expected_comparison_sha256=expected, **deferred_options)
         saved = manager._read_batch_record(batch_id, expect_recipe=True)
         result = manager._response(COMMAND, request_id, state["id"], status=continued["status"],
                                    selection=selected, authorization=grant, batch_request_id=batch_id, batch=continued["batch"])
@@ -417,6 +446,8 @@ def read_record(manager, request_id):
         original_body(manager, record)
     if record["status"] == "completed":
         _check_completed(manager, record, intent)
+    else:
+        _load_deferred_matbench(manager, intent)
     return record
 
 

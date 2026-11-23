@@ -5,15 +5,19 @@ from binascii import Error as Base64Error
 from hashlib import sha256
 import re
 
-from . import tabular_quality_adapter as tabular
+from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from .contracts import ResearchError, canonical, fingerprint, identifier
-from .research_project import require
+from .oks_source_entry import MATBENCH_PACKET_LIMIT, MATBENCH_SCHEMA, MatbenchEntry, MatbenchOriginalAssets
+from .research_project import require, safe_path, write_bytes_once
+from .source_evidence_adapter import _read_file
 
 
 COMMAND = "research_start_library"
 SCHEMA = "local-workbench-research-start-library-v1"
 MAX_REQUEST_BYTES = 8192
 FIELDS = {"request_id", "question", "entry_id", "authorization"}
+MATBENCH_ORIGINAL_FILE = "matbench-original-v3.json"
+MATBENCH_COMPANION_FILE = "matbench-steel-strength.json.gz"
 _SHA256 = re.compile(r"[a-f0-9]{64}\Z")
 
 
@@ -24,9 +28,15 @@ def _sha(value):
 def discover(catalog):
     if catalog is None:
         return []
-    return [{"entry_id": key, "label": f"GovInfo CFR {item.edition}, Title {item.title}, § {item.section}",
-             "scope": {"edition": item.edition, "title": item.title, "volume": item.volume, "section": item.section}}
-            for key, item in sorted(catalog.entries.items())]
+    entries = []
+    for key, item in sorted(catalog.entries.items()):
+        if isinstance(item, MatbenchEntry):
+            descriptor = {"label": "Matbench steels · Citrine v3", "scope": {"dataset": matbench.SCOPE["dataset"], "source": "citrine-v3"}}
+        else:
+            descriptor = {"label": f"GovInfo CFR {item.edition}, Title {item.title}, § {item.section}",
+                          "scope": {"edition": item.edition, "title": item.title, "volume": item.volume, "section": item.section}}
+        entries.append({"entry_id": key, **descriptor})
+    return entries
 
 
 def _request(body):
@@ -60,21 +70,20 @@ def validate_metadata(value, *, request_id, question, selected):
     _metadata_error(request["request_id"] == request_id and request["question"] == question
                     and digest == value["request_sha256"])
     receipt = value["resolution"]
-    _metadata_error(type(receipt) is dict and set(receipt) == {"schema_version", "entry_id", "question", "oks_version",
-                    "lookup_limit_per_channel", "lookup_count", "status", "source", "reviewed_recipes", "resolution_sha256"})
-    _metadata_error(receipt["schema_version"] == "local-oks-source-resolution-v1" and receipt["status"] == "ready"
-                    and receipt["entry_id"] == request["entry_id"] and receipt["question"] == question
+    _metadata_error(type(receipt) is dict)
+    is_matbench = receipt.get("schema_version") == MATBENCH_SCHEMA
+    source_fields = {"raw_reference", "native_packet", "original", "companion"} if is_matbench else {"source"}
+    _metadata_error(set(receipt) == {"schema_version", "entry_id", "question", "oks_version", "lookup_limit_per_channel",
+                    "lookup_count", "status", "reviewed_recipes", "resolution_sha256"} | source_fields)
+    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA}
+                    and receipt["status"] == "ready" and receipt["entry_id"] == request["entry_id"] and receipt["question"] == question
                     and receipt["lookup_count"] == 1 and receipt["lookup_limit_per_channel"] == 4
                     and _sha(receipt["resolution_sha256"])
                     and fingerprint({key: item for key, item in receipt.items() if key != "resolution_sha256"}) == receipt["resolution_sha256"])
-    source = receipt["source"]
-    _metadata_error(type(source) is dict and set(source) == {"archive_url", "archive_sha256", "section", "quote", "source_sha256",
-                    "uri", "locator", "native_packet_sha256"}
-                    and all(_sha(source[key]) for key in ("archive_sha256", "source_sha256", "native_packet_sha256"))
-                    and source["native_packet_sha256"] == selected["source_sha256"]
-                    and type(source["quote"]) is str and 1 <= len(source["quote"]) <= 60_000
-                    and type(source["archive_url"]) is str and type(source["uri"]) is str
-                    and source["locator"] == {"kind": "text_lines", "value": "1"})
+    if is_matbench:
+        _validate_matbench_resolution(receipt, selected)
+    else:
+        _validate_govinfo_resolution(receipt["source"], selected)
     recipes = receipt["reviewed_recipes"]
     _metadata_error(type(recipes) is list and len(recipes) == 2
                     and all(type(item) is dict and set(item) == {"recipe_id", "uri", "card_sha256", "rank"}
@@ -83,13 +92,75 @@ def validate_metadata(value, *, request_id, question, selected):
                     and recipes[0]["recipe_id"] == selected["recipe_id"] and recipes[1]["recipe_id"] == "cited-document-source-review")
 
 
+def _validate_govinfo_resolution(source, selected):
+    _metadata_error(type(source) is dict and set(source) == {"archive_url", "archive_sha256", "section", "quote", "source_sha256",
+                    "uri", "locator", "native_packet_sha256"}
+                    and all(_sha(source[key]) for key in ("archive_sha256", "source_sha256", "native_packet_sha256"))
+                    and source["native_packet_sha256"] == selected["source_sha256"]
+                    and type(source["quote"]) is str and 1 <= len(source["quote"]) <= 60_000
+                    and type(source["archive_url"]) is str and type(source["uri"]) is str
+                    and source["locator"] == {"kind": "text_lines", "value": "1"})
+
+
+def _validate_matbench_resolution(receipt, selected):
+    packet, reference = receipt["native_packet"], receipt["raw_reference"]
+    _metadata_error(selected["method_id"] == matbench.TOOL_ID
+                    and type(packet) is dict and set(packet) == {"sha256", "source_snapshot_sha256", "bytes"}
+                    and packet["sha256"] == selected["source_sha256"] and packet["source_snapshot_sha256"] == selected["source_snapshot_sha256"]
+                    and type(packet["bytes"]) is int and 1 <= packet["bytes"] <= MATBENCH_PACKET_LIMIT
+                    and type(reference) is dict and set(reference) == {"uri", "sha256"} and _sha(reference["sha256"])
+                    and type(reference["uri"]) is str and reference["uri"].startswith("oks://raw/"))
+    _metadata_error(receipt["original"] == {"sha256": citrine.CITRINE_SHA, "url": citrine.CITRINE, "bytes": citrine.CITRINE_BYTES}
+                    and receipt["companion"] == {"sha256": citrine.COMPANION_SHA, "url": citrine.COMPANION, "bytes": citrine.COMPANION_BYTES})
+
+
+def matbench_library(metadata):
+    return metadata is not None and metadata["resolution"]["schema_version"] == MATBENCH_SCHEMA
+
+
+def deferred_binding(intake_sha256):
+    _metadata_error(_sha(intake_sha256))
+    return {"intake_sha256": intake_sha256, "original_sha256": citrine.CITRINE_SHA, "companion_sha256": citrine.COMPANION_SHA}
+
+
+def _verify_assets(assets):
+    _metadata_error(isinstance(assets, MatbenchOriginalAssets))
+    try:
+        citrine.require_originals(assets.companion, assets.original)
+    except ValueError:
+        _metadata_error(False)
+
+
+def persist_matbench_assets(input_folder, descriptor, assets):
+    _metadata_error(descriptor == deferred_binding(input_folder.name))
+    _verify_assets(assets)
+    write_bytes_once(safe_path(input_folder / MATBENCH_ORIGINAL_FILE), assets.original)
+    write_bytes_once(safe_path(input_folder / MATBENCH_COMPANION_FILE), assets.companion)
+
+
+def load_matbench_assets(input_folder, descriptor):
+    """Read only the exact approved retained assets for a native intake."""
+    _metadata_error(descriptor == deferred_binding(input_folder.name))
+    try:
+        assets = MatbenchOriginalAssets(_read_file(safe_path(input_folder / MATBENCH_ORIGINAL_FILE), citrine.CITRINE_BYTES),
+                                         _read_file(safe_path(input_folder / MATBENCH_COMPANION_FILE), citrine.COMPANION_BYTES))
+    except (OSError, ResearchError):
+        _metadata_error(False)
+    _verify_assets(assets)
+    return assets
+
+
 def check_original(body, metadata):
     """Tie the recorded library resolution to the exact sealed native input."""
     request, resolution = metadata["request"], metadata["resolution"]
-    original = resolution["source"]
     _metadata_error(body["request_id"] == request["request_id"] and body["question"] == request["question"]
-                    and body["authorization"] == request["authorization"]
-                    and body["source"]["sha256"] == original["native_packet_sha256"]
+                    and body["authorization"] == request["authorization"])
+    if matbench_library(metadata):
+        _metadata_error(body["source"]["sha256"] == resolution["native_packet"]["sha256"] and body["evidence"] is None
+                        and body["knowledge_scope"] == {"document_id": None, "source_sha256": citrine.CITRINE_SHA})
+        return
+    original = resolution["source"]
+    _metadata_error(body["source"]["sha256"] == original["native_packet_sha256"]
                     and body["knowledge_scope"] == {"document_id": None, "source_sha256": original["source_sha256"]})
     evidence = body["evidence"]
     _metadata_error(type(evidence) is dict and type(evidence.get("sources")) is list and len(evidence["sources"]) == 1
@@ -117,6 +188,8 @@ def start(manager, body, *, catalog):
     request_id = body["request_id"]
     with manager._writer():
         with manager._connect(readonly=True) as con:
+            require(native.batch_owner(con, request_id) is None, "IDEMPOTENCY_CONFLICT",
+                    "This ID belongs to an original native child batch.")
             row = con.execute("SELECT command FROM requests WHERE id=?", (request_id,)).fetchone()
             if row is None and native.batch_owner(con, request_id) is not None:
                 raise native.PreflightRejected("IDEMPOTENCY_CONFLICT", "This identifier is reserved for a saved study batch.")
@@ -132,8 +205,12 @@ def start(manager, body, *, catalog):
         if catalog is None:
             raise native.PreflightRejected("RESEARCH_LIBRARY_DISABLED", "The host has not enabled a research library catalog.")
         try:
+            is_matbench = isinstance(catalog.entries.get(body["entry_id"]), MatbenchEntry)
             native.authorize({"authorization": body["authorization"], "evidence": {}, "knowledge_scope": None},
-                             {"method_id": tabular.TOOL_ID})
+                             {"method_id": matbench.TOOL_ID if is_matbench else tabular.TOOL_ID})
+            if is_matbench:
+                require(body["authorization"]["max_actions"] == 2, "METHOD_NOT_AUTHORIZED",
+                        "This approved Matbench entry requires one score and one source action in the same grant.")
             resolved = catalog.resolve(entry_id=body["entry_id"], question=body["question"])
         except ResearchError as error:
             raise native.PreflightRejected(error.code, str(error)) from error
@@ -141,4 +218,5 @@ def start(manager, body, *, catalog):
             return {"schema_version": SCHEMA, "command": COMMAND, "request_id": request_id, "project_id": None,
                     "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolved.receipt}
         metadata = {"request": body, "request_sha256": digest, "resolution": resolved.receipt}
-        return manager._start_research(resolved.start_body(request_id, body["authorization"]), library=metadata, writer_held=True)
+        return manager._start_research(resolved.start_body(request_id, body["authorization"]), library=metadata,
+                                       writer_held=True, matbench_assets=resolved.matbench_assets)

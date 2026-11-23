@@ -3720,7 +3720,7 @@ class LocalWorkbench:
     def start_research_library(self, body, *, catalog):
         return research_library.start(self, body, catalog=catalog)
 
-    def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False):
+    def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False, matbench_assets=None):
         try:
             digest = _body(body, research_start.FIELDS)
             entry = body["source"]
@@ -3735,7 +3735,8 @@ class LocalWorkbench:
             raise research_start.PreflightRejected(error.code, str(error)) from error
         return research_start.start(self, body, digest, raw, prepared,
                                     identity=research_start_boot_identity, max_projects=MAX_PROJECTS,
-                                    adaptive_request_id=adaptive_request_id, library=library, writer_held=writer_held)
+                                    adaptive_request_id=adaptive_request_id, library=library, writer_held=writer_held,
+                                    matbench_assets=matbench_assets)
 
     def research_start_record(self, request_id):
         return research_supply.add_link(self, research_start.read_record(self, request_id))

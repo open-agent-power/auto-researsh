@@ -153,6 +153,15 @@ class LocalResearchLibraryTests(unittest.TestCase):
         self.assertEqual(self.catalog.calls, [(ENTRY, QUESTION)])
         self.assertEqual(len(self.manager.describe()["projects"]), 1)
 
+    def test_reserved_native_child_id_stops_before_catalog_lookup(self):
+        child_id = "research-start-batch-" + "7" * 32
+        with self.manager._writer(), self.manager._connect() as con:
+            native.reserve_batch(con, "unpublished-original", child_id)
+        status, error = self.start(request_id=child_id)
+        self.assertEqual((status, error["code"]), (409, "IDEMPOTENCY_CONFLICT"))
+        self.assertEqual(self.catalog.calls, [])
+        self.assertEqual(self.manager.describe()["projects"], [])
+
     def test_duplicate_before_acceptance_cannot_repeat_lookup(self):
         entered, release = Event(), Event()
         original = self.catalog.resolve

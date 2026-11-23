@@ -1,4 +1,4 @@
-"""Resolve an approved GovInfo entry with real local OKS before native research start."""
+"""Resolve approved source entries with real local OKS before native research start."""
 
 from base64 import b64encode
 from dataclasses import dataclass
@@ -11,7 +11,8 @@ import subprocess
 from time import monotonic
 from xml.etree import ElementTree
 
-from . import tabular_quality_adapter as tabular, workbench_recipe_batch as recipes, workbench_research_start as start
+from . import matbench_citrine as citrine, matbench_original_locator as locator, matbench_steels_adapter as matbench
+from . import tabular_quality_adapter as tabular, workbench_recipe_batch as recipes
 from .contracts import ResearchError, fingerprint, identifier
 from .research_project import require
 from .research_recipe import parse_json
@@ -27,6 +28,9 @@ MAX_CARD_BYTES = 32_768
 MAX_CATALOG_BYTES = 128 * 1024
 TIMEOUT_SECONDS = 20
 _SCHEMA = "local-oks-source-resolution-v1"
+MATBENCH_SCHEMA = "local-oks-matbench-source-resolution-v1"
+MATBENCH_RAW_HEADING = "# Matbench steels published score and original Citrine record"
+MATBENCH_PACKET_LIMIT = 5_100_000
 _SECTION = re.compile(r"(?<![\w.])\d{1,4}\.\d+(?![\d.])(?:[ \t]*\([a-z0-9]+\))*", re.I)
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
 _TITLE = re.compile(r"\btitle\s+(\d+)\b", re.I)
@@ -75,10 +79,30 @@ class GovInfoEntry:
 
 
 @dataclass(frozen=True)
+class MatbenchEntry:
+    native_packet_path: str
+    native_packet_sha256: str
+    original_path: str
+    original_sha256: str
+    companion_path: str
+    companion_sha256: str
+    raw_reference_path: str
+    raw_reference_sha256: str
+    recipe_cards: tuple[RecipeCard, ...]
+
+
+@dataclass(frozen=True)
+class MatbenchOriginalAssets:
+    original: bytes
+    companion: bytes
+
+
+@dataclass(frozen=True)
 class Resolution:
     receipt: dict
     materials: dict | None = None
     raw_recall: dict | None = None
+    matbench_assets: MatbenchOriginalAssets | None = None
 
     def start_body(self, request_id, authorization):
         """Prepare the existing start contract for an explicit caller-supplied grant."""
@@ -93,6 +117,13 @@ def _check_scope(question, entry):
     explicit = ((_YEAR, entry.edition), (_TITLE, entry.title), (_CFR_TITLE, entry.title),
                 (_VOLUME, entry.volume), (_PART, entry.section.split(".")[0]))
     return sections == {entry.section} and all(set(pattern.findall(question)) <= {str(value)} for pattern, value in explicit)
+
+
+def _matbench_scope(question):
+    return (re.search(r"\bmatbench[_ -](?:steels?\b|钢材)", question, re.I) is not None
+            and re.search(r"\b(?:maximum|largest|greatest|worst)\b|最大", question, re.I) is not None
+            and re.search(r"\berror\b|误差", question, re.I) is not None
+            and re.search(r"\bmb-steels-[0-9]+\b", question, re.I) is None)
 
 
 def _bounded_command(args, cwd, *, byte_limit):
@@ -155,10 +186,18 @@ class LocalOKSSourceCatalog:
             for name, item in record["entries"].items():
                 identifier(name, "entry_id")
                 cards = tuple(RecipeCard(**card) for card in item["recipe_cards"])
-                entry = GovInfoEntry(**{**item, "recipe_cards": cards})
-                require(all(type(value) is int and 1 <= value <= 2099 for value in (entry.edition, entry.title, entry.volume))
-                        and type(entry.section) is str and re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,12}", entry.section) is not None,
-                        "OKS_INVALID_CATALOG", "The approved GovInfo coordinate is malformed.")
+                fields = {**item, "recipe_cards": cards}
+                kind = fields.pop("kind", "govinfo")
+                if kind == "matbench-steels":
+                    entry = MatbenchEntry(**fields)
+                    require(entry.original_sha256 == citrine.CITRINE_SHA and entry.companion_sha256 == citrine.COMPANION_SHA,
+                            "OKS_INVALID_CATALOG", "Matbench only admits the exact reviewed original and companion.")
+                else:
+                    require(kind == "govinfo", "OKS_INVALID_CATALOG", "Choose a reviewed catalog entry kind.")
+                    entry = GovInfoEntry(**fields)
+                    require(all(type(value) is int and 1 <= value <= 2099 for value in (entry.edition, entry.title, entry.volume))
+                            and type(entry.section) is str and re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,12}", entry.section) is not None,
+                            "OKS_INVALID_CATALOG", "The approved GovInfo coordinate is malformed.")
                 entries[name] = entry
         except (KeyError, TypeError, ValueError):
             raise ResearchError("OKS_INVALID_CATALOG", "Malformed approved catalog entry.") from None
@@ -219,42 +258,39 @@ class LocalOKSSourceCatalog:
         entry = self.entries.get(entry_id)
         if entry is None:
             return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNKNOWN"})
-        if not _check_scope(question, entry):
+        is_matbench = isinstance(entry, MatbenchEntry)
+        if is_matbench:
+            receipt["schema_version"] = MATBENCH_SCHEMA
+            if not _matbench_scope(question):
+                return Resolution({**receipt, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH",
+                                   "required_dataset": matbench.SCOPE["dataset"]})
+        elif not _check_scope(question, entry):
             return Resolution({**receipt, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH",
                                "required_section": entry.section})
         recall = None
         try:
             receipt["lookup_count"] = 1
             recall = self._recall(question)
-            return self._resolved(entry, receipt, recall)
+            return (self._resolved_matbench if is_matbench else self._resolved)(entry, receipt, recall)
         except ResearchError as error:
             return Resolution({**receipt, "status": "waiting", "code": error.code}, raw_recall=recall)
         except (OSError, ValueError, ElementTree.ParseError):
             return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNAVAILABLE"}, raw_recall=recall)
 
     def _resolved(self, entry, receipt, recall):
+        from .workbench_research_start import MAX_PACKET_BYTES
+
         matches = [item for item in recall["episodic"] if _hit("episodic", item, entry.raw_path)
                    and item.get("type") == "raw" and item.get("source_path") == entry.raw_path]
         require(len(matches) == 1, "OKS_SOURCE_MISSING", "OKS did not return the exact authorized Raw excerpt.")
         raw, quote = self._original(entry, matches[0])
-        packet = self._file(entry.native_packet_path, entry.native_packet_sha256, start.MAX_PACKET_BYTES)
+        packet = self._file(entry.native_packet_path, entry.native_packet_sha256, MAX_PACKET_BYTES)
         native = tabular.load_source(packet)
         require(native["spec"]["source_url"] == entry.archive_url
                 and native["spec"]["provenance"]["origin_sha256"] == entry.archive_sha256,
                 "OKS_WRONG_PACKET", "The native source packet belongs to a different archive.")
         primary = recipes.PRIMARY_RECIPES[tabular.TOOL_ID]
-        require(tuple(card.recipe_id for card in entry.recipe_cards) == (primary, recipes.SOURCE_REVIEW),
-                "OKS_RECIPE_UNREVIEWED", "Only the two reviewed native dispatch references may be used.")
-        references = []
-        for card in entry.recipe_cards:
-            hits = [hit for hit in recall["knowledge"] if _hit("knowledge", hit, card.wiki_path)
-                    and hit.get("type") == "strategy" and hit.get("slug") == card.recipe_id]
-            require(len(hits) == 1, "OKS_RECIPE_MISSING", "OKS did not return the reviewed native recipe reference.")
-            content = self._file(card.wiki_path, card.sha256, MAX_CARD_BYTES, "wiki").decode()
-            require(card.recipe_id in content and type(hits[0].get("body_preview")) is str
-                    and card.recipe_id in hits[0]["body_preview"] and hits[0]["body_preview"].strip() in content,
-                    "OKS_RECIPE_CHANGED", "The returned recipe text differs from its approved local card.")
-            references.append({"recipe_id": card.recipe_id, "uri": hits[0]["uri"], "card_sha256": card.sha256, "rank": hits[0]["rank"]})
+        references = self._matched_recipes(entry.recipe_cards, recall, primary)
         source_id = receipt["entry_id"]
         locator = {"kind": "text_lines", "value": "1"}
         material = {"source": {"sha256": entry.native_packet_sha256, "packet_base64": _encode(packet)},
@@ -270,3 +306,48 @@ class LocalOKSSourceCatalog:
                     "locator": locator, "native_packet_sha256": entry.native_packet_sha256},
                  "reviewed_recipes": references}
         return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, material, recall)
+
+    def _matched_recipes(self, cards, recall, primary):
+        require(tuple(card.recipe_id for card in cards) == (primary, recipes.SOURCE_REVIEW),
+                "OKS_RECIPE_UNREVIEWED", "Only the two reviewed native dispatch references may be used.")
+        references = []
+        for card in cards:
+            hits = [hit for hit in recall["knowledge"] if _hit("knowledge", hit, card.wiki_path)
+                    and hit.get("type") == "strategy" and hit.get("slug") == card.recipe_id]
+            require(len(hits) == 1, "OKS_RECIPE_MISSING", "OKS did not return the reviewed native recipe reference.")
+            content = self._file(card.wiki_path, card.sha256, MAX_CARD_BYTES, "wiki").decode()
+            require(card.recipe_id in content and type(hits[0].get("body_preview")) is str
+                    and card.recipe_id in hits[0]["body_preview"] and hits[0]["body_preview"].strip() in content,
+                    "OKS_RECIPE_CHANGED", "The returned recipe text differs from its approved local card.")
+            references.append({"recipe_id": card.recipe_id, "uri": hits[0]["uri"], "card_sha256": card.sha256, "rank": hits[0]["rank"]})
+        return references
+
+    def _resolved_matbench(self, entry, receipt, recall):
+        matches = [item for item in recall["episodic"] if _hit("episodic", item, entry.raw_reference_path)
+                   and item.get("type") == "raw" and item.get("source_path") == entry.raw_reference_path]
+        require(len(matches) == 1, "OKS_SOURCE_MISSING", "OKS did not return the approved full archive reference.")
+        reference = self._file(entry.raw_reference_path, entry.raw_reference_sha256, MAX_CARD_BYTES, "raw").decode()
+        snippet = matches[0].get("snippet")
+        require(reference.splitlines()[0] == MATBENCH_RAW_HEADING and type(snippet) is str
+                and MATBENCH_RAW_HEADING.casefold() in snippet.casefold(), "OKS_WRONG_SOURCE",
+                "OKS Raw differs from the approved Matbench archive reference.")
+        cards = self._matched_recipes(entry.recipe_cards, recall, recipes.PRIMARY_RECIPES[matbench.TOOL_ID])
+        packet = self._file(entry.native_packet_path, entry.native_packet_sha256, MATBENCH_PACKET_LIMIT, "assets")
+        frozen = matbench.load_source(packet)
+        require(frozen["snapshot_sha256"] == locator.NATIVE_SOURCE_SNAPSHOT_SHA256,
+                "OKS_WRONG_PACKET", "The source differs from the exact reviewed Matbench scoring packet.")
+        original = self._file(entry.original_path, entry.original_sha256, citrine.CITRINE_BYTES, "assets")
+        companion = self._file(entry.companion_path, entry.companion_sha256, citrine.COMPANION_BYTES, "assets")
+        try:
+            citrine.require_originals(companion, original)
+        except ValueError:
+            raise ResearchError("OKS_ASSET_CHANGED", "The full Citrine original or companion differs.") from None
+        ready = {**receipt, "status": "ready", "raw_reference": {"uri": matches[0]["uri"], "sha256": entry.raw_reference_sha256},
+                 "native_packet": {"sha256": entry.native_packet_sha256, "source_snapshot_sha256": frozen["snapshot_sha256"], "bytes": len(packet)},
+                 "original": {"sha256": citrine.CITRINE_SHA, "url": citrine.CITRINE, "bytes": len(original)},
+                 "companion": {"sha256": citrine.COMPANION_SHA, "url": citrine.COMPANION, "bytes": len(companion)},
+                 "reviewed_recipes": cards}
+        materials = {"source": {"sha256": entry.native_packet_sha256, "packet_base64": _encode(packet)},
+                     "knowledge_scope": {"document_id": None, "source_sha256": citrine.CITRINE_SHA}, "evidence": None}
+        return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, materials, recall,
+                          MatbenchOriginalAssets(original, companion))

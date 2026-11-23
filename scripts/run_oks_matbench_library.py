@@ -158,7 +158,7 @@ def _question_scope(question):
             and re.search(r"\bmb-steels-[0-9]+\b", question, re.I) is None)
 
 
-def prepare(inputs, executable, folder):
+def prepare(inputs, executable, folder, *, native_catalog=False):
     assets = folder / "assets"
     assets.mkdir(parents=True)
     raw = folder / "raw"
@@ -193,8 +193,11 @@ Reviewed native recipe {recipe} for the greatest held-out Matbench steels yield-
         cards.append(RecipeCard(recipe, wiki, digest(text.encode())))
     entry = MatbenchLibraryEntry(f"assets/{packet_name}", digest(packet), f"assets/{original_name}", citrine.CITRINE_SHA,
                                  f"assets/{companion_name}", citrine.COMPANION_SHA, raw_path, digest(reference.encode()), tuple(cards))
-    save(folder / "catalog.json", {"schema_version": CATALOG_VERSION, "entries": {ENTRY_ID: asdict(entry)},
-                                    "executable_sha256": digest(_read_file(executable, MAX_CARD_BYTES))})
+    document = asdict(entry)
+    if native_catalog:
+        document["kind"] = "matbench-steels"
+    save(folder / "catalog.json", {"schema_version": "local-oks-source-catalog-v1" if native_catalog else CATALOG_VERSION,
+                                    "entries": {ENTRY_ID: document}, "executable_sha256": digest(_read_file(executable, MAX_CARD_BYTES))})
     return entry
 
 
@@ -363,15 +366,15 @@ def replay(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="stage", required=True)
-    for stage in ("prepare", "run", "replay"):
+    for stage in ("prepare", "prepare-native", "run", "replay"):
         mode = sub.add_parser(stage)
         mode.add_argument("--output", required=True, type=Path)
         if stage != "replay":
             mode.add_argument("--inputs", required=True, type=Path)
             mode.add_argument("--oks", required=True, type=Path)
     args = parser.parse_args()
-    if args.stage == "prepare":
-        result = asdict(prepare(args.inputs.absolute(), args.oks.absolute(), args.output))
+    if args.stage in {"prepare", "prepare-native"}:
+        result = asdict(prepare(args.inputs.absolute(), args.oks.absolute(), args.output, native_catalog=args.stage == "prepare-native"))
     elif args.stage == "run":
         result = run(args.inputs.absolute(), args.oks.absolute(), args.output)
     else:
