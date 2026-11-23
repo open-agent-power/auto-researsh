@@ -416,7 +416,10 @@ class LocalWorkbench:
         con.execute("UPDATE requests SET record=? WHERE id=?", (canonical(record), request_id))
 
     @staticmethod
-    def _accept(con, body, digest, command, intent):
+    def _accept(con, body, digest, command, intent, *, batch_owner=None):
+        owner = research_supply.batch_owner(con, body["request_id"])
+        _require(owner is None or (command == "recipe_batch" and batch_owner == owner), "IDEMPOTENCY_CONFLICT",
+                 "This request ID is reserved for a previously accepted supplemental batch.")
         record = {"status": "preparing", "intent": intent, "result": None}
         con.execute("INSERT INTO requests VALUES(?,?,?,?)", (body["request_id"], digest, command, canonical(record)))
         return record
@@ -3780,7 +3783,7 @@ class LocalWorkbench:
                         intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline, runtime=runtime)
                         _require(expected_comparison_sha256 is None or intent["comparison_sha256"] == expected_comparison_sha256,
                                  "COMPARISON_INPUT_MISMATCH", "The fixed project has different inputs or starting limits from the adaptive study.")
-                    record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent)
+                    record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent, batch_owner=start_request_id)
                     record.update(schema_version="local-workbench-batch-v1", body=copy.deepcopy(body), steps=[])
                     self._seal_batch(record); self._save(con, body["request_id"], record)
                 else:

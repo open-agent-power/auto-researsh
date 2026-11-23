@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import test_local_research_start as fixtures
 from autoresearch import workbench_research_supply as supply
-from autoresearch.contracts import canonical
+from autoresearch.contracts import canonical, fingerprint
 from autoresearch.local_workbench import LocalWorkbench
 
 
@@ -95,12 +95,25 @@ class LocalResearchSupplyTests(unittest.TestCase):
         self.assertEqual(pending["status"], "preparing")
         self.assertEqual(self.receipt(adaptive["request_id"], route="research-start")["supply_request_id"], body["request_id"])
         self.assertEqual(project.status(), before)
+        self.post("select", {"request_id": pending["intent"]["batch_request_id"], "project_id": adaptive["project_id"]},
+                  code=409, error="IDEMPOTENCY_CONFLICT")
         changed_evidence = {**body["evidence"], "remaining_questions": ["A changed upload"]}
         self.post("research-start-supply", {**body, "evidence": changed_evidence}, code=409, error="IDEMPOTENCY_CONFLICT")
         result = self.post("research-start-supply-resume", {"request_id": body["request_id"]})
         self.assertTrue(result["replayed"])
         self.assertEqual(result["batch"]["usage"], {"local_tool_calls": 0, "evidence_reads": 1})
         self.assertEqual(project.status()["actions"], before["actions"])
+
+    def test_existing_batch_identifier_collision_cannot_claim_the_waiting_study(self):
+        adaptive, body = self.waiting()
+        collision = "research-supply-batch-" + fingerprint(body)[:32]
+        self.post("select", {"request_id": collision, "project_id": adaptive["project_id"]})
+        error = self.post("research-start-supply", body, code=409, error="IDEMPOTENCY_CONFLICT")
+        self.assertTrue(error["preflight_rejected"])
+        self.receipt(body["request_id"], code=404)
+        self.assertNotIn("supply_request_id", self.receipt(adaptive["request_id"], route="research-start"))
+        result = self.post("research-start-supply", {**body, "request_id": "unused-supply"})
+        self.assertEqual(result["batch"]["usage"], {"local_tool_calls": 0, "evidence_reads": 1})
 
     def test_wrong_original_has_no_intent_or_consumed_read(self):
         adaptive, body = self.waiting()
