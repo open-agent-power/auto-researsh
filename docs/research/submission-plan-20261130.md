@@ -20,7 +20,9 @@
 
 2026 年 11 月 23 日核对华为人才在线中国创新赛页面。同日 17:56 更新的官方赛程写明，报名于 **11 月 30 日**结束，初赛上传作品截止 **12 月 15 日 18:00（北京时间）**。本项目继续以 11 月 30 日作为团队准备目标。 [华为官方赛程](https://e.huawei.com/cn/talent/#/ict/innovation-details?zoneCode=027425&zoneId=98269700&compId=85132021&divisionName=%E4%B8%AD%E5%9B%BD%E5%8C%BA&type=C002) · [组织通知](https://chuangxin.dlut.edu.cn/info/1020/16867.htm)
 
-赛题 2 初赛要求提交 Word 作品信息收集表，在材料中展示基于 AgentArts 构建和运行的完整流程视频。初赛无需在线 Demo 链接。官网模板区列出赛题 2 的 Word 模板 `fileId=16769`，以及单独的总决赛答辩 PPT 版本。公开浏览器打开 Word 链接后返回系统错误，下载字节待核。 [赛题要求](https://e.huawei.com/cn/talent/#/ict/innovation-details?zoneCode=027425&zoneId=98269700&compId=85132021&divisionName=%E4%B8%AD%E5%9B%BD%E5%8C%BA&type=C002) · [赛题 2 初赛 Word 模板](https://e.huawei.com/cn/talent/backplatform/#/download?fileId=16769&edocId=M3T1A82N1317412811624698043)
+赛题 2 初赛要求提交 Word 作品信息收集表，在材料中展示基于 AgentArts 构建和运行的完整流程视频。初赛无需在线 Demo 链接。官网模板区列出赛题 2 的 Word 模板 `fileId=16769`，以及单独的总决赛答辩 PPT 版本。两次独立浏览器实际打开模板链接均显示系统错误，其中第二次工作区请求返回 HTTP 403。已核对最新内容的 Word 填表底稿留在云电脑 `runs/continuous-20261123-second/p4-submission-draft/track2-content-draft-v2.docx`。 [赛题要求](https://e.huawei.com/cn/talent/#/ict/innovation-details?zoneCode=027425&zoneId=98269700&compId=85132021&divisionName=%E4%B8%AD%E5%9B%BD%E5%8C%BA&type=C002) · [赛题 2 初赛 Word 模板](https://e.huawei.com/cn/talent/backplatform/#/download?fileId=16769&edocId=M3T1A82N1317412811624698043)
+
+当前 Matbench 演示脚本及回执已经准备。法规与材料从同一工作台目录分别实际运行，本机录像留有一次授权、两轮行动和固定对照。中国站材料七节点和原输入预检可接续，正式平台视频和原生运行记录待平台实际执行。 [本机演示稿](demo-walkthrough.md#11-月-23-日-matbench-演示) · [材料平台配置](../project/workbuddy/p4-agentarts-material-staging-20261123.md)
 
 ## 当前研究与产品交付
 
