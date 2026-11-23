@@ -489,6 +489,12 @@ HMDA 在授权包含两轮与来源读取时，可从同一封存包提取已核
 
 Matbench 新项目和固定伴随项目会在受理前验证评分环境。`MATBENCH_SCORER_UNAVAILABLE` 和 `preflight_rejected: true` 表示此次请求尚未建立项目或消耗工具额度。请用已固定版本的 Matbench 环境重启工作台。完成回执可以在普通环境读取。 [Linux Matbench 复现设置](project/workbuddy/w04-matbench-steels-20261122.md#从干净克隆复跑原生两轮)
 
+### 从核准的本机 OKS 资料库启动
+
+用 `--enable-local-actions`、`--research-catalog` 与 `--oks-executable` 启动主机后，用户可在工作台选择 `research_start.library_entries` 公布的资料入口。`POST /api/local-workbench/research-start-library` 接收 `request_id`、`question`、`entry_id`、`authorization`。项目沿用原生开始与恢复入口。已受理的原请求可在重启后恢复，资产和额度来自受理时保存的原件。 [资料库合同](project/workbuddy/p3-oks-native-library-20261123.md)
+
+Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py provision` 生成，包含已核验评分包、完整 Citrine v3 原档、成分表和两张配方卡。启动时无需指定样本或原档行号。授权两轮后，首轮评分确定最大留出误差，再在同一个批次定位并读取原件。 [准备与启动命令](project/workbuddy/p3-oks-matbench-library-probe-20261123.md#在主机准备目录)
+
 ### 同原件和额度的固定对照
 
 `POST /api/local-workbench/research-start-compare` 接收新 `request_id` 与收据已封存的 `adaptive_request_id`。这一步是单独确认的本机授权，会创建一个固定流程伴随项目。服务从原受理记录读取同一问题、原包、证据、工具与额度，在派发前核对两个项目的比较摘要。原项目的执行记录和用量继续保留。
