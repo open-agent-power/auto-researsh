@@ -7,11 +7,10 @@ from io import StringIO
 import json
 from pathlib import Path
 from urllib.parse import quote
-from urllib.request import Request, urlopen
 
 from check_matbench_steels_citrine import CITRINE, CITRINE_SHA, COMPANION_SHA, execute as trace_sources
 from run_matbench_steels_official import COMMIT, HASHES, execute as score_published
-from workbench_evidence_requests import encode, save, selection, source
+from workbench_evidence_requests import Workbench, encode, save, selection, source
 
 
 CASE = "mb-steels-058"
@@ -85,22 +84,6 @@ def prepare(args):
                         "temperature_stage": "unresolved", "specimen_identity": "unresolved"}})
 
 
-class Workbench:
-    def __init__(self, port):
-        self.base = f"http://127.0.0.1:{port}"
-        self.csrf = self.get("/api/local-workbench")["csrf_token"]
-
-    def get(self, route):
-        with urlopen(self.base + route, timeout=60) as response:
-            return json.load(response)
-
-    def post(self, command, body):
-        request = Request(self.base + "/api/local-workbench/" + command, data=json.dumps(body).encode("utf-8"),
-                          headers={"Content-Type": "application/json", "Origin": self.base, "X-AutoResearch-CSRF": self.csrf})
-        with urlopen(request, timeout=60) as response:
-            return json.load(response)
-
-
 def recipe_request(design, current, arm):
     body = {"request_id": "matbench-pair-" + arm, "project_id": current["id"],
             "expected_state_version": current["state_version"], "question": QUESTION, "mode": design["arms"][arm],
@@ -132,8 +115,11 @@ def run(output, workbench, replay):
             if result.get("replayed") is not True or result["batch"] != expected["batch"]:
                 raise ValueError(f"Original {arm} response or budget changed on replay.")
         else:
-            workbench.post("create", {"request_id": "matbench-pair-create-" + arm, **design["create"]})
-            body = recipe_request(design, workbench.get("/api/project"), arm)
+            created = workbench.post("create", {"request_id": "matbench-pair-create-" + arm, **design["create"]})
+            current = workbench.get("/api/project")
+            if current["id"] != created["project_id"]:
+                raise ValueError("The active project must match the original pair intake.")
+            body = recipe_request(design, current, arm)
             save(request_path, body)
             result = workbench.post("recipe-batch", body)
             save(result_path, result)

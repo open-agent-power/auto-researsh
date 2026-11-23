@@ -235,6 +235,23 @@ PDF和Markdown把原生模型计数、CLI启动尝试、已知USD报告估值、
 
 `POST /api/local-workbench/advance-recipe` 接受 `request_id/project_id/expected_state_version/recipe`，沿用启动写操作开关、本机会话、活动项目和未完成操作限制，`need` 固定为 `next_check`。配置全文进入原请求，原 ID 重放使用当时保存的配置与 context。CLI 用法见[配方集成](recipe-research/integration.md)。
 
+### 有界配方运行与对照
+
+进入“研究推进 → 配方运行与对照”，展开“授权一次新运行”。填写研究问题，勾选本次允许的工具，选择已登记资料包或附带原件和授权行号，设置最多一或两次行动。“按证据接续”按项目评价和保存反馈编译配方，首轮结果进入同一项目后再核对第二步。“固定流程”使用预先指定的后续方法。两种模式都沿用项目已有的工具和来源读取额度。
+
+两次运行只有在问题、输入、原件与选区、工具、起始额度及运行版本核对一致时才并排显示。面板显示工具调用、来源读取和行动总上限。每步可下载原工件，命中的来源附出处及摘录，待补资料保留在对应一侧。这里使用确定性规则安排下一步。独立模型编排和 AgentArts 云端运行各有自己的执行回执。
+
+刷新只读。收到中断状态后，在原项目点“核对并继续原运行”。运行规则变化或原行动无法核对时，原记录保留为待核对。恢复使用原来的项目身份、请求和额度。
+
+| 本机接口 | 用途 |
+|---|---|
+| `POST /api/local-workbench/recipe-batch` | 用 `request_id`、`project_id`、`expected_state_version`、`question`、`mode`、`allowed_methods`、`source_receipt_sha256s`、`knowledge_scope` 和 `max_actions` 一次提交授权。可用 `evidence` 提交原件、选区及未决问题。 |
+| `POST /api/local-workbench/recipe-batch-resume` | 按 `request_id` 和 `project_id` 核对已保存的授权及原行动。 |
+| `GET /api/local-workbench/recipe-batch/<request_id>.json` | 下载原授权摘要、步骤和停点。 |
+| `GET /api/local-workbench/recipe-batch/<request_id>/artifacts/<action_id>.json` | 读取与该运行的已完成步骤绑定的工件。 |
+
+[材料配方与真实对照复跑](project/workbuddy/p3-recipe-workbench-20261123.md)
+
 ### 核对外环并保存有效版本
 
 在“按配方推进”下方的“保存外环决定”选择已保存的完整 `input.json`，文件上限 4 MiB，再点“核对已保存外环”。宿主会重新计算工程判据，并核对原项目的 Host context、prompt、回答、提案、验证原件及控制器回执。文件须属于当前项目并对应原 Host 保存记录。

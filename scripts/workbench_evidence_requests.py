@@ -2,6 +2,8 @@
 
 import base64
 import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 
 def encode(raw):
@@ -35,3 +37,24 @@ def source(name, filename, raw, location, note):
 def selection(name, source_id, start, end, claim):
     return {"id": name, "source_id": source_id,
             "locator": {"kind": "text_lines", "value": str(start) if start == end else f"{start}-{end}"}, "claim": claim}
+
+
+class Workbench:
+    """Call the configured local HTTP entry with its original write session gates."""
+
+    def __init__(self, port):
+        self.base = f"http://127.0.0.1:{port}"
+        self.csrf = self.get("/api/local-workbench")["csrf_token"]
+
+    def get(self, route):
+        with urlopen(self.base + route, timeout=60) as response:
+            return json.load(response)
+
+    def post(self, command, body):
+        request = Request(self.base + "/api/local-workbench/" + command, data=json.dumps(body).encode("utf-8"),
+                          headers={"Content-Type": "application/json", "Origin": self.base, "X-AutoResearch-CSRF": self.csrf})
+        try:
+            with urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except HTTPError as error:
+            raise RuntimeError(f"Workbench {command} returned HTTP {error.code}: {error.read().decode('utf-8')}") from error

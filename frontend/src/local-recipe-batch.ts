@@ -16,6 +16,7 @@ const strings = (value: unknown): string[] => Array.isArray(value) ? value.filte
 const count = (value: unknown): string => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? String(value) : "未记录";
 const isHash = (value: unknown): value is string => /^[a-f0-9]{64}$/.test(string(value));
 const isId = (value: unknown): value is string => /^[A-Za-z0-9_.:-]{1,160}$/.test(string(value));
+const maxFileBytes = 2.5 * 1024 * 1024;
 const modeLabels: Record<Mode, string> = { fixed: "固定流程", adaptive: "按证据接续" };
 const statusLabels: Record<string, string> = {
   completed: "已完成", waiting: "等待补证", limit_reached: "达到授权上限", blocked: "当前条件阻断",
@@ -74,7 +75,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
   file.type = "file"; file.accept = ".txt,.md,.json,.csv,text/plain";
   sourceUrl.type = "url"; sourceUrl.maxLength = 2000;
   license.maxLength = 500; locator.pattern = "[1-9][0-9]*(?:-[1-9][0-9]*)?"; locator.placeholder = "例如 12-18"; need.maxLength = 400;
-  upload.append(el("summary", "", "随本次授权附原件（可选）"), label("文本原件 · 最大 250 KiB", file), label("原件出处 URL", sourceUrl),
+  upload.append(el("summary", "", "随本次授权附原件（可选）"), label("文本原件 · 最大 2.5 MiB", file), label("原件出处 URL", sourceUrl),
     label("使用许可或访问说明", license), label("允许读取的行号范围", locator), label("希望通过原件核对什么", need));
   const uploadStatus = el("p", "detail-note"); uploadStatus.setAttribute("role", "status"); upload.append(uploadStatus);
   const start = el("button", "action-button primary", "按授权运行配方"); start.type = "submit";
@@ -122,18 +123,22 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
 
   function evidenceLinks(target: HTMLElement, knowledge: Obj): void {
     for (const hit of objects(knowledge.evidence).slice(0, 5)) {
-      const source = object(hit.source), locator = object(hit.location ?? hit.locator);
+      const source = object(hit.source), metadata = object(source.metadata), original = object(metadata.locator);
+      const locator = object(hit.location ?? hit.locator);
       const href = safeUrl(source.source_url || source.url || hit.source_url || hit.url);
       const title = string(hit.title || source.title || hit.document_id || source.document_id) || "原件";
       const entry = el("li", "");
       entry.append(href ? link(title, href, true) : el("span", "", title));
-      const position = typeof locator.line_start === "number" ? `第 ${locator.line_start}–${locator.line_end ?? locator.line_start} 行`
+      const position = original.kind === "text_lines" && string(original.value) ? `原件选区 ${string(original.value)} 行`
+        : typeof locator.line_start === "number" ? `摘录内第 ${locator.line_start}–${locator.line_end ?? locator.line_start} 行`
         : typeof locator.page === "number" ? `第 ${locator.page} 页` : string(locator.label || locator.value || hit.anchor);
       if (position) entry.append(el("span", "detail-note", " · " + position));
       const excerpt = string(hit.quote);
       if (excerpt) {
         const detail = el("details", "");
-        detail.append(el("summary", "", "查看命中摘录"), el("pre", "project-source-text", excerpt)); entry.append(detail);
+        detail.append(el("summary", "", "查看命中摘录"), el("pre", "project-source-text", excerpt));
+        if (string(metadata.license_note)) detail.append(el("p", "detail-note", string(metadata.license_note)));
+        entry.append(detail);
       }
       target.append(entry);
     }
@@ -220,7 +225,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
     const attached = file.files?.[0];
     uploadStatus.textContent = "";
     if (attached) {
-      if (attached.size === 0 || attached.size > 250 * 1024) { uploadStatus.textContent = "请选择大小在 250 KiB 内的非空原件。"; return; }
+      if (attached.size === 0 || attached.size > maxFileBytes) { uploadStatus.textContent = "请选择大小在 2.5 MiB 内的非空原件。"; return; }
       const source = safeUrl(sourceUrl.value), lines = locator.value.trim(), claim = need.value.trim(), rights = license.value.trim();
       if (!source) return;
       readingFile = true; controls();
@@ -246,7 +251,8 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
     const id = string(project.id);
     section.hidden = !id || !Array.isArray(description.recipe_batches);
     if (projectId !== id) {
-      projectId = id; question.value = string(project.goal); scopeHash.value = ""; scopeId.value = ""; limit.value = "";
+      const goal = string(project.goal);
+      projectId = id; question.value = goal.length <= question.maxLength ? goal : ""; scopeHash.value = ""; scopeId.value = ""; limit.value = "";
       file.value = ""; sourceUrl.value = ""; license.value = ""; locator.value = ""; need.value = ""; uploadStatus.textContent = ""; upload.open = false;
       allowed.clear(); receipts.clear();
       newRun.open = !objects(description.recipe_batches).some(record => record.project_id === id);

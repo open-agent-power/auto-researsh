@@ -92,3 +92,5 @@ local-experience按saved_cpu_fixed_pair显示CPU原对照/不利表/出处与摘
 [stored-plan-report.ts](../../frontend/src/stored-plan-report.ts)将原计划、选择时提议、保存行动与工作台收据分层展示；报告文件仅manifest声明，当前性unknown，无执行/刷新按钮。[S026原案双尺寸与补帧范围](../../docs/execution/g5-local/stored-plan-report-verification.json)，source3b01与旧3770安装包范围分开。
 
 S030同组件可展开原ID语义JSON、不同用途摘要及producer，pre.textContent呈现，不提供执行控件。[原案/缺失/错配的实际范围](../../docs/execution/g5-local/saved-request-handoff-verification.json)，最新安装source de20/wheel33287。
+
+研究页的 [local-recipe-batch.ts](../../frontend/src/local-recipe-batch.ts) 显示有界运行、原工件、停点及经后台身份核对的固定／按证据接续对照。提交与原请求恢复沿 `local-workbench.ts` 的现有工作台传输。 [使用与接口](../../docs/local-workbench.md#有界配方运行与对照)
