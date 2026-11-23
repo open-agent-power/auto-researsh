@@ -7,20 +7,52 @@ import unittest
 from unittest.mock import patch
 
 from pypdf import PdfReader
+from reportlab.pdfbase.pdfmetrics import stringWidth
 
 import test_local_workbench as fixtures
 import test_numeric_association as numeric_fixtures
 import test_project_prediction_design as design_fixtures
-from autoresearch import numeric_association_adapter as numeric, tabular_quality_adapter as tabular
+from autoresearch import matbench_steels_adapter, numeric_association_adapter as numeric, paper_export, tabular_quality_adapter as tabular
 from autoresearch.contracts import ResearchError, canonical
 from autoresearch.local_workbench import LocalWorkbench
-from autoresearch.project_report import _association_rows, _latest_source_review_lines, _markdown, _pdf, _source_notes, collect_report
+from autoresearch.project_report import _association_rows, _latest_source_review_lines, _markdown, _pdf, _source_notes, _summary, collect_report
 from autoresearch.research_project import ResearchProject
 from autoresearch.project_controller import ProjectController
 from autoresearch.project_design import bind
 
 
 class ProjectReportCurrentSourcesTests(unittest.TestCase):
+    def test_matbench_pdf_keeps_all_six_score_columns_inside_the_page(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        manager = LocalWorkbench(root / "manager")
+        manager.create(fixtures.LocalWorkbenchTests.create_body(self))
+        project, _ = manager.binding()
+        report = collect_report(project.root)
+        score_method = matbench_steels_adapter.TOOL_ID
+        score = {"test_rows": 62, "scores": {"mae": 115.485095, "rmse": 215.114879,
+                                            "max_error": 1142.922329, "mape": 0.0890728511}}
+        results = [{"command": score_method, "tool_result": {"result": {"summary": {"folds": {"fold_4": score}}}}}]
+        report["kind"] = "matbench_steels"
+        report["summary"] = _summary(report["kind"], {"registration": {"method_id": score_method}}, results)
+        page = PdfReader(BytesIO(_pdf(report))).pages[0]
+        headers = report["summary"]["headers"]
+        row, = report["summary"]["rows"]
+        self.assertEqual(len(headers), 6)
+        font = paper_export._font_name()
+        right_edges = {}
+
+        def record_cell(text, transform, matrix, _, size):
+            cell = text.strip()
+            if cell in headers or cell in row:
+                left = transform[4] + matrix[4] * transform[0] + matrix[5] * transform[2]
+                right_edges[cell] = left + stringWidth(cell, font, size)
+
+        page.extract_text(visitor_text=record_cell)
+        for cells in (headers, row):
+            ends = [right_edges[cell] for cell in cells]
+            self.assertEqual(ends, sorted(ends))
+            self.assertLess(ends[-1], float(page.mediabox.right) - 36)
+
     def test_saved_prediction_report_keeps_design_versions_metrics_and_sensitivity(self):
         project = design_fixtures.ProjectPredictionDesignTests.project(
             self, "group,observed,prediction,other\na,0,3,0\na,1,4,0\nb,2,5,0\nb,3,6,0\nc,20,20,0\nc,21,21,0\n")

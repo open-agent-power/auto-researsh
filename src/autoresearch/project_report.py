@@ -1437,9 +1437,12 @@ def _pdf(report):
     story.append(p(summary["method"], limit=500))
     h("三、实际结果")
     if summary["rows"]:
-        fractions = ([1/len(summary["headers"])]*len(summary["headers"]) if report["kind"] in cpu_report_sections.PRIMARY else
-                     [.35, .15, .15, .18, .17] if report["kind"] == "p02" else [.10, .20, .23, .23, .24]
-                     if report["kind"] == "steel" else [.62, .38] if report["kind"] == "tabular" else [.30, .15, .15, .40])
+        if report["kind"] == "matbench_steels":
+            fractions = [.13, .10, .18, .18, .21, .20]
+        else:
+            fractions = ([1/len(summary["headers"])]*len(summary["headers"]) if report["kind"] in cpu_report_sections.PRIMARY else
+                         [.35, .15, .15, .18, .17] if report["kind"] == "p02" else [.10, .20, .23, .23, .24]
+                         if report["kind"] == "steel" else [.62, .38] if report["kind"] == "tabular" else [.30, .15, .15, .40])
         table(summary["headers"], summary["rows"], fractions)
     else:
         story.append(p("没有已完成的主方法结果；失败与未知仍保留，不填造数值。"))
