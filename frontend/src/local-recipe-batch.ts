@@ -80,6 +80,11 @@ function summarizeArtifact(artifact: Obj, actionId: string, resultSha: string, m
     const femaleFNR = object(object(contrast.group_rate_deltas).female).false_negative_rate;
     return { text: `复算 ${count(summary.test_rows)} 条留出预测。最大组间误差差距变化 ${change(contrast.equalized_odds_delta)}，平衡准确率变化 ${change(contrast.balanced_accuracy_delta)}，女性组漏判率变化 ${change(femaleFNR)}。`, sourceIds: [] };
   }
+  if (method === "forecast.m4-hourly-recompute") {
+    const metrics = objects(result.metrics).map(metric => `${string(metric.metric)} ${numeric(metric.recomputed)}`);
+    const status = result.upstream_assertions_held === true ? "与发布断言一致。" : "发布断言需核对。";
+    return { text: `官方预测评分 ${metrics.join("，")}，${status}`, sourceIds: [] };
+  }
   return { text: progressFeedback(tool, false), sourceIds: [] };
 }
 

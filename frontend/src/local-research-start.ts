@@ -4,10 +4,11 @@ import { readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
 type Marker = { id: string; bodySha256: string | null; comparisonId?: string };
-export type StartRoute = "research-start" | "research-start-resume" | "research-start-compare" | "research-start-supply" | "research-start-supply-resume";
+export type StartRoute = "research-start" | "research-start-library" | "research-start-resume" | "research-start-compare" | "research-start-supply" | "research-start-supply-resume";
 type Host = {
   command(route: StartRoute, body: Obj): Promise<Obj>;
   read(id: string, kind?: "research-start-supply"): Promise<Obj | null>;
+  locate(body: Obj): Promise<Obj>;
   activate(projectId: string): Promise<void>;
   changed(): void;
   methodTitle(id: string): string;
@@ -28,8 +29,10 @@ const statuses: Record<string, string> = {
 const sourceNames: Record<string, string> = {
   "matbench-steels-published-source-v1": "Matbench 钢材评分包",
   "fairlearn-hmda-saved-source-v1": "Fairlearn HMDA 留出预测包",
+  "m4-hourly-source-v1": "M4 Hourly 官方评分压缩包",
   "tabular-quality-source-v1": "表格质量包",
 };
+const m4Encoding = "m4-hourly-gzip-base64-v1";
 
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
   const wrapper = el("label", "local-field"); wrapper.append(el("span", "local-label", label), control);
@@ -65,6 +68,8 @@ export function createLocalResearchStart(host: Host): {
   const form = el("form"), fields = el("fieldset", "local-fieldset");
   const question = el("textarea"); question.rows = 3; question.required = true;
   const source = el("input"); source.type = "file"; source.accept = ".json,application/json"; source.required = true;
+  const entry = el("select"), libraryField = field("资料入口", entry), fileField = field("已登记格式的资料包", source);
+  entry.setAttribute("aria-label", "资料入口");
   const sourceHint = el("p", "detail-note");
   const capTools = amount(2, 1), capReads = amount(1, 0), capActions = amount(2, 1);
   const budget = input(500); budget.required = true; budget.defaultValue = "local-research:cpu-only";
@@ -82,7 +87,7 @@ export function createLocalResearchStart(host: Host): {
   more.append(el("summary", "", "限定本次可读取的原件（可选）"), field("资料库原件 SHA-256", knowledgeHash),
     field("也可随请求附原件", original, "UTF-8 文本，最大 2.5 MiB。"), field("原件出处 URL 或本地标识", originalUrl), field("使用许可或访问说明", license),
     field("允许读取的行号范围", lines), field("希望用原件核对什么", purpose));
-  fields.append(field("研究问题", question), field("已登记格式的资料包", source), sourceHint, limits, options, more);
+  fields.append(field("研究问题", question), libraryField, fileField, sourceHint, limits, options, more);
   const note = el("p", "detail-note"), submit = el("button", "action-button primary", "授权并开始研究"); submit.type = "submit";
   form.append(fields, note, submit); editor.append(form); section.append(editor);
   const resultView = el("div", "research-start-receipt"), status = el("p", "detail-note");
@@ -95,12 +100,12 @@ export function createLocalResearchStart(host: Host): {
   compare.type = checkComparison.type = "button";
   actions.append(check, resume, compare, checkComparison, openResult); resultView.append(status, actions, comparisonNote); resultView.hidden = true; section.append(resultView);
   const supply = createLocalResearchSupply({ submit: host.command, read: id => host.read(id, "research-start-supply"),
-    activate: host.activate, changed: host.changed, encode: host.encode, sha256: host.sha256, requestId: host.requestId });
+    locate: host.locate, activate: host.activate, changed: host.changed, encode: host.encode, sha256: host.sha256, requestId: host.requestId });
   section.append(supply.element);
 
   let config: Obj = {}, projectId = "", marker = readMarker(), record: Obj = {}, receipt: Obj = {};
   let busy = false, locked = true, recoverLocked = true, notFound = false, terminal = false, lookedUp = "", optionsKey = "", initialized = false;
-  let comparisonRecord: Obj | null = null, comparisonReceipt: Obj = {}, comparisonChecked = false;
+  let comparisonRecord: Obj | null = null, comparisonReceipt: Obj = {}, comparisonChecked = false, libraryKey = "";
   const chosen = new Set<string>();
   const originalPending = (): boolean => !!marker && !terminal;
   const comparisonPending = (): boolean => !!marker?.comparisonId && !comparisonReceipt.project_id;
@@ -116,8 +121,11 @@ export function createLocalResearchStart(host: Host): {
   function controls(): void {
     const allowOriginalRetry = originalPending() && notFound && !!marker?.bodySha256;
     fields.disabled = busy || locked || pending() && !allowOriginalRetry;
+    const fromLibrary = !!entry.value;
+    source.required = !fromLibrary; fileField.hidden = sourceHint.hidden = more.hidden = fromLibrary;
     for (const control of originalFields) { control.disabled = !original.files?.length; control.required = !control.disabled; }
-    submit.disabled = fields.disabled || !chosen.size || !question.value.trim() || !source.files?.length;
+    for (const control of originalFields) if (fromLibrary) control.disabled = true;
+    submit.disabled = fields.disabled || !chosen.size || !question.value.trim() || !fromLibrary && !source.files?.length;
     submit.textContent = allowOriginalRetry ? "用原资料重试同一请求" : "授权并开始研究";
     check.hidden = !marker || terminal; check.disabled = busy || config.enabled !== true;
     resume.hidden = !originalPending() || !recoverable(); resume.disabled = busy || recoverLocked;
@@ -129,6 +137,7 @@ export function createLocalResearchStart(host: Host): {
       && Number(authorization.max_evidence_reads) > Number(usage.evidence_reads);
     supply.update({ adaptiveId: marker?.id ?? "", projectId: string(receipt.project_id), activeProjectId: projectId,
       sourceSha256: string(sourceScope.source_sha256), requestId: string(record.supply_request_id),
+      autoLocate: config.matbench_locator_enabled === true && object(receipt.selection).method_id === "materials.matbench-steels-published-score",
       enabled: terminal && config.supply_enabled === true && (canSupply || requestPattern.test(string(record.supply_request_id))) }, locked || busy, recoverLocked || busy);
     const comparable = config.compare_enabled === true && terminal && (receipt.status === "completed" || stoppedForMissing)
       && hashPattern.test(string(batch.comparison_sha256));
@@ -146,12 +155,29 @@ export function createLocalResearchStart(host: Host): {
     return (await readResearchOriginal(file, { origin: originalUrl.value, license: license.value, lines: lines.value, purpose: purpose.value }, host.encode)).evidence;
   }
 
+  async function packet(file: File): Promise<Obj> {
+    if (!file.size || file.size > Number(config.max_packet_bytes)) throw Error("请选择符合大小上限的非空资料包。");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (object(config.source_encodings)["m4-hourly-source-v1"] === m4Encoding) {
+      let envelope: Obj = {};
+      try { envelope = object(JSON.parse(new TextDecoder().decode(bytes))); } catch { /* The host validates original packets. */ }
+      if (envelope.encoding === m4Encoding) {
+        if (Object.keys(envelope).sort().join() !== "encoding,gzip_sha256,packet_base64,sha256"
+            || ![envelope.sha256, envelope.gzip_sha256].every(value => hashPattern.test(string(value)))
+            || typeof envelope.packet_base64 !== "string") throw Error("M4 压缩资料包缺少完整的来源指纹。");
+        return envelope;
+      }
+    }
+    return { sha256: await host.sha256(bytes), packet_base64: host.encode(bytes) };
+  }
+
   function showReceipt(next: Obj): void {
     if (next.request_id !== marker?.id || !next.project_id) throw Error("回执身份待核对。请保留原请求 ID。");
     receipt = next; terminal = true; notFound = false;
     const selection = object(receipt.selection), outcome = string(receipt.status);
     const title = host.methodTitle(string(selection.method_id));
-    status.textContent = `${statuses[outcome] ?? outcome} · 已选${title ? "「" + title + "」" : "配方"}。`;
+    const library = object(receipt.library), libraryNote = library.lookup_count === 1 ? "实际查阅资料库 1 次。" : "";
+    status.textContent = `${statuses[outcome] ?? outcome} · 已选${title ? "「" + title + "」" : "配方"}。${libraryNote}`;
   }
 
   function showComparison(next: Obj): void {
@@ -211,9 +237,16 @@ export function createLocalResearchStart(host: Host): {
     finally { busy = false; controls(); host.changed(); }
   }
 
-  async function execute(route: "research-start" | "research-start-resume", body: Obj): Promise<void> {
+  async function execute(route: "research-start" | "research-start-library" | "research-start-resume", body: Obj): Promise<void> {
     try {
       const result = await host.command(route, body);
+      if (route === "research-start-library" && result.status === "waiting" && result.project_id === null) {
+        store(null); notFound = false;
+        const library = object(result.library);
+        status.textContent = library.code === "OKS_QUESTION_SCOPE_MISMATCH" ? "问题需要与这个资料入口的适用范围一致。"
+          : "未在指定资料入口找到可核验的原件与配方，可补齐资料后再提交。";
+        return;
+      }
       if (["preparing", "incomplete", "interrupted", "needs_review"].includes(string(result.status))) await reconcile();
       else showReceipt(result);
       if (terminal) {
@@ -224,7 +257,7 @@ export function createLocalResearchStart(host: Host): {
       try { await reconcile(); } catch { notFound = false; }
       if (!terminal) {
         const message = error instanceof Error ? error.message : "没有取得完整回执。";
-        if (route === "research-start" && notFound && error instanceof ResearchStartError && error.preflightRejected) {
+        if (route !== "research-start-resume" && notFound && error instanceof ResearchStartError && error.preflightRejected) {
           store(null); notFound = false;
           status.textContent = message + " 可修改资料或授权再提交。";
         } else status.textContent = message + " 保留原请求核对。";
@@ -234,8 +267,8 @@ export function createLocalResearchStart(host: Host): {
 
   form.addEventListener("input", controls);
   form.addEventListener("submit", event => { event.preventDefault(); void (async () => {
-    const file = source.files?.[0];
-    if (submit.disabled || !file || !form.reportValidity()) return;
+    const file = source.files?.[0], entryId = entry.value;
+    if (submit.disabled || !file && !entryId || !form.reportValidity()) return;
     const retrying = originalPending() && notFound;
     const id = retrying && marker ? marker.id : host.requestId();
     const authorization = { budget_ref: budget.value.trim(), max_tool_calls: capTools.valueAsNumber,
@@ -243,11 +276,9 @@ export function createLocalResearchStart(host: Host): {
     const submittedQuestion = question.value.trim(), knowledge = knowledgeHash.value.trim();
     busy = true; controls();
     try {
-      if (!file.size || file.size > Number(config.max_packet_bytes)) throw Error("请选择符合大小上限的非空资料包。");
-      const bytes = new Uint8Array(await file.arrayBuffer()), evidence = await attachment();
-      const body: Obj = { request_id: id, question: submittedQuestion,
-        source: { sha256: await host.sha256(bytes), packet_base64: host.encode(bytes) }, authorization, evidence,
-        knowledge_scope: knowledge ? { source_sha256: knowledge, document_id: null } : null };
+      const body: Obj = entryId ? { request_id: id, question: submittedQuestion, entry_id: entryId, authorization }
+        : { request_id: id, question: submittedQuestion, source: await packet(file!), authorization, evidence: await attachment(),
+          knowledge_scope: knowledge ? { source_sha256: knowledge, document_id: null } : null };
       const encoded = new TextEncoder().encode(JSON.stringify(body));
       if (encoded.byteLength > Number(config.max_request_bytes)) throw Error("资料包与原件的总请求超过上传上限。");
       const bodySha256 = await host.sha256(encoded);
@@ -256,7 +287,7 @@ export function createLocalResearchStart(host: Host): {
       store({ id, bodySha256 }); receipt = {}; record = {}; terminal = notFound = false; lookedUp = id;
       comparisonRecord = null; comparisonReceipt = {}; comparisonChecked = false; comparisonNote.textContent = "";
       status.textContent = "已提交本次授权，等待真实运行回执。"; controls(); host.changed();
-      await execute("research-start", body);
+      await execute(entryId ? "research-start-library" : "research-start", body);
     } catch (error) { status.textContent = error instanceof Error ? error.message : "资料准备未完成。"; }
     finally { busy = false; controls(); host.changed(); }
   })(); });
@@ -297,6 +328,17 @@ export function createLocalResearchStart(host: Host): {
     const schemas = Array.isArray(config.source_schemas) ? config.source_schemas.map(string) : [];
     sourceHint.textContent = `支持${schemas.map(schema => sourceNames[schema] ?? schema).join("、")}。单包上限 ${Number(config.max_packet_bytes) / (1024 * 1024)} MiB。`;
     note.textContent = "工作台会核验资料并选择配方，按反馈继续。最多使用上方授权次数。";
+    const entries = Array.isArray(config.library_entries) ? config.library_entries.map(object).filter(item => requestPattern.test(string(item.entry_id))) : [];
+    const choices = entries.map(item => [string(item.entry_id), string(item.label) || string(item.entry_id)]);
+    libraryField.hidden = choices.length === 0;
+    if (libraryKey !== JSON.stringify(choices)) {
+      const previous = entry.value;
+      libraryKey = JSON.stringify(choices); entry.replaceChildren();
+      for (const [id, label] of [["", "上传已登记格式的资料包"], ...choices]) {
+        const option = el("option", "", label); option.value = id; entry.append(option);
+      }
+      entry.value = choices.some(([id]) => id === previous) ? previous : "";
+    }
     const methods = Array.isArray(config.allowed_methods) ? config.allowed_methods.filter((id): id is string => typeof id === "string") : [];
     if (optionsKey !== JSON.stringify(methods)) {
       optionsKey = JSON.stringify(methods); chosen.clear(); methodList.replaceChildren();

@@ -45,6 +45,7 @@ const methodNames: Record<string, string> = {
   "data.numeric-association": "查看数值字段与目标的关联",
   "materials.matbench-steels-published-score": "复算 Matbench 官方五折预测误差",
   "data.fairlearn-hmda-saved-score": "复算 Fairlearn HMDA 留出误差和分组差距",
+  "forecast.m4-hourly-recompute": "复算 M4 Hourly 官方发布预测",
   "data.prediction-baseline": "比较保存预测与公平基线",
   "data.prediction-grouped": "核对各组的保存预测误差",
   "data.prediction-sensitivity": "核对移除样本或组后的比较变化",
@@ -917,6 +918,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     ? { command: "recipe-batch", requestId: text(body.request_id, ""), body: JSON.stringify(body), uncertain: false, recoverBatch: true }
     : command("recipe-batch", body)), canRecover: body => canRecoverBatch(body, "recipe-batch"), methodTitle: id => methodNames[id] ?? (id || "等待"), encode: base64 });
   const researchStart = createLocalResearchStart({ command: submitResearchStart, read: readResearchStart,
+    locate: body => previewLocal("research-start-supply-preview", body),
     activate: async projectId => { await submit(command("select", { project_id: projectId })); },
     changed: controls, methodTitle: id => methodNames[id] ?? id, encode: base64, sha256,
     requestId: () => requestId("research-start") });
@@ -1307,7 +1309,7 @@ export async function mountLocalWorkbench(): Promise<void> {
       finally { busy = false; controls(); }
     }
   }
-  async function previewLocal(name: "recipe-preview" | "plan-fact-check" | "staged-feedback-plan-preview" | "verify-source-claim", body: Obj): Promise<Obj> {
+  async function previewLocal(name: "recipe-preview" | "plan-fact-check" | "staged-feedback-plan-preview" | "verify-source-claim" | "research-start-supply-preview", body: Obj): Promise<Obj> {
     const response = await fetch("/api/local-workbench/" + name, {
       method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "Content-Type": "application/json", "X-AutoResearch-CSRF": text(description.csrf_token, "") },
@@ -1316,7 +1318,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     const result = obj(await response.json());
     if (!response.ok) {
       const operation = { "recipe-preview": "外环核对", "plan-fact-check": "断言核对", "staged-feedback-plan-preview": "后续决策预览",
-        "verify-source-claim": "原文核对" }[name];
+        "verify-source-claim": "原文核对", "research-start-supply-preview": "自动定位原件" }[name];
       throw Error(operation + "失败（" + text(result.code, String(response.status)) + "）。");
     }
     return result;

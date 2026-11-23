@@ -2,11 +2,12 @@ import { el } from "./dom";
 import { readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
-type Binding = { adaptiveId: string; projectId: string; activeProjectId: string; sourceSha256: string; enabled: boolean; requestId?: string };
+type Binding = { adaptiveId: string; projectId: string; activeProjectId: string; sourceSha256: string; enabled: boolean; autoLocate: boolean; requestId?: string };
 type Marker = { parent: string; id: string; bodySha256: string | null };
 type Host = {
   submit(route: "research-start-supply" | "research-start-supply-resume", body: Obj): Promise<Obj>;
   read(id: string): Promise<Obj | null>;
+  locate(body: Obj): Promise<Obj>;
   activate(projectId: string): Promise<void>;
   changed(): void;
   encode(bytes: Uint8Array): string;
@@ -37,13 +38,16 @@ export function createLocalResearchSupply(host: Host): {
   const section = el("section", "research-supply"); section.hidden = true;
   const editor = el("details", "local-advanced"); editor.append(el("summary", "", "补交已指定的原件并继续"));
   const form = el("form"), fields = el("fieldset", "local-fieldset"), source = el("input"), origin = el("input"), note = el("input"), lines = el("input"), purpose = el("input");
+  const companion = el("input"); companion.type = "file"; companion.accept = ".gz,.csv,.json,.txt,application/gzip";
+  const companionField = field("配套成分表（用于自动定位）", companion), manualFields = el("div", "local-fieldset");
   source.type = "file"; source.accept = ".txt,.md,.json,.csv,text/plain";
   for (const control of [origin, note, lines, purpose]) { control.type = "text"; control.required = true; }
   source.required = true; origin.maxLength = 2000; note.maxLength = 500; purpose.maxLength = 400;
   lines.pattern = "[1-9][0-9]*(?:-[1-9][0-9]*)?"; lines.placeholder = "12-18";
   const expected = el("p", "detail-note");
-  fields.append(expected, field("缺失的文本原件", source), field("原件出处 URL 或本地标识", origin), field("使用许可或访问说明", note),
+  manualFields.append(field("原件出处 URL 或本地标识", origin), field("使用许可或访问说明", note),
     field("允许读取的行号范围", lines), field("希望用原件核对什么", purpose));
+  fields.append(expected, field("缺失的文本原件", source), companionField, manualFields);
   const submit = el("button", "action-button primary", "按原授权补交并读证"); submit.type = "submit";
   form.append(fields, submit); editor.append(form); section.append(editor);
   const switchProject = el("button", "text-button", "切回等待补证的原项目"), check = el("button", "text-button", "核对原补证请求"), resume = el("button", "action-button", "继续原补证请求");
@@ -51,7 +55,7 @@ export function createLocalResearchSupply(host: Host): {
   const status = el("p", "detail-note"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   const open = el("a", "text-button", "查看同项目补证结果和原件 →"); open.href = "#/research?focus=recipe-batch";
   const actions = el("div", "local-actions"); actions.append(switchProject, check, resume, open); section.append(status, actions);
-  let binding: Binding = { adaptiveId: "", projectId: "", activeProjectId: "", sourceSha256: "", enabled: false };
+  let binding: Binding = { adaptiveId: "", projectId: "", activeProjectId: "", sourceSha256: "", enabled: false, autoLocate: false };
   let marker = readMarker(), record: Obj | null = null, complete = false, busy = false, checked = false, locked = true, recoverLocked = true, lookedUp = "";
   const active = (): boolean => binding.projectId === binding.activeProjectId;
   const forStudy = (): boolean => !!marker && marker.parent === binding.adaptiveId;
@@ -67,6 +71,10 @@ export function createLocalResearchSupply(host: Host): {
     const known = forStudy(), pendingHere = known && !complete, canRetry = pendingHere && checked && !record && !!marker?.bodySha256;
     section.hidden = !binding.enabled || !isHash(binding.sourceSha256);
     editor.hidden = !active() || complete || pendingHere && !canRetry;
+    companionField.hidden = !binding.autoLocate;
+    const automatic = binding.autoLocate && !!companion.files?.length;
+    manualFields.hidden = automatic;
+    for (const control of [origin, note, lines, purpose]) control.disabled = automatic;
     fields.disabled = busy || locked; submit.disabled = fields.disabled;
     submit.textContent = canRetry ? "用相同原件重试原补证" : "按原授权补交并读证";
     switchProject.hidden = active() || pendingHere || complete;
@@ -121,15 +129,42 @@ export function createLocalResearchSupply(host: Host): {
     }
   }
 
+  async function locate(file: File, reference: File): Promise<Obj | null> {
+    if (!file.size || file.size > 2.5 * 1024 * 1024 || !reference.size || reference.size > 2.5 * 1024 * 1024)
+      throw Error("原件与配套成分表须各小于 2.5 MiB。");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (await host.sha256(bytes) !== binding.sourceSha256) throw Error("所选原件与原项目等待的 SHA-256 不一致。");
+    const encoded = host.encode(bytes), result = await host.locate({ adaptive_request_id: binding.adaptiveId, original_base64: encoded,
+      companion_base64: host.encode(new Uint8Array(await reference.arrayBuffer())) });
+    if (result.adaptive_request_id !== binding.adaptiveId || result.project_id !== binding.projectId || result.expected_source_sha256 !== binding.sourceSha256)
+      throw Error("自动定位回执的项目或原件身份待核对。");
+    if (result.status === "waiting") {
+      const count = Array.isArray(result.candidates) ? result.candidates.length : 0;
+      status.textContent = count > 1 ? `找到 ${count} 个相符记录，仍需确定试样身份。` : "未定位到唯一原始记录，等待补证。";
+      return null;
+    }
+    const template = obj(result.evidence_template), attached = obj(template.source);
+    if (result.status !== "selection_ready" || !isId(attached.id) || !Array.isArray(template.selections) || !Array.isArray(template.remaining_questions))
+      throw Error("暂未取得可读取的唯一原件选区。");
+    return { sources: [{ ...attached, bytes_base64: encoded }], selections: template.selections, remaining_questions: template.remaining_questions };
+  }
+
   form.addEventListener("submit", event => { event.preventDefault(); void (async () => {
     const file = source.files?.[0];
     if (!file || busy || locked || !active() || !form.reportValidity()) return;
     busy = true; controls();
     try {
-      const capture = await readResearchOriginal(file, { origin: origin.value, license: note.value, lines: lines.value, purpose: purpose.value }, host.encode);
-      if (await host.sha256(capture.bytes) !== binding.sourceSha256) throw Error("所选原件与原项目等待的 SHA-256 不一致。");
+      const reference = binding.autoLocate ? companion.files?.[0] : undefined;
+      let evidence: Obj | null;
+      if (reference) evidence = await locate(file, reference);
+      else {
+        const capture = await readResearchOriginal(file, { origin: origin.value, license: note.value, lines: lines.value, purpose: purpose.value }, host.encode);
+        if (await host.sha256(capture.bytes) !== binding.sourceSha256) throw Error("所选原件与原项目等待的 SHA-256 不一致。");
+        evidence = capture.evidence;
+      }
+      if (!evidence) return;
       const retrying = forStudy() && !complete, id = retrying && marker ? marker.id : host.requestId();
-      const body = { request_id: id, adaptive_request_id: binding.adaptiveId, evidence: capture.evidence };
+      const body = { request_id: id, adaptive_request_id: binding.adaptiveId, evidence };
       const bodySha256 = await host.sha256(new TextEncoder().encode(JSON.stringify(body)));
       if (retrying && bodySha256 !== marker?.bodySha256) throw Error("请恢复同一份原件、选区及说明。");
       if (locked || !active()) throw Error("原项目状态已有变化，请先核对。");
@@ -139,6 +174,7 @@ export function createLocalResearchSupply(host: Host): {
     } catch (error) { status.textContent = error instanceof Error ? error.message : "准备原件未完成。"; }
     finally { busy = false; controls(); host.changed(); }
   })(); });
+  companion.addEventListener("change", controls);
   switchProject.onclick = () => { if (!switchProject.disabled) void host.activate(binding.projectId); };
   check.onclick = () => { void lookup(); };
   resume.onclick = () => { void (async () => {

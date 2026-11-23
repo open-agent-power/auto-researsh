@@ -125,6 +125,15 @@ class LocalResearchLibraryTests(unittest.TestCase):
         self.assertFalse((self.manager.root / "inputs").exists())
         self.assertEqual(self.start()[1]["status"], "completed")
 
+    def test_reserved_internal_id_stops_before_a_catalog_lookup(self):
+        reserved = "research-start-batch-" + "a" * 32
+        with self.manager._writer(), self.manager._connect() as con:
+            native.reserve_batch(con, "original-start", reserved)
+        status, error = self.start(request_id=reserved)
+        self.assertEqual((status, error["code"], error["preflight_rejected"]), (409, "IDEMPOTENCY_CONFLICT", True))
+        self.assertEqual(self.catalog.calls, [])
+        self.assertEqual(self.manager.describe()["projects"], [])
+
     def test_frozen_request_resumes_after_crash_and_catalog_removal(self):
         with patch.object(native, "_project_for_intent", side_effect=RuntimeError("Interrupted before project publication")):
             self.assertEqual(self.start()[0], 500)
