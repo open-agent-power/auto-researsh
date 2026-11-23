@@ -8,6 +8,7 @@ to decide anything for the Owner.
 Exit codes
   0  PASS                     every field frozen, card signed
   2  DRAFT_OK_NEEDS_OWNER     structure sound, at least one field open/blocked, undecided or unsigned
+  2  DRAFT_NEEDS_PLAN         numeric check pending because the original planning artifact is absent
   1  FAIL                     a rule is violated; card must not reach execution
 
 A rule reports one of three states rather than pass/fail, because "the Owner has
@@ -145,17 +146,20 @@ def check(text, plan):
         % (endpoint.get("primary"), endpoint.get("direction"),
            endpoint.get("alpha"), endpoint.get("tost_claimed")))
 
-    wanted = expected_numbers(plan)
-    numeric = fields["F7"]
-    diffs = []
-    for key, want in wanted.items():
-        got = numeric.get(key)
-        if isinstance(want, float):
-            if not isinstance(got, (int, float)) or abs(got - want) > 1e-6:
-                diffs.append("%s got %r want %.12f" % (key, got, want))
-        elif got != want:
-            diffs.append("%s got %r want %r" % (key, got, want))
-    add("R9_numbers", not diffs, "; ".join(diffs) if diffs else "F7 matches the planning artifact on 7 values")
+    if plan is None:
+        pending("R9_numbers", "original planning artifact unavailable; F7 has not been numerically verified")
+    else:
+        wanted = expected_numbers(plan)
+        numeric = fields["F7"]
+        diffs = []
+        for key, want in wanted.items():
+            got = numeric.get(key)
+            if isinstance(want, float):
+                if not isinstance(got, (int, float)) or abs(got - want) > 1e-6:
+                    diffs.append("%s got %r want %.12f" % (key, got, want))
+            elif got != want:
+                diffs.append("%s got %r want %r" % (key, got, want))
+        add("R9_numbers", not diffs, "; ".join(diffs) if diffs else "F7 matches the planning artifact on 7 values")
 
     keys = fields["F8"]
     keys_ok = (keys.get("requires_partition") is True
@@ -233,7 +237,10 @@ def render(results, code):
     lines = ["%-24s %-7s %s" % (item["rule"], item["state"].upper(), item["detail"])
              for item in results]
     lines.append("")
-    lines.append("EXIT %d (%s)" % (code, {0: "PASS", 1: "FAIL", 2: "DRAFT_OK_NEEDS_OWNER"}[code]))
+    verdict = {0: "PASS", 1: "FAIL", 2: "DRAFT_OK_NEEDS_OWNER"}[code]
+    if code == 2 and any(item["rule"] == "R9_numbers" and item["state"] == "pending" for item in results):
+        verdict = "DRAFT_NEEDS_PLAN"
+    lines.append("EXIT %d (%s)" % (code, verdict))
     return "\n".join(lines)
 
 
@@ -337,7 +344,10 @@ def main(argv):
             print("\nSELF-TEST %d/%d" % (passed, len(results)))
         return 0 if code == 0 else 1
 
-    plan = json.loads(read_text(args.plan))
+    try:
+        plan = json.loads(read_text(args.plan))
+    except FileNotFoundError:
+        plan = None
     code, results = check(read_text(args.card), plan)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
