@@ -272,7 +272,7 @@ def _summary(kind, state, results):
             selected = summary["archived_selection"]
             contrast = summary["validation_selected_contrast"]
             female = contrast["group_rate_deltas"]["female"][hmda.FNR]
-            detail += (f" 归档验证集选用 {selected['arm']}，epsilon={selected['inner']['epsilon']}。"
+            detail += (f"归档验证集选用 {selected['arm']}，epsilon={selected['inner']['epsilon']}。"
                        f"该方案复算的最大组间差距变化为 {contrast['equalized_odds_delta']:+.6f}，"
                        f"女性组漏判率变化为 {female:+.6f}。")
     elif kind == "m4_hourly":
@@ -376,7 +376,7 @@ def collect_report(workspace) -> dict:
     elif KINDS[method_id] == "fairlearn_hmda":
         hmda = fairlearn_hmda_adapter
         source_manifest.append({"name": hmda.DATA_FILE, "role": "pinned_cfpb_disclosure", **source_packet["origins"][hmda.DATA_FILE]})
-        source_manifest.extend({"name": "embedded:" + name, "role": "saved_local_hmda_study", "url": hmda.STUDY_URL,
+        source_manifest.extend({"name": "embedded:" + name, "role": "saved_local_hmda_study", "study_documentation": hmda.STUDY_URL,
                                 **source_packet["origins"][name]} for name in hmda.ARCHIVE)
     elif KINDS[method_id] == "m4_hourly":
         source_manifest.append({"name": "forecast archive", "role": "recorded_local_archive",
