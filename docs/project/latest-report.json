@@ -1,4 +1,61 @@
 {
+  "cloud_active_20261123_evening": {
+    "schema_version": "project-progress-report-v2",
+    "timezone": "Asia/Shanghai",
+    "start_time": "2026-11-23T21:44:05+08:00",
+    "checkpoint_time": "2026-11-23T23:08:00+08:00",
+    "next_alignment": "2026-11-24T00:44:05+08:00",
+    "status": "active_single_writer",
+    "base_commit": "a53f59c2f633bee788e20a6cd1c98638ac1f8adc",
+    "verified_browser_source": "7e6131ca9a88ad2bb34b4a4cb6ff675952865e09",
+    "run_root": "runs/continuous-20261123-second",
+    "matbench": {
+      "browser_report": "runs/continuous-20261123-second/deferred-matbench-browser-final/verification.json",
+      "browser_report_sha256": "8418f75a432d1faf4013d780fa83f52feae6465b153b74076242228b62f74954",
+      "cold_browser_resume_report": "runs/continuous-20261123-second/deferred-matbench-cold-browser/verification.json",
+      "video_path": "runs/continuous-20261123-second/deferred-matbench-browser-final/matbench-library-workbench.mp4",
+      "video_sha256": "787ae48c343f75f45c9f61769a668725c744228ab2aa4f406c8f82fedd801ff4",
+      "video_duration_seconds": 19.25,
+      "cases": 312,
+      "scores_verified": 20,
+      "largest_abs_error_mpa": 1142.922,
+      "largest_error_row": "mb-steels-101",
+      "original_record": "/542",
+      "original_locator_lines": "51047-51141",
+      "temperature_value_c": 816,
+      "yield_strength_mpa": 1233.3,
+      "unresolved": [
+        "temperature_stage",
+        "specimen_identity"
+      ],
+      "shared_library_lookups": 1,
+      "per_arm_usage": {
+        "local_tool_calls": 1,
+        "evidence_reads": 1
+      },
+      "crash_recovery_added": {
+        "local_tool_calls": 0,
+        "evidence_reads": 1
+      }
+    },
+    "verification": {
+      "p2_gates_passed": 11,
+      "python_targeted_source": "c1d8991",
+      "python_targeted_passed": 37,
+      "python_targeted_skipped": 9,
+      "python_targeted_subtests_passed": 3,
+      "frontend_test_files_passed": 5,
+      "normalized_full_status": "running"
+    },
+    "new_paid_model_or_api_calls": 0,
+    "historical_cash_settlement": "unknown",
+    "next": "Qualify the host catalog provision and deployment receipt, improve catalog authorization guidance, and confirm full regression deltas.",
+    "blocked": [
+      "AgentArts platform session and authorized current usage",
+      "official Word template bytes",
+      "historical original stage replies and ledgers"
+    ]
+  },
   "cloud_continuation_20261123": {
     "schema_version": "project-progress-report-v2",
     "timezone": "Asia/Shanghai",

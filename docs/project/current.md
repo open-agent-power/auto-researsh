@@ -1,5 +1,9 @@
 # 当前自主研究开发
 
+2026-11-23 **Matbench 已从核准资料库入口实际完成同项目两轮。** 用一次授权提交研究问题和入口，OKS 查回原件身份与两张配方卡。首轮以官方评价复算 312 条预测，第二轮依据新结果定位并读取完整 Citrine 原档。工作台并排核对固定流程，逐步显示用量、原文和待补证据。真实进程在两轮之间中断后，按原 ID 恢复，只新增一次原件读取。 [两轮、对照与独审](workbuddy/p3-oks-matbench-native-independent-20261123.md)
+
+2026-11-23 **本地交付已复跑隔离程序和网页上传。** 编译的完整运行包在 Linux amd64 容器内经 AgentArts SDK 创建并恢复同一项目。M4 ESRNN 118 压缩包在浏览器按原发布断言完成评分，保留待补原件。中国站材料课题在线运行、平台自动回流和官方初赛模板仍待取证。 [容器和 SDK](workbuddy/p4-local-runtime-image-20261123.md) · [参赛交付](../research/submission-plan-20261130.md)
+
 2026-11-23 **项目总览可从核验过的资料包直接启动两轮。** 桌面和手机分别跑通 Matbench 与 Delaware HMDA 表格。固定对照依同一问题、资料、工具和起始额度另行确认。真实中断测试核对两个流程的原请求恢复，并保存未取得结果时的原额度预留。十条入库配方均有实跑与工作台回执。 [工作台实测](workbuddy/p3-fresh-research-start-20261123.md) · [十条配方](workbuddy/p2-admitted-recipes-20261123.md) · [干净安装与脱敏包](workbuddy/p4-portable-evidence-20261123.md)
 
 2026-11-23 **云电脑已接通材料评分、原件接续和固定流程对照。** Matbench 原生复算 312 条预测并保存 20 个折内分数。首轮定位最大误差，第二轮读完整 Citrine 原件，确认记录的 816 °C 字段，阶段解释仍待证。真实 OKS、Fairlearn 独立 HMDA、BEIR 原 Elasticsearch 和 FCC 新题均已运行。历史原件、平台和上游完整度分别按持续计划核对。 [本轮配方运行](workbuddy/p3-recipe-workbench-20261123.md) · [持续推进计划](workbuddy/continuous-plan.md#11-月-23-日云电脑推进)

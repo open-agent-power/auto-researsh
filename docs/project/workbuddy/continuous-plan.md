@@ -105,8 +105,10 @@ P2 现行门禁核到 10 张实际调用、6 张完整最小例和 2 张同输�
 
 - **P2** · Statsmodels Longley 和 SciPy Fisher 两条正式替代配方已入库，保留原候选中的两条部分回放。云工作区现行门禁 11 项通过。 [入库与复跑](p2-admitted-recipes-20261123.md)
 - **P3** · 工作台从问题与封存资料自选方法，原授权推进两轮。相同起点可明确开启一次固定对照，包含缺证等待的运行。独审使用真实进程终止和冷重启核对原 ID。Fairlearn 另完成原生同项目评分、资料回读和配对区间。 [启动与对照](p3-fresh-research-start-20261123.md) · [原生 HMDA](p3-fairlearn-hmda-native-20261123.md) · [区间](p3-fairlearn-hmda-intervals-20261123.md)
+- **P3** · GovInfo 和 Matbench 资料入口在真实本机 OKS 核对原件及配方。材料批次一次授权执行评分和来源读取，每臂各 1 次工具、1 次原件读取。独审用进程终止验证恢复只补第二轮。Citrine 已核对 816 °C 与 1233.3 MPa，试样身份和字段阶段继续待证。缺原档时可在原项目补交全档和成分表，系统从已保存评分定位原行并消耗原授权剩余额度。 [材料原生双轮和独审](p3-oks-matbench-native-independent-20261123.md)
 - **W05** · FMLA 的 16 个冻结请求核对同段内的适用条件。再用原生取证回执验证错误数值、条件改写和同值多处。 [冻结评测](govinfo-fmla-condition-claim-20261123.md) · [保存原件复核](p3-installed-source-claim-20261123.md)
 - **P4** · 新 wheel 在干净环境读取保存的两轮、固定对照和两份完整原件。脱敏包可从空目录校验。中国站的材料实际运行和可核验平台回流仍缺工作会话。 [离线可复核交付](p4-portable-evidence-20261123.md)
+- **P4** · 四条原生入口在同一干净 wheel 环境实跑。Linux amd64 容器内以官方 SDK 创建并恢复同一项目，ARM64 构建、发布和在线运行另行验收。M4 官方压缩包从网页触发两臂实跑，两个公开评分包均保留完整原件身份。官方站当前截止时间已核对，Word 正文候选已准备，模板下载返回系统错误。 [统一环境](p4-unified-local-runtime-20261123.md) · [容器和 SDK](p4-local-runtime-image-20261123.md) · [初赛材料](../../research/submission-plan-20261130.md)
 
 ## 首批上游工作流
 
