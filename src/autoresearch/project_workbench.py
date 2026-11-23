@@ -664,6 +664,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/plan-fact-check": "check_plan_fact",
                             "/api/local-workbench/recipe-adopt": "adopt_recipe_round",
                             "/api/local-workbench/evidence": "register_evidence", "/api/local-workbench/batch": "batch",
+                            "/api/local-workbench/recipe-batch": "recipe_batch",
+                            "/api/local-workbench/recipe-batch-resume": "resume_recipe_batch",
                             "/api/local-workbench/continue": "continue_research",
                             "/api/local-workbench/staged-continue": "continue_staged",
                             "/api/local-workbench/continuation-preview": "preview_continuation",
@@ -839,6 +841,19 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         raise ResearchError("INVALID_REQUEST", "Invalid batch identifier encoding.") from None
                     identifier(request_id)
                     return self.send_json(200, local_workspace.batch_record(request_id), request_id + ".json")
+                if parsed.path.startswith("/api/local-workbench/recipe-batch/") and local_workspace is not None:
+                    _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved recipe batch JSON identifier.")
+                    encoded, separator, action = parsed.path.removeprefix("/api/local-workbench/recipe-batch/")[:-5].partition("/artifacts/")
+                    try:
+                        request_id = unquote(encoded, encoding="utf-8", errors="strict")
+                        action_id = unquote(action, encoding="utf-8", errors="strict")
+                    except UnicodeError:
+                        raise ResearchError("INVALID_REQUEST", "Invalid recipe batch identifier encoding.") from None
+                    identifier(request_id)
+                    if separator:
+                        project, state = local_workspace.recipe_batch_action_binding(request_id, action_id)
+                        return self.send_data(200, _artifact(project, state, action_id), "application/json; charset=utf-8", action_id + ".json")
+                    return self.send_json(200, local_workspace.recipe_batch_record(request_id), request_id + ".json")
                 if parsed.path.startswith("/api/local-workbench/continue/") and local_workspace is not None:
                     _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved continuation JSON identifier.")
                     encoded = parsed.path.removeprefix("/api/local-workbench/continue/")[:-5]

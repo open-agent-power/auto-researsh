@@ -24,10 +24,12 @@ from .host_model_report import host_model_report_current, host_model_snapshot_sh
 from .plan_readiness import review_plan_requests
 from .research_project import ResearchProject, safe_path, write_bytes_once, code_identity as project_code_identity
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
+from . import workbench_recipe_batch as recipe_batch
 
 MAX_PROJECTS = 32
 MAX_PLAN_RECOVERY_BYTES = 192 * 1024
 MAX_AGENTARTS_RECEIPT_BYTES = 32 * 1024
+MAX_RECIPE_BATCH_BYTES = 384 * 1024
 PLAN_RECOVERY_VERSION = "local-plan-experience-recovery-v1"
 
 
@@ -564,7 +566,7 @@ class LocalWorkbench:
                     except ResearchError:
                         item["recovery"] = "original_body_unavailable"
                     pending.append(item)
-            for row in con.execute("SELECT id,command,digest,record FROM requests WHERE command IN ('create','import','export','evidence','batch','continue','design_bind','import_experience','set_experience_status','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','save_staged_feedback_plan','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt') ORDER BY rowid DESC"):
+            for row in con.execute("SELECT id,command,digest,record FROM requests WHERE command IN ('create','import','export','evidence','batch','recipe_batch','continue','design_bind','import_experience','set_experience_status','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','save_staged_feedback_plan','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt') ORDER BY rowid DESC"):
                 if len(pending) == 8:
                     break
                 if any(item["request_id"] == row["id"] for item in pending):
@@ -583,13 +585,15 @@ class LocalWorkbench:
                     pending.append(item)
                     if len(pending) == 8:
                         break
-            batches = []
-            for row in con.execute("SELECT id,digest,record FROM requests WHERE command='batch' ORDER BY rowid DESC LIMIT 8"):
-                record = tabular._parse(row["record"].encode("utf-8"))
-                self._check_batch_record(record, row["digest"])
-                batches.append({"request_id": row["id"], "project_id": record["body"]["project_id"],
-                                "status": (record.get("result") or {}).get("status", record["status"]),
-                                "record_status": record["status"], "body": copy.deepcopy(record["body"]), "result": copy.deepcopy(record["result"])})
+            batches, recipe_batches = [], []
+            for command, collection in (("batch", batches), ("recipe_batch", recipe_batches)):
+                for row in con.execute("SELECT id,digest,record FROM requests WHERE command=? ORDER BY rowid DESC LIMIT 8", (command,)):
+                    record = tabular._parse(row["record"].encode("utf-8"))
+                    self._check_batch_record(record, row["digest"])
+                    collection.append({"request_id": row["id"], "project_id": record["body"]["project_id"],
+                                       "status": (record.get("result") or {}).get("status", record["status"]),
+                                       "record_status": record["status"], "body": self._batch_public_body(record["body"]),
+                                       "result": copy.deepcopy(record["result"])})
             continuations = []
             for row in con.execute("SELECT id,digest,record FROM requests WHERE command='continue' ORDER BY rowid DESC LIMIT 8"):
                 record = tabular._parse(row["record"].encode("utf-8"))
@@ -600,6 +604,8 @@ class LocalWorkbench:
                 "constraints": {"max_projects": MAX_PROJECTS, "max_csv_bytes": tabular.MAX_CSV_BYTES, "max_spec_bytes": tabular.MAX_SPEC_BYTES,
                     "max_tool_calls": [1, 2], "local_tool_limit_choices": [1, 2], "model_requests_allowed": 0, "new_fits": 0,
                     "existing_cash_cap_cny": 5, "historical_costs": "unknown", "automatic_retry": False}}
+        if recipe_batches:
+            result["recipe_batches"] = recipe_batches
         if active_plan_pending > 8:
             result["pending_plan_summary"] = {"project_id": active, "total": active_plan_pending, "shown": 8, "truncated": True}
         if active_staged_pending:
@@ -3350,8 +3356,8 @@ class LocalWorkbench:
     @staticmethod
     def _no_pending_batch(con, project_id, except_id=None, *, evidence=False, plan_request_id=None):
         quality_commands = ("advance_synthetic_time_quality_primary", "register_synthetic_time_report", "save_staged_feedback_plan", "advance_staged_feedback", "advance_staged_primary", "advance_tabular_quality_primary", "register_staged_hypothesis", "register_tabular_quality_conditions", "advance_tabular_quality_feedback", "save_quality_plan", "advance_tabular_quality_feedback_v2", "model_quality_plan_adopt", "model_supplied_quality_plan_adopt")
-        commands = (("batch", "evidence", "continue", "register_holdout", "freeze_retrieval_strategy", "continue_staged", "save_plan") if evidence else ("batch", "continue", "register_holdout", "freeze_retrieval_strategy", "continue_staged", "save_plan")) + quality_commands
-        rows = list(con.execute("SELECT id,command,record FROM requests WHERE command IN ('batch','evidence','continue','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','advance_synthetic_time_quality_primary','register_synthetic_time_report','save_staged_feedback_plan','advance_staged_feedback','advance_staged_primary','advance_tabular_quality_primary','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt')"))
+        commands = (("evidence",) if evidence else ()) + ("batch", "recipe_batch", "continue", "register_holdout", "freeze_retrieval_strategy", "continue_staged", "save_plan") + quality_commands
+        rows = list(con.execute("SELECT id,command,record FROM requests WHERE command IN ('batch','recipe_batch','evidence','continue','register_holdout','freeze_retrieval_strategy','continue_staged','save_plan','advance_synthetic_time_quality_primary','register_synthetic_time_report','save_staged_feedback_plan','advance_staged_feedback','advance_staged_primary','advance_tabular_quality_primary','register_staged_hypothesis','register_tabular_quality_conditions','advance_tabular_quality_feedback','save_quality_plan','advance_tabular_quality_feedback_v2','model_quality_plan_adopt','model_supplied_quality_plan_adopt')"))
         owned = set()
         for row in rows:
             if row["command"] != "continue":
@@ -3399,7 +3405,7 @@ class LocalWorkbench:
                      and step["method_id"] in record["body"]["allowed_methods"]
                      and step["decision"]["next_action"]["method_id"] == step["method_id"]
                      and step["decision"]["next_action"].get("parameters", {}) == step["parameters"]
-                     and (not registry.is_source(step["method_id"]) or step["parameters"].get("receipt_snapshot_sha256") in record["body"]["source_receipt_sha256s"]),
+                     and (not registry.is_source(step["method_id"]) or step["parameters"].get("receipt_snapshot_sha256") in recipe_batch.allowed_sources(record)),
                      "EVIDENCE_CHANGED", "Saved batch step differs from the frozen authorization.")
 
     def _save_batch(self, record):
@@ -3449,22 +3455,40 @@ class LocalWorkbench:
             _require(parent["status"] not in {"completed", "failed"}, "EVIDENCE_CHANGED", "A completed batch parent has no registered child.")
         return copy.deepcopy(parent), copy.deepcopy(child)
 
-    def _finish_batch(self, record, state, status, code, reason, *, incomplete=False, replayed=False):
-        response = self._response("batch", record["body"]["request_id"], record["body"]["project_id"], status=status,
-            batch={"grant": copy.deepcopy(record["body"]), "steps": copy.deepcopy(record["steps"]),
-                   "stop": {"code": code, "reason": reason}, "snapshot_ref": state["snapshot_ref"], "budget": copy.deepcopy(state["budget"])})
+    @staticmethod
+    def _batch_public_body(body):
+        view = {key: copy.deepcopy(value) for key, value in body.items() if key != "evidence"}
+        if body.get("evidence") is not None:
+            view["evidence_attached"] = True
+        return view
+
+    def _finish_batch(self, record, state, status, code, reason, *, incomplete=False, replayed=False, missing_evidence=None):
+        is_recipe = "mode" in record["body"]
+        response = self._response("recipe_batch" if is_recipe else "batch", record["body"]["request_id"],
+            record["body"]["project_id"], status=status, batch={"grant": self._batch_public_body(record["body"]),
+            "steps": copy.deepcopy(record["steps"]), "stop": {"code": code, "reason": reason},
+            "snapshot_ref": state["snapshot_ref"], "budget": copy.deepcopy(state["budget"])})
+        if is_recipe:
+            batch = response["batch"]
+            batch.update(comparison_sha256=record["intent"]["comparison_sha256"], knowledge=copy.deepcopy(record.get("knowledge")),
+                         usage=recipe_batch.usage(record["steps"]),
+                         remaining_questions=recipe_batch.evidence_requirements(state))
+            if missing_evidence:
+                batch["stop"]["missing_evidence"] = missing_evidence
         response["replayed"] = replayed
         record.update(status="incomplete" if incomplete else "completed", result=response)
         self._save_batch(record)
         return copy.deepcopy(response)
 
-    def batch_record(self, request_id):
+    def _read_batch_record(self, request_id, *, expect_recipe):
         identifier(request_id)
         with self._connect(readonly=True) as con:
-            row = con.execute("SELECT digest,record FROM requests WHERE id=? AND command='batch'", (request_id,)).fetchone()
-            _require(row is not None, "ARTIFACT_NOT_FOUND", "No saved local batch matches this request ID.")
+            command = "recipe_batch" if expect_recipe else "batch"
+            row = con.execute("SELECT digest,record FROM requests WHERE id=? AND command=?", (request_id, command)).fetchone()
+            _require(row is not None, "ARTIFACT_NOT_FOUND", "No saved local batch of this kind matches the request ID.")
             record = tabular._parse(row["record"].encode("utf-8"))
             self._check_batch_record(record, row["digest"])
+            _require(("mode" in record["body"]) == expect_recipe, "EVIDENCE_CHANGED", "Saved batch type changed.")
             _, project = self._project(con, record["body"]["project_id"])
         state = project.status()
         for step in record["steps"]:
@@ -3473,10 +3497,145 @@ class LocalWorkbench:
                 _require(parent == step["parent"], "EVIDENCE_CHANGED", "Frozen batch history differs from the core parent.")
         return copy.deepcopy(record)
 
+    def batch_record(self, request_id):
+        return self._read_batch_record(request_id, expect_recipe=False)
+
+    def recipe_batch_record(self, request_id):
+        record = self._read_batch_record(request_id, expect_recipe=True)
+        record["body"] = self._batch_public_body(record["body"])
+        return record
+
+    def recipe_batch_action_binding(self, request_id, action_id):
+        identifier(action_id, "action_id")
+        record = self._read_batch_record(request_id, expect_recipe=True)
+        child = next((step["parent"]["result"]["child"] for step in record["steps"]
+                      if step["status"] == "completed" and step["parent"]["result"]["child"]["id"] == action_id), None)
+        _require(child is not None, "ARTIFACT_NOT_FOUND", "The completed action does not belong to this recipe batch.")
+        with self._connect(readonly=True) as con:
+            _, project = self._project(con, record["body"]["project_id"])
+        return project, project.status()
+
+    def resume_recipe_batch(self, body):
+        _body(body, ("request_id", "project_id"))
+        record = self._read_batch_record(body["request_id"], expect_recipe=True)
+        _require(record["body"]["project_id"] == body["project_id"], "PROJECT_NOT_FOUND", "Use the recipe batch's original project.")
+        return self.recipe_batch(record["body"])
+
+    @staticmethod
+    def _recipe_batch_upload(body, task):
+        return LocalWorkbench._evidence_upload({**body["evidence"], "task_ref": task,
+            "contributor": {"role": "operator_assistant", "label": "Research recipe batch"}})
+
+    def _register_recipe_batch_evidence(self, project, state, record):
+        saved = record.get("inline_evidence")
+        if saved is None:
+            task = state.get("evidence_task_ref")
+            _require(task is not None, "TASK_NOT_AVAILABLE", "The first result must define the source task.")
+            raw, assets, sources, receipt = self._recipe_batch_upload(record["body"], task)
+            request_id = "local-batch-" + record["intent"]["request_sha256"][:32] + "-evidence"
+            saved = {"request_id": request_id, "task_ref": task, "receipt_sha256": receipt["snapshot_sha256"],
+                     "expected_state_version": state["state_version"], "snapshot_ref_before": state["snapshot_ref"],
+                     "status": "prepared"}
+            record["inline_evidence"] = saved
+            self._save_batch(record)
+        else:
+            raw, assets, sources, receipt = self._recipe_batch_upload(record["body"], saved["task_ref"])
+        _require(saved["receipt_sha256"] == receipt["snapshot_sha256"], "EVIDENCE_CHANGED", "The authorized original changed.")
+        previous = next((item for item in state.get("evidence_registrations", [])
+                        if item["request_id"] == saved["request_id"]), None)
+        if previous is None:
+            _require(state["snapshot_ref"] == saved["snapshot_ref_before"] == record.get("cursor_snapshot_ref", record["intent"]["snapshot_ref_before"]),
+                     "STALE_STATE", "Project state changed before source registration.")
+        else:
+            _require(state["state_version"] == previous["state_version_after"],
+                     "STALE_STATE", "Project state changed after the original source registration.")
+        with tempfile.TemporaryDirectory(prefix="recipe-batch-evidence-", dir=self.root) as staging:
+            folder = Path(staging)
+            (folder / "sources").mkdir()
+            for source in sources:
+                path = folder.joinpath(*reader._source_parts(source["path"]))
+                write_bytes_once(safe_path(path), assets[source["id"]])
+            write_bytes_once(safe_path(folder / "manifest.json"), raw)
+            registration = project.register_evidence(request_id=saved["request_id"], bundle=folder,
+                                                     expected_state_version=saved["expected_state_version"])
+        state = project.status()
+        _require(registration["receipt_snapshot_sha256"] == saved["receipt_sha256"]
+                 and registration["state_version_before"] == saved["expected_state_version"]
+                 and registration["state_version_after"] == state["state_version"],
+                 "EVIDENCE_CHANGED", "The actual registration differs from the authorized original.")
+        saved["status"] = "registered"
+        record["cursor_snapshot_ref"] = state["snapshot_ref"]
+        self._save_batch(record)
+        return state
+
+    def _plan_recipe_batch(self, project, controller, state, record):
+        body = record["body"]
+        context = controller.selection_context()
+        if state["snapshot_ref"] != context["snapshot_ref"]:
+            return None, project.status(), {"status": "blocked", "code": "STALE_STATE", "reason": "Project changed before planning another action."}
+        blocker = next(iter(context["blockers"]), None)
+        if blocker:
+            unknown = blocker["code"] in ("EXECUTION_UNKNOWN", "PROJECT_BUSY")
+            return None, state, {"status": "needs_review" if unknown else "blocked", **blocker, "incomplete": unknown}
+        record["knowledge"] = recipe_batch.lookup(project, state, record)
+        selected, stop = recipe_batch.step_choice(state, record, context)
+        if (stop and stop["code"] == "MISSING_EVIDENCE" and body.get("evidence") is not None
+                and record.get("inline_evidence") is None and state.get("evidence_task_ref") is not None):
+            budget = state["budget"]
+            if len(state.get("evidence_sources", [])) < budget["evidence_read_limit"]:
+                state = self._register_recipe_batch_evidence(project, state, record)
+                context = controller.selection_context()
+                if state["snapshot_ref"] != context["snapshot_ref"]:
+                    return None, project.status(), {"status": "blocked", "code": "STALE_STATE", "reason": "Project changed after source registration."}
+                selected, stop = recipe_batch.step_choice(state, record, context)
+        if stop:
+            return None, state, stop
+        recipe_decision = selected["decision"]
+        plan = controller._selected_plan(state, "next_check", recipe_decision["proposal"], context=context)
+        plan["decision"]["selection_ref"]["external_usage"] = "no_model_invocation_by_recipe_compiler"
+        previous = record["steps"][-1] if record["steps"] else None
+        action = (previous["parent"]["result"]["child"]["id"] if previous is not None else
+                  (state.get("evidence_task_ref") or {}).get("based_on_action_id"))
+        return {**plan, "recipe_decision": recipe_decision, "snapshot_ref": context["snapshot_ref"],
+                "state_version": context["state_version"], "reason": selected["reason"], "based_on_action_id": action}, state, None
+
+    def recipe_batch(self, body):
+        return self._run_batch(body, recipe_run=True)
+
     def batch(self, body):
-        digest = _body(body, ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s", "reason"))
+        return self._run_batch(body, recipe_run=False)
+
+    def _run_batch(self, body, *, recipe_run):
+        fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
+        if recipe_run:
+            fields += ("question", "mode", "knowledge_scope")
+            if type(body) is dict and "evidence" in body:
+                fields += ("evidence",)
+        else:
+            fields += ("reason",)
+        digest = _body(body, fields)
+        inline = None
+        if recipe_run:
+            _require(_text(body["question"], 512) and body["mode"] in ("fixed", "adaptive"),
+                     "INVALID_REQUEST", "A bounded research question and workflow mode are required.")
+            scope = body["knowledge_scope"]
+            _require(scope is None or (type(scope) is dict and set(scope) == {"source_sha256", "document_id"}
+                     and type(scope["source_sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}", scope["source_sha256"])
+                     and (scope["document_id"] is None or _text(scope["document_id"], 160))),
+                     "INVALID_SOURCE_SELECTION", "Select a source SHA-256 and, if already extracted, a document ID.")
+            _require(len(canonical(body).encode("utf-8")) <= MAX_RECIPE_BATCH_BYTES, "INPUT_TOO_LARGE",
+                     "Upload a bounded original in this grant, or authorize an existing evidence receipt.")
+            if body.get("evidence") is not None:
+                _require(type(body["evidence"]) is dict and set(body["evidence"]) == {"sources", "selections", "remaining_questions"},
+                         "INVALID_BUNDLE", "Use the exact evidence upload fields.")
+                task = {"project_id": body["project_id"], "based_on_action_id": "deferred-recipe-evidence-task", "method_id": registry.SOURCE}
+                inline = self._recipe_batch_upload(body, task)[3]
+                _require(inline["selections"] and (scope is None or (scope["document_id"] is None
+                         and {source["sha256"] for source in inline["sources"]} == {scope["source_sha256"]})),
+                         "INVALID_SOURCE_SELECTION", "An attached original needs exact selections and must match the declared scope.")
         _require(type(body["expected_state_version"]) is int and body["expected_state_version"] >= 0
-                 and type(body["max_actions"]) is int and 1 <= body["max_actions"] <= 8 and _text(body["reason"], 4000)
+                 and type(body["max_actions"]) is int and 1 <= body["max_actions"] <= (2 if recipe_run else 8)
+                 and (recipe_run or _text(body["reason"], 4000))
                  and type(body["allowed_methods"]) is list and bool(body["allowed_methods"])
                  and all(type(item) is str for item in body["allowed_methods"])
                  and len(set(body["allowed_methods"])) == len(body["allowed_methods"])
@@ -3491,13 +3650,21 @@ class LocalWorkbench:
                 if old is not None:
                     self._check_batch_record(old, digest)
                     if old["status"] == "completed":
-                        self.batch_record(body["request_id"])
+                        self._read_batch_record(body["request_id"], expect_recipe=recipe_run)
                         return dict(copy.deepcopy(old["result"]), replayed=True)
                 self._no_pending_batch(con, body["project_id"], body["request_id"], evidence=True)
                 state = project.status()
                 if old is None:
                     project._require_fresh(state, state, body["expected_state_version"])
-                    allowed = {registry.primary_id(state), *registry.followup_ids(registry.primary_id(state)), registry.source_id(state)}
+                    primary = registry.primary_id(state)
+                    if recipe_run:
+                        _require(primary in recipe_batch.PRIMARY_RECIPES and {"domain", "contract"} <= set(state["source_scope"]),
+                                 "METHOD_NOT_SUPPORTED", "A registered recipe for the current project is required.")
+                        if scope and scope["document_id"] is not None:
+                            recipe_batch.lookup(project, state, {"body": body})
+                        _require(inline is None or registry.source_id(state) in body["allowed_methods"], "INVALID_REQUEST",
+                                 "An attached original requires authorization for a source read.")
+                    allowed = {primary, *registry.followup_ids(primary), registry.source_id(state)}
                     _require(set(body["allowed_methods"]) <= allowed, "METHOD_NOT_SUPPORTED", "Batch methods must belong to this project's allowlist.")
                     _require(set(body["source_receipt_sha256s"]) <= {item["receipt_snapshot_sha256"] for item in state.get("evidence_sources", [])},
                              "SOURCE_NOT_REGISTERED", "A batch can authorize exact already-registered receipts only.")
@@ -3508,7 +3675,9 @@ class LocalWorkbench:
                               "project_code_identity": state["code_identity"], "controller_code_identity": project_controller.code_identity(),
                               "batch_code_identity": batch_code_identity(),
                               "snapshot_ref_before": state["snapshot_ref"], "request_sha256": digest}
-                    record = self._accept(con, body, digest, "batch", intent)
+                    if recipe_run:
+                        intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline)
+                    record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent)
                     record.update(schema_version="local-workbench-batch-v1", body=copy.deepcopy(body), steps=[])
                     self._seal_batch(record); self._save(con, body["request_id"], record)
                 else:
@@ -3536,7 +3705,11 @@ class LocalWorkbench:
                                 step.update(parent=parent, child_request_id=parent["child_request_id"] if parent else None)
                                 return self._finish_batch(record, state, "needs_review", "CODE_CHANGED", "The unfinished grant requires its original local batch implementation.", incomplete=True, replayed=old is not None)
                             try:
-                                response = controller.advance(request_id=step["request_id"], need=step["need"], expected_state_version=step["expected_state_version"])
+                                args = {key: step[key] for key in ("request_id", "need", "expected_state_version")}
+                                if recipe_run:
+                                    response = controller.advance_recipe(recipe=step["recipe_decision"]["recipe"], **args)
+                                else:
+                                    response = controller.advance(**args)
                             except ResearchError:
                                 state = project.status()
                                 parent, child = self._batch_core_step(project, state, record, step)
@@ -3554,13 +3727,24 @@ class LocalWorkbench:
                             return self._finish_batch(record, state, "blocked", (parent.get("result") or {}).get("failure", {}).get("code", "REJECTED"), "The saved core request was rejected.", replayed=old is not None)
                         if parent["status"] != "completed":
                             return self._finish_batch(record, state, "needs_review", "EXECUTION_UNKNOWN", "Collect the original core result before continuing.", incomplete=True, replayed=old is not None)
-                    if state["snapshot_ref"] != record.get("cursor_snapshot_ref", record["intent"]["snapshot_ref_before"]):
+                    pending_evidence = recipe_run and record.get("inline_evidence", {}).get("status") == "prepared"
+                    if not pending_evidence and state["snapshot_ref"] != record.get("cursor_snapshot_ref", record["intent"]["snapshot_ref_before"]):
                         return self._finish_batch(record, state, "blocked", "STALE_STATE", "Project state changed outside the saved batch feedback.", replayed=old is not None)
                     if batch_code_identity() != record["intent"]["batch_code_identity"]:
                         return self._finish_batch(record, state, "needs_review", "CODE_CHANGED", "The unfinished grant requires its original local batch implementation.", incomplete=True, replayed=old is not None)
                     if state["code_identity"] != record["intent"]["project_code_identity"] or project_controller.code_identity() != record["intent"]["controller_code_identity"]:
                         return self._finish_batch(record, state, "blocked", "CODE_CHANGED", "The frozen batch requires its original registered implementation.", replayed=old is not None)
-                    plan = controller.next()
+                    if recipe_run:
+                        if pending_evidence:
+                            state = self._register_recipe_batch_evidence(project, state, record)
+                        if len(record["steps"]) >= body["max_actions"]:
+                            record["knowledge"] = recipe_batch.lookup(project, state, record)
+                            return self._finish_batch(record, state, "completed", "ACTION_LIMIT", "The authorized actions completed.", replayed=old is not None)
+                        plan, state, stop = self._plan_recipe_batch(project, controller, state, record)
+                        if stop is not None:
+                            return self._finish_batch(record, state, replayed=old is not None, **stop)
+                    else:
+                        plan = controller.next()
                     if plan["snapshot_ref"] != state["snapshot_ref"]:
                         return self._finish_batch(record, project.status(), "blocked", "STALE_STATE", "Project state changed before freezing the next step.", replayed=old is not None)
                     action = plan["decision"].get("next_action", {})
@@ -3571,7 +3755,7 @@ class LocalWorkbench:
                         code = "EXECUTION_UNKNOWN" if unknown else sorted(blockers)[0] if blockers else "WAITING"
                         return self._finish_batch(record, state, status, code, "The current saved feedback does not permit another authorized execution.", incomplete=unknown, replayed=old is not None)
                     method, parameters = action["method_id"], action.get("parameters", {})
-                    if method not in body["allowed_methods"] or (registry.is_source(method) and parameters.get("receipt_snapshot_sha256") not in body["source_receipt_sha256s"]):
+                    if method not in body["allowed_methods"] or (registry.is_source(method) and parameters.get("receipt_snapshot_sha256") not in recipe_batch.allowed_sources(record)):
                         return self._finish_batch(record, state, "not_authorized", "NOT_AUTHORIZED", "The proposed method or exact source receipt is outside this frozen grant.", replayed=old is not None)
                     if len(record["steps"]) >= body["max_actions"]:
                         return self._finish_batch(record, state, "limit_reached", "ACTION_LIMIT", "The explicit action limit was reached; the next proposal was read only.", replayed=old is not None)
@@ -3585,8 +3769,12 @@ class LocalWorkbench:
                         "decision": decision, "decision_sha256": fingerprint(decision), "method_id": method, "parameters": copy.deepcopy(parameters),
                         "status": "prepared", "child_request_id": None, "parent": None, "response": None})
                     if plan.get("recipe_decision") is not None:
-                        record["steps"][-1].update(recipe_decision=copy.deepcopy(plan["recipe_decision"]),
-                                                   effective_recipe_revision=plan["decision"]["policy_ref"]["revision"])
+                        record["steps"][-1]["recipe_decision"] = copy.deepcopy(plan["recipe_decision"])
+                        if recipe_run:
+                            record["steps"][-1].update(reason=plan["reason"], knowledge=copy.deepcopy(record["knowledge"]),
+                                                      based_on_action_id=plan["based_on_action_id"])
+                        else:
+                            record["steps"][-1]["effective_recipe_revision"] = plan["decision"]["policy_ref"]["revision"]
                     self._save_batch(record)
             except Exception as error:
                 return self._finish_batch(record, project.status(), "needs_review", getattr(error, "code", "BATCH_INTERRUPTED"),

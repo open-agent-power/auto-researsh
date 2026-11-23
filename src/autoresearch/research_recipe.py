@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 
 from .contracts import ResearchError, canonical
 from .project_selection import validate_proposal
@@ -195,12 +196,18 @@ def match_method_card(card, context):
 
 
 def validate_recipe(recipe):
-    """Validate the closed v1 recipe format; no code, parameters or overrides."""
+    """Validate a closed recipe without code or parameter overrides."""
     code = "INVALID_RESEARCH_RECIPE"
-    _require(type(recipe) is dict and set(recipe) == RECIPE_FIELDS, code,
-             "Recipe requires exactly the research-recipe-v1 fields.")
-    _require(recipe["schema_version"] == "research-recipe-v1" and recipe["on_no_match"] == "wait", code,
-             "Only research-recipe-v1 and on_no_match=wait are supported.")
+    _require(type(recipe) is dict and recipe.get("schema_version") in ("research-recipe-v1", "research-recipe-v2"), code,
+             "A supported research recipe version is required.")
+    scoped = recipe["schema_version"] == "research-recipe-v2"
+    fields = RECIPE_FIELDS | {"candidate_id"} if scoped else RECIPE_FIELDS
+    _require(set(recipe) == fields and recipe["on_no_match"] == "wait", code,
+             "Use the exact recipe fields and on_no_match=wait.")
+    if scoped:
+        candidate_id = recipe["candidate_id"]
+        _require(type(candidate_id) is str and re.fullmatch(r"choice-[a-f0-9]{32}", candidate_id), code,
+                 "A scoped recipe requires an exact sealed host candidate ID.")
     _require(_text(recipe["id"], 160) and type(recipe["version"]) is int
              and 1 <= recipe["version"] <= 2**31 - 1 and _text(recipe["question"], 4000)
              and _text(recipe["need"], 512), code, "Invalid recipe identity, question, version or need.")
@@ -237,7 +244,8 @@ def compile_recipe(recipe, context):
     for method in recipe["ordered_methods"]:
         matches = [candidate for candidate in context["candidates"]
                    if candidate["method_id"] == method["method_id"]
-                   and candidate["evaluation_ref"] == method["evaluation_ref"]]
+                   and candidate["evaluation_ref"] == method["evaluation_ref"]
+                   and candidate["id"] == recipe.get("candidate_id", candidate["id"])]
         if context["blockers"] or not scope_matches or not need_matches:
             method_reason = reason
         elif selected is not None:
