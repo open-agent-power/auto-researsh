@@ -495,16 +495,20 @@ def _artifact(project, state, action_id):
 
 def _knowledge_query(query):
     try:
-        values = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=3)
-        _require(set(values) <= {"need", "point", "limit"} and "need" in values
-                 and all(len(items) == 1 for items in values.values()),
-                 "INVALID_QUERY", "Use one need, optional decision point and limit only.")
+        values = parse_qs(query, keep_blank_values=True, strict_parsing=True, max_num_fields=5)
+        source_fields = {"document_id", "source_sha256"}
+        allowed = {"need", "point", "limit"} | source_fields
+        requested_scope = source_fields.intersection(values)
+        _require(set(values) <= allowed and "need" in values
+                 and all(len(items) == 1 for items in values.values())
+                 and (not requested_scope or requested_scope == source_fields),
+                 "INVALID_QUERY", "Use one need, optional point and limit, and both source identity fields when scoped.")
         need = values["need"][0]
         point = values.get("point", ["interpretation"])[0]
         limit = int(values.get("limit", ["5"])[0])
         _require(1 <= len(need.strip()) <= 512 and point in POINTS and 1 <= limit <= 8,
                  "INVALID_QUERY", "Knowledge needs 1..512 characters, a decision point and limit 1..8.")
-        return {"need": need, "point": point, "limit": limit}
+        return {"need": need, "point": point, "limit": limit, **{key: values[key][0] for key in requested_scope}}
     except ValueError:
         raise ResearchError("INVALID_QUERY", "Invalid project knowledge query.") from None
 
@@ -1009,7 +1013,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
             except ResearchError as error:
                 status = (409 if error.code in {"REPORT_STALE", "STALE_STATE", "TASK_NOT_AVAILABLE", "WORKBENCH_RESTART_REQUIRED"}
                           or (parsed.path == "/api/project/plan-context.json" and error.code in {"EVIDENCE_CHANGED", "CODE_CHANGED", "STALE_SELECTION_CONTEXT"})
-                          else 400 if error.code in {"INVALID_QUERY", "INVALID_REQUEST", "INVALID_SAVED_MATERIALS", "INVALID_PLAN_CONTEXT"}
+                          else 400 if error.code in {"INVALID_QUERY", "INVALID_REQUEST", "INVALID_SAVED_MATERIALS", "INVALID_PLAN_CONTEXT",
+                                                   "INVALID_SOURCE_SELECTION"}
                           else 404 if error.code in {"ARTIFACT_NOT_FOUND", "ARTIFACT_NOT_AVAILABLE", "PROJECT_NOT_FOUND"} else 500)
                 # Error messages are fixed here; an OS/SQL exception never exposes local paths.
                 return self.project_error(status, error.code,

@@ -4,7 +4,7 @@ import base64
 import binascii
 import copy
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 import hashlib
 import importlib.machinery
 from pathlib import Path
@@ -27,6 +27,7 @@ from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 
 MAX_PROJECTS = 32
 MAX_PLAN_RECOVERY_BYTES = 192 * 1024
+MAX_AGENTARTS_RECEIPT_BYTES = 32 * 1024
 PLAN_RECOVERY_VERSION = "local-plan-experience-recovery-v1"
 
 
@@ -155,6 +156,103 @@ def _platform_run(value):
     _require(any(item is None for item in counts) or counts[0] + counts[1] == counts[2],
              "INVALID_REQUEST", "Known console token counts must sum to the reported total.")
     return copy.deepcopy(value)
+
+
+def _check_agentarts_outcome(receipt, audit, observation, result):
+    code = "INVALID_AGENTARTS_RECEIPT"
+    rows, zero_count = observation.get("rows"), observation.get("zero_count")
+    _require(type(rows) is int and type(zero_count) is int and 0 <= zero_count <= rows
+             and _text(observation.get("field"), 160) and result.get("field") == observation["field"]
+             and type(result.get("zero_count")) is int and result["zero_count"] == zero_count,
+             code, "The tool result must retain its first observation's field and counts.")
+    decision = result.get("decision")
+    _require(type(decision) is dict, code, "The tool result must retain the second decision.")
+    action = decision.get("action")
+    if action == "group_zero_by_part":
+        parts = result.get("zero_by_part")
+        _require(result.get("status") == "completed" and type(parts) is dict
+                 and all(_text(k, 80) and type(n) is int and n > 0 for k, n in parts.items())
+                 and sum(parts.values()) == zero_count and type(result.get("affected_parts")) is int
+                 and result["affected_parts"] == len(parts), code, "Grouped counts must reconcile with the first observation.")
+        return
+    context = receipt.get("retrieved_sources")
+    _require(type(context) is dict and context.get("retrieval") == "oks-local-snapshot"
+             and all(audit.get(key) == value for key, value in context.items())
+             and observation.get("retrieval_sha256") == fingerprint(context),
+             code, "The audited snapshot must match the saved OKS materials.")
+    sources, section = context.get("sources"), context.get("section")
+    _require(type(sources) is list and all(type(item) is dict for item in sources)
+             and _text(section, 80) and type(context.get("recipe_uris")) is dict,
+             code, "The OKS materials must identify the archived section and recipes.")
+    exact = [item for item in sources if item.get("section") == "§ " + section]
+    _require("recipe_id" in decision and "recipe_id" in result and result["recipe_id"] == decision["recipe_id"],
+             code, "The tool result must retain the selected recipe.")
+    if action == "read_exact_source":
+        evidence, citations = result.get("evidence"), decision.get("citations")
+        _require(result.get("status") == "completed" and decision["recipe_id"] == "tabular-source-first"
+                 and type(evidence) is dict and evidence in exact and _text(evidence.get("id"), 160)
+                 and type(citations) is list and evidence["id"] in citations
+                 and _text(evidence.get("quote"), 4000) and _text(evidence.get("location"), 160)
+                 and _text(result.get("recipe_uri"), 512)
+                 and result["recipe_uri"] == context["recipe_uris"].get(decision["recipe_id"]),
+                 code, "The source-first result must return the cited exact excerpt and selected recipe.")
+    else:
+        _require(action == "wait" and result.get("status") == "waiting"
+                 and decision["recipe_id"] is None and not exact and "evidence" not in result,
+                 code, "The waiting receipt must record that no exact OKS source was available.")
+
+
+def _agentarts_receipt(raw):
+    code = "INVALID_AGENTARTS_RECEIPT"
+    receipt = parse_json(raw, maximum=MAX_AGENTARTS_RECEIPT_BYTES, code=code)
+    _require(receipt.get("receipt_type") == "console_text_excerpt_not_native_export"
+             and receipt.get("status") == "success", code, "Use a successful AgentArts two-round console receipt.")
+    draft = identifier(receipt.get("draft_id"), "draft_id")
+    region = identifier(receipt.get("region"), "region")
+    times = []
+    for key in ("start_at", "end_at"):
+        value = receipt.get(key)
+        _require(_text(value, 64), code, "Use the observed console times with UTC offsets.")
+        try:
+            timestamp = datetime.fromisoformat(value)
+            _require(timestamp.tzinfo is not None, code, "Console times need UTC offsets.")
+            times.append(timestamp.astimezone(timezone.utc))
+        except (ValueError, OverflowError):
+            raise ResearchError(code, "Use the observed console times with UTC offsets.") from None
+    _require(times[1] >= times[0], code, "Console end time precedes the start time.")
+    audit, result, quota = (receipt.get(key) for key in ("audit", "result", "quota"))
+    _require(all(type(x) is dict for x in (audit, result, quota)), code, "Audit, follow-up result and quota fields are required.")
+    _require("final_cash_charge_cny" in quota and quota["final_cash_charge_cny"] is None,
+             code, "This console receipt records an unknown final cash charge.")
+    observation = audit.get("observation")
+    _require(type(observation) is dict, code, "The first tool observation is required.")
+    source_sha = observation.get("input_sha256")
+    _require(type(source_sha) is str and re.fullmatch(r"[a-f0-9]{64}", source_sha)
+             and result.get("input_sha256") == source_sha, code, "Both rounds must identify the same input bytes.")
+    _check_agentarts_outcome(receipt, audit, observation, result)
+    decisions, tokens = [], []
+    for key in ("first_model", "second_model"):
+        run = receipt.get(key)
+        _require(type(run) is dict and _text(run.get("model"), 200) and type(run.get("decision")) is dict,
+                 code, "Both rounds need the console model and its decision.")
+        decision = run["decision"]
+        _require(_text(decision.get("action"), 160) and _text(decision.get("reason"), 4000), code,
+                 "Each model decision needs the original action and reason.")
+        counts = [run.get(field) for field in ("input_tokens", "output_tokens", "total_tokens")]
+        _require(all(type(count) is int and 0 <= count <= 2**53 - 1 for count in counts)
+                 and counts[0] + counts[1] == counts[2], code, "Per-round token counts must reconcile.")
+        tokens.append(counts[2])
+        decisions.append(decision)
+    _require(result.get("decision") == decisions[1] and audit.get("decision") == decisions[0]
+             and type(receipt.get("total_tokens")) is int and receipt["total_tokens"] == sum(tokens),
+             code, "The original model decisions and console token total must reconcile.")
+    refs = [observation.get("observation_id"), decisions[1].get("based_on"), result.get("first_observation_id")]
+    _require(all(ref is None or _text(ref, 160) for ref in refs), code, "Observation references must be IDs or null.")
+    present = {ref for ref in refs if ref is not None}
+    verification = "linked" if all(refs) and len(present) == 1 else "needs_review"
+    review_reason = None if verification == "linked" else "observation_conflict" if len(present) > 1 else "observation_missing"
+    identity = {"provider": "AgentArts", "region": region, "draft_id": draft, "start_at_utc": times[0].isoformat()}
+    return identity, {"verification": verification, "review_reason": review_reason, "receipt": receipt}
 
 
 def _import_snapshot(project, platform_run):
@@ -601,6 +699,32 @@ class LocalWorkbench:
                 if isinstance(error, ResearchError):
                     raise
                 raise ResearchError("WORKBENCH_OPERATION_FAILED", "Project import stopped; resume the same request ID and original paths.") from None
+
+    def import_agentarts_receipt(self, *, project_id, raw):
+        """Attach a saved console excerpt to an existing project without dispatching work."""
+        identifier(project_id, "project_id")
+        identity, run = _agentarts_receipt(raw)
+        command = "import_agentarts_receipt"
+        request_id = "agentarts-" + fingerprint(identity)
+        body = {"request_id": request_id}
+        digest = fingerprint({"project_id": project_id, "identity": identity, **run})
+        with self._writer(), self._connect() as con:
+            old = self._old(con, body, digest)
+            if old is not None:
+                return self._completed(old)
+            _, project = self._project(con, project_id)
+            state = project.status()
+            _require(registry.primary_id(state) == "data.tabular-quality-audit",
+                     "AGENTARTS_INPUT_MISMATCH", "The receipt requires a managed tabular audit project.")
+            packet = project._source(state)
+            observation = run["receipt"]["audit"]["observation"]
+            _require(packet["source"]["sha256"] == observation["input_sha256"]
+                     and observation["field"] in packet["scope"]["numeric_columns"],
+                     "AGENTARTS_INPUT_MISMATCH", "The receipt input and field must match the project's sealed CSV and numeric columns.")
+            result = self._response(command, request_id, project_id, **run)
+            record = {"status": "completed", "intent": {"identity": identity}, "result": result}
+            con.execute("INSERT INTO requests VALUES(?,?,?,?)", (request_id, digest, command, canonical(record)))
+        return result
 
     def import_record(self, request_id):
         identifier(request_id)
@@ -2870,7 +2994,8 @@ class LocalWorkbench:
             active = self._active(con)
             project = self._project(con, active)[1] if active is not None else None
         view = {"schema_version": "local-host-model-view-v1", "enabled": enabled,
-                "project_id": active, "journal": None, "records": [], "recipe_validations": [], "platform_runs": [], "plan_reviews": []}
+                "project_id": active, "journal": None, "records": [], "recipe_validations": [], "platform_runs": [], "plan_reviews": [],
+                "agentarts_runs": [], "agentarts_usage": {"linked_runs": 0, "total_tokens": 0, "needs_review": 0}}
         if project is not None:
             journal = HostModelSelection(project.root)
             view["journal"] = journal.status()
@@ -2930,6 +3055,16 @@ class LocalWorkbench:
                     if (imported["status"] == "completed" and imported["result"]["project_id"] == active
                             and imported["intent"]["platform_run"] is not None):
                         view["platform_runs"].append(copy.deepcopy(imported["intent"]["platform_run"]))
+                for row in con.execute("SELECT record FROM requests WHERE command='import_agentarts_receipt' ORDER BY rowid DESC"):
+                    run = tabular._parse(row[0].encode("utf-8"))["result"]
+                    if run["project_id"] != active:
+                        continue
+                    view["agentarts_runs"].append(run)
+                    if run["verification"] == "linked":
+                        view["agentarts_usage"]["linked_runs"] += 1
+                        view["agentarts_usage"]["total_tokens"] += run["receipt"]["total_tokens"]
+                    else:
+                        view["agentarts_usage"]["needs_review"] += 1
         return view
 
     def check_plan_fact(self, body):

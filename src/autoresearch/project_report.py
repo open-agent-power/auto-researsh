@@ -13,15 +13,17 @@ from . import paper_export, project_workbench, project_selection_view, snapshot_
 from .contracts import ResearchError, canonical, fingerprint
 from .research_project import ResearchProject, safe_path
 from . import project_controller, project_selection
-from . import cpu_report_sections
+from . import cpu_report_sections, jobshop_adapter, m4_hourly_adapter
 
 
 KINDS = {"p02.saved-oof-residuals": "p02", "materials.saved-steel-audit": "steel",
          "software.source-integrity-check": "software", "data.tabular-quality-audit": "tabular",
          "research.retrieval-fixed-pair": "retrieval", "research.weighted-interval-fixed-pair": "scheduling",
-         "research.relevance-fixed-pair": "relevance", "research.relevance-validation-pair": "staged_relevance"}
+         "research.relevance-fixed-pair": "relevance", "research.relevance-validation-pair": "staged_relevance",
+         m4_hourly_adapter.TOOL_ID: "m4_hourly", jobshop_adapter.TOOL_ID: "jobshop"}
 TITLES = {"p02": "P02 保存预测与来源核对报告", "steel": "钢材保存模型与评价复核报告",
-          "software": "软件原件捕获一致性报告", "tabular": "表格质量与分组核对报告", **cpu_report_sections.TITLES}
+          "software": "软件原件捕获一致性报告", "tabular": "表格质量与分组核对报告",
+          "m4_hourly": "M4 Hourly 公开预测评分复算", "jobshop": "设备可用时刻与作业排程", **cpu_report_sections.TITLES}
 
 
 def exporter_code_identity(kind):
@@ -241,6 +243,27 @@ def _summary(kind, state, results):
         if tool:
             check = tool["result"].get("baseline_only_test_check", {})
             detail += " 原基线测试MSE=" + _number(check.get("test_mse")) + " MPa^2；n=" + str(check.get("n", "未知")) + "。"
+    elif kind == "m4_hourly":
+        method = "使用 Nixtla 官方评分器复算封存的 M4 Hourly 公开预测，保留 SMAPE、MASE、OWA 与上游公布值的差异。"
+        headers = ["指标", "上游值", "复算值", "差值", "公布容差"]
+        rows = []
+        if tool:
+            for metric in tool["result"]["metrics"]:
+                rows.append([metric["metric"], _number(metric["upstream"]), _number(metric["recomputed"]),
+                             _number(metric["delta"]), "符合" if metric["within_atol_and_default_rtol"] else "超出"])
+        detail = "评分范围为 414 条小时序列和 48 步。项目记录公开预测归档与 Hourly 投影的身份。评分复算不包含模型训练。"
+    elif kind == "jobshop":
+        method = "根据已读设备观测检查上一次保存的排程。有冲突或约束放宽时调用一次 OR-Tools CP-SAT。"
+        headers = ["轮次", "决定", "冲突工序", "原工期", "最终工期", "实际求解次数"]
+        rows = []
+        for item in results:
+            if item["command"] in (primary, jobshop_adapter.FOLLOWUP_TOOL_ID) and item["tool_result"]:
+                result = item["tool_result"]["result"]
+                rows.append(["初始" if item["command"] == primary else "后续",
+                     "重排" if result["action"] == "reschedule" else "沿用",
+                     str(len(result["conflicts"])), str(result["initial_makespan"]),
+                     str(result["makespan"]), str(result["solver_calls"])])
+        detail = "工序顺序、时长、设备归属和机上间隔按注册输入核对。完整排程和冲突见输入与行动工件。"
     elif kind == "tabular":
         method = "只读核对已捕获的CSV与spec原字节，按提交者声明的键、分组和数值列统计记录数、重复、缺失、非法及非有限值。不执行内容、不拟合、不改变数据或构造训练标签。"
         headers = ["核对项", "实际计数或状态"]
@@ -315,6 +338,17 @@ def collect_report(workspace) -> dict:
              "sha256": csv_source["sha256"], "bytes": csv_source["bytes"], "url": spec["source_url"],
              "license_note": spec["license_note"], "provenance_claim": spec["provenance"],
              "notice": "These are the audited CSV input bytes; upstream origin, transformation and licence are submitter declarations, not a verified original external CSV."}])
+    elif KINDS[method_id] == "m4_hourly":
+        source_manifest.append({"name": "forecast archive", "role": "recorded_local_archive",
+                                **source_packet["forecast_archive"]})
+        source_manifest.extend({"name": "embedded:" + name,
+                                "role": "embedded_hourly_projection" if name == m4_hourly_adapter.FORECAST else "embedded_m4_input",
+                                "sha256": asset["sha256"], "bytes": asset["bytes"]}
+                               for name, asset in source_packet["assets"].items())
+    elif KINDS[method_id] == "jobshop":
+        origin = source_packet["input"]["origin"]
+        source_manifest.append({"name": source_packet["input"]["instance"], "role": "declared_jobshop_archive",
+                                "sha256": origin["archive_sha256"], "url": origin["url"]})
     elif KINDS[method_id] in cpu_report_sections.PRIMARY:
         cpu_assets, cpu_provenance = cpu_report_sections.source_manifest(source_packet, KINDS[method_id])
         source_manifest.extend(cpu_assets)

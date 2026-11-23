@@ -183,14 +183,76 @@ function platformRunRecord(run: Obj): HTMLElement {
   return saved;
 }
 
+function agentArtsRunCard(run: Obj, open: boolean): HTMLElement {
+  const receipt = object(run.receipt), result = object(receipt.result), observation = object(object(receipt.audit).observation);
+  const first = object(receipt.first_model), second = object(receipt.second_model);
+  const firstDecision = object(first.decision), secondDecision = object(second.decision);
+  const linked = run.verification === "linked";
+  const evidence = object(result.evidence), context = object(receipt.retrieved_sources);
+  const secondAction = text(secondDecision.action);
+  const outcomeLabel = secondAction === "read_exact_source" ? "已读原文" : secondAction === "wait" ? "等待补证" : "";
+  const card = el("details", "local-batch-record agentarts-run"); card.open = open;
+  const time = new Date(text(receipt.start_at)).toLocaleString("zh-CN", { hour12: false, timeZone: "Asia/Shanghai" });
+  card.append(el("summary", "", time + " · " + (outcomeLabel ? outcomeLabel + " · " : "") + (linked ? "两轮依据已对上" : "轮次依据待核对")),
+    el("p", "agentarts-meta", "控制台摘录 · " + text(receipt.region) + " · " + number(receipt.duration_s) + " 秒 · 现金结算未取得"));
+  const rounds = el("ol", "agentarts-rounds");
+  const actionLabels: Record<string, string> = { audit_paragraph_markers: "检查 XML 段落标记", group_zero_by_part: "按 Part 汇总零标记条文",
+    read_exact_source: "核对指定条文原文", wait: "等待对应条文的原文" };
+  const audited = observation.field === "paragraph_count"
+    ? `检查 ${number(observation.rows)} 条，发现 ${number(observation.zero_count)} 条无 P 标记`
+    : `检查 ${number(observation.rows)} 条，${text(observation.field)} 为零的记录有 ${number(observation.zero_count)} 条`;
+  const followUp = secondAction === "read_exact_source" ? text(evidence.quote).replace(/^# /, "")
+    : secondAction === "wait" ? `OKS 快照缺少 § ${text(context.section)} 的原文`
+      : `${number(result.zero_count)} 条分布在 ${number(result.affected_parts)} 个 Part`;
+  for (const [label, model, decision, outcome] of [
+    ["首轮", first, firstDecision, audited],
+    ["第二轮", second, secondDecision, followUp],
+  ] as const) {
+    const action = text(decision.action), item = el("li");
+    const modelReason = el("details", "agentarts-reason");
+    modelReason.append(el("summary", "", "查看模型原始理由"), el("p", "", text(decision.reason)));
+    item.append(el("p", "local-label", label + " · " + text(model.model) + " · " + number(model.total_tokens) + " Tokens"),
+      el("h3", "", actionLabels[action] ?? action), el("p", "agentarts-outcome", outcome));
+    if (label === "第二轮" && linked) item.append(el("p", "agentarts-meta", "依据 · 引用首轮的实际观察"));
+    if (label === "第二轮" && result.recipe_id) item.append(el("p", "agentarts-meta", "采用配方 · " + text(result.recipe_id)));
+    item.append(modelReason);
+    rounds.append(item);
+  }
+  const basis = el("details", "local-advanced agentarts-basis");
+  basis.append(el("summary", "", linked ? "核对两轮使用的同一观察编号" : (run.review_reason === "observation_conflict" ? "观察编号不一致" : "观察编号缺失")),
+    el("p", "", "首轮实际输出 · " + text(observation.observation_id)),
+    el("p", "", "第二轮决策引用 · " + text(secondDecision.based_on)),
+    el("p", "", "第二轮工具回执 · " + text(result.first_observation_id)),
+    el("p", "", "匹配本地封存 CSV · " + text(observation.input_sha256)));
+  const parts = el("details", "local-advanced");
+  const counts = Object.entries(object(result.zero_by_part)).map(([part, count]) => "Part " + part + " · " + number(count));
+  const list = el("ul", "agentarts-parts");
+  list.append(...counts.map(count => el("li", "", count)));
+  parts.append(el("summary", "", "查看各 Part 分布"), list);
+  const source = el("details", "local-advanced");
+  source.append(el("summary", "", "查看控制台摘录 JSON"), el("pre", "project-source-text", JSON.stringify(receipt, null, 2)));
+  card.append(rounds, basis);
+  if (counts.length) card.append(parts);
+  if (secondAction === "read_exact_source") {
+    const passage = el("details", "local-advanced agentarts-basis");
+    passage.append(el("summary", "", "核对 GovInfo 原文出处"),
+      el("p", "", text(evidence.quote)), el("p", "", text(evidence.section) + " · 原文摘录第 " + text(evidence.location) + " 行"),
+      el("p", "", text(evidence.source_url)), el("p", "", text(result.recipe_uri)));
+    card.append(passage);
+  }
+  card.append(source);
+  return card;
+}
+
 export function createLocalModelPanel(host: Host): {
-  element: HTMLElement; planElement: HTMLElement; improvementElement: HTMLElement;
+  element: HTMLElement; planElement: HTMLElement; improvementElement: HTMLElement; agentArtsElement: HTMLElement;
   refresh(projectId: string, project: Obj, context: Obj | null): Promise<void>;
   setLocked(value: boolean, allowedRequestId?: string): void; pending(): boolean; canResume(body: Obj): boolean; canImportManual(body: Obj): boolean;
   decisionResolved(command: string, requestId: string): boolean;
   savedRecords(projectId: string): Obj[];
 } {
   const section = el("section", "local-panel local-model content-section");
+  const agentArts = el("section", "local-panel content-section agentarts-runs"); agentArts.hidden = true;
   section.append(el("h2", "section-title", "模型建议与行动"),
     el("p", "detail-note", "查看已保存的计划与行动建议。这里的新模型请求使用本机已有 Claude CLI 和当前请求额度。"));
   const status = el("p", "notice", "正在读取模型请求记录…"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
@@ -796,6 +858,12 @@ export function createLocalModelPanel(host: Host): {
     improvement.append(actions);
   }
   function savedRequests(): void {
+    const platformReceipts = objects(view.agentarts_runs), platformUsage = object(view.agentarts_usage);
+    agentArts.hidden = !platformReceipts.length;
+    agentArts.replaceChildren(el("h2", "section-title", "AgentArts 运行回执"),
+      el("p", "agentarts-meta", `已对上依据的运行 ${number(platformUsage.linked_runs)} 次 · ${number(platformUsage.total_tokens)} Tokens`
+        + (platformUsage.needs_review ? ` · 待核对 ${number(platformUsage.needs_review)} 次` : "")),
+      ...platformReceipts.map((run, index) => agentArtsRunCard(run, index === 0)));
     resumeButtons.length = 0; decisionButtons.length = 0; strictDecisionControls.length = 0; manualImportControls.length = 0; history.replaceChildren(el("h3", "", "已保存的模型请求"));
     planHistory.replaceChildren(el("h2", "section-title", "模型计划建议")); planHistory.hidden = !records.some(record => record.purpose === "plan");
     improvement.replaceChildren(); improvement.hidden = true;
@@ -986,7 +1054,7 @@ export function createLocalModelPanel(host: Host): {
   controls();
   const decisionResolved = (command: string, id: string): boolean => records.some(record => record.request_id === id && record.purpose === "plan"
     && (command === "model-plan-adopt" && record.status === "applied" || command === "model-plan-reject" && record.status === "rejected"));
-  return { element: section, planElement: planHistory, improvementElement: improvement, refresh, pending, canResume, decisionResolved,
+  return { element: section, planElement: planHistory, improvementElement: improvement, agentArtsElement: agentArts, refresh, pending, canResume, decisionResolved,
     canImportManual(body: Obj): boolean { return loaded && body.project_id === projectId && records.some(record => record.request_id === body.request_id
       && record.provider === "delegated" && record.purpose === "plan" && ["prepared", "received"].includes(text(record.status, ""))
       && object(record.manual_plan_intent).schema_version === "host-manual-quality-plan-intent-v1"

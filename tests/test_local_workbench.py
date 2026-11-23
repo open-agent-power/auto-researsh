@@ -2,13 +2,14 @@
 
 import base64
 import copy
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from autoresearch.contracts import ResearchError, canonical
-from autoresearch.local_workbench import LocalWorkbench
+from autoresearch.contracts import ResearchError, canonical, fingerprint
+from autoresearch.local_workbench import LocalWorkbench, _check_agentarts_outcome
 from autoresearch.project_controller import ProjectController
 from autoresearch import tabular_quality_adapter as tabular, grouped_quality_adapter as grouped
 
@@ -42,6 +43,75 @@ class LocalWorkbenchTests(unittest.TestCase):
         with self.assertRaises(ResearchError) as caught:
             callback(*args)
         self.assertEqual(caught.exception.code, code)
+
+    def test_agentarts_receipt_binding_replay_and_review_usage(self):
+        body = self.create_body()
+        project_id = self.manager.create(body)["project_id"]
+        state = self.manager.binding()[0].status()
+        sha = hashlib.sha256(base64.b64decode(body["input"]["csv_base64"])).hexdigest()
+        first = {"action": "audit_paragraph_markers", "reason": "Check the marker count."}
+        second = {"action": "group_zero_by_part", "reason": "Inspect the one zero.", "based_on": "observation-1"}
+        receipt = {
+            "receipt_type": "console_text_excerpt_not_native_export", "status": "success",
+            "region": "cn-southwest-2", "draft_id": "fixture-draft",
+            "start_at": "2026-11-22T13:39:46+08:00", "end_at": "2026-11-22T13:40:34+08:00",
+            "first_model": {"model": "fixture", "decision": first, "input_tokens": 4, "output_tokens": 3, "total_tokens": 7},
+            "second_model": {"model": "fixture", "decision": second, "input_tokens": 5, "output_tokens": 6, "total_tokens": 11},
+            "audit": {"decision": first, "observation": {"field": "reading", "rows": 3, "zero_count": 1,
+                                                       "input_sha256": sha, "observation_id": "observation-1"}},
+            "result": {"decision": second, "status": "completed", "field": "reading", "input_sha256": sha,
+                       "zero_count": 1, "affected_parts": 1, "zero_by_part": {"a": 1}, "first_observation_id": "observation-1"},
+            "total_tokens": 18, "quota": {"final_cash_charge_cny": None},
+        }
+
+        def add(doc, manager=self.manager):
+            return manager.import_agentarts_receipt(project_id=project_id, raw=canonical(doc).encode("utf-8"))
+
+        wrong_input = copy.deepcopy(receipt)
+        wrong_input["audit"]["observation"]["input_sha256"] = wrong_input["result"]["input_sha256"] = "f" * 64
+        self.assert_code("AGENTARTS_INPUT_MISMATCH", add, wrong_input)
+        first_import = add(receipt)
+        self.assertFalse(first_import["replayed"])
+        reopened = LocalWorkbench(self.root)
+        replay = add(receipt, reopened)
+        self.assertTrue(replay["replayed"])
+        self.assertEqual(replay["request_id"], first_import["request_id"])
+        conflicting = {**receipt, "start_at": "2026-11-22T05:39:46Z", "duration_s": 49}
+        self.assert_code("IDEMPOTENCY_CONFLICT", add, conflicting)
+        missing = copy.deepcopy(receipt)
+        missing["start_at"] = "2026-11-22T13:39:47+08:00"
+        del missing["audit"]["observation"]["observation_id"]
+        self.assertEqual(add(missing)["review_reason"], "observation_missing")
+        view = reopened.model_view()
+        self.assertEqual(view["agentarts_usage"], {"linked_runs": 1, "total_tokens": 18, "needs_review": 1})
+        self.assertEqual([run["verification"] for run in view["agentarts_runs"]], ["needs_review", "linked"])
+        self.assertEqual(view["agentarts_runs"][1]["receipt"], receipt)
+        self.assertEqual(reopened.binding()[0].status(), state)
+        reopened.create({**self.create_body("another-project"), "goal": "A separate managed project"})
+        self.assertEqual(reopened.model_view()["agentarts_runs"], [])
+
+    def test_agentarts_oks_read_and_wait_require_matching_retrieval(self):
+        uri = "oks://wiki/legal/strategies/source-first.md"
+        evidence = {"id": "19.01", "section": "§ 19.01", "quote": "§ 19.01 [Reserved]", "location": "1"}
+        context = {"retrieval": "oks-local-snapshot", "section": "19.01", "sources": [evidence],
+                   "recipe_uris": {"tabular-source-first": uri}}
+        observation = {"rows": 3, "zero_count": 1, "field": "paragraph_count", "retrieval_sha256": fingerprint(context)}
+        outcome = {"status": "completed", "decision": {"action": "read_exact_source", "recipe_id": "tabular-source-first",
+                                                       "citations": ["19.01"]},
+                   "field": "paragraph_count", "zero_count": 1, "recipe_id": "tabular-source-first", "recipe_uri": uri,
+                   "evidence": evidence}
+        receipt = {"retrieved_sources": context}
+        _check_agentarts_outcome(receipt, context, observation, outcome)
+        false_quote = {**outcome, "evidence": {**evidence, "quote": "Different excerpt"}}
+        self.assert_code("INVALID_AGENTARTS_RECEIPT", _check_agentarts_outcome, receipt, context, observation, false_quote)
+        wait = {"status": "waiting", "decision": {"action": "wait", "recipe_id": None}, "recipe_id": None,
+                "field": "paragraph_count", "zero_count": 1}
+        self.assert_code("INVALID_AGENTARTS_RECEIPT", _check_agentarts_outcome, receipt, context, observation, wait)
+        missing = {**context, "section": "19.02", "sources": []}
+        _check_agentarts_outcome({"retrieved_sources": missing}, missing,
+                                 {**observation, "retrieval_sha256": fingerprint(missing)}, wait)
+        self.assert_code("INVALID_AGENTARTS_RECEIPT", _check_agentarts_outcome,
+                         {"retrieved_sources": missing}, missing, observation, wait)
 
     def test_create_replay_preserves_original_bytes_and_rejects_conflict_path(self):
         body = self.create_body(); created = self.manager.create(body)

@@ -1,0 +1,12 @@
+{
+  "schema_version": "research-recipe-v1",
+  "id": "jobshop-availability",
+  "version": 1,
+  "question": "根据新设备可用时刻核对旧排程，有冲突时求解新工期。",
+  "scope_match": {"domain": "scheduling", "contract": "jobshop-machine-availability-v1"},
+  "need": "next_check",
+  "ordered_methods": [
+    {"method_id": "scheduling.jobshop-availability", "evaluation_ref": "jobshop-machine-availability-v1"}
+  ],
+  "on_no_match": "wait"
+}

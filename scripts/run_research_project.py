@@ -109,8 +109,11 @@ def main():
     query.add_argument("--need", required=True)
     query.add_argument("--point", choices=("clarification", "design", "preparation", "interpretation"), default="interpretation")
     query.add_argument("--limit", type=int, default=5)
+    query.add_argument("--document-id", help="Scope retrieval to one extracted selection in this project.")
+    query.add_argument("--source-sha256", help="Original source SHA-256 for the selected document.")
     prepare = commands.add_parser("prepare-source", help="Host-only capture of an allowlisted domain source; never executes it.")
-    prepare.add_argument("--method", choices=("materials.saved-steel-audit", "software.source-integrity-check", "data.tabular-quality-audit"), required=True)
+    prepare.add_argument("--method", choices=("materials.saved-steel-audit", "software.source-integrity-check",
+                                              "data.tabular-quality-audit", "forecast.m4-hourly-recompute"), required=True)
     prepare.add_argument("--input", required=True)
     prepare.add_argument("--output", required=True)
 
@@ -191,7 +194,8 @@ def main():
             value = ProjectController(args.workspace).advance_recipe(request_id=args.request_id, recipe=recipe,
                 need=args.need, expected_state_version=args.expected_state_version)
         else:
-            value = project.knowledge(need=args.need, point=args.point, limit=args.limit)
+            value = project.knowledge(need=args.need, point=args.point, limit=args.limit,
+                                      document_id=args.document_id, source_sha256=args.source_sha256)
         print(json.dumps(value, ensure_ascii=False))
         return 0
     except (ResearchError, OSError, ValueError, sqlite3.Error) as error:

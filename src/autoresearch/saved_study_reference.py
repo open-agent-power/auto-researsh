@@ -8,7 +8,6 @@ from pathlib import Path
 import sqlite3
 import stat
 
-from .bounded_study_ledger import BoundedStudyLedger
 from .contracts import ResearchError, canonical, fingerprint
 
 
@@ -73,7 +72,10 @@ def _read_regular(path):
         for part in (path, *path.parents):
             if part.is_symlink():
                 raise _ReferenceFailure('integrity_error', 'A fixed path contains a symlink.')
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        nofollow = getattr(os, 'O_NOFOLLOW', None)
+        if nofollow is None:
+            raise _ReferenceFailure('unavailable', 'The original evidence reader requires O_NOFOLLOW support.')
+        fd = os.open(path, os.O_RDONLY | nofollow)
         with os.fdopen(fd, 'rb') as stream:
             before = os.fstat(stream.fileno())
             if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size > 32 * 1024 * 1024:
@@ -219,6 +221,13 @@ def _validate_evidence(raw, snapshot, expected_bytes, source_shas, claim_sha):
             'notice': 'Saved summary only; complete inputs and events remain in the referenced original files. This reader does not access or write project budgets and makes no assertion about concurrent project changes. Hashes and local reviews are not independent source authentication or scientific validation. No solver, oracle or formal audit was rerun. Development cost unknown.'}
 
 
+def _read_ledger_snapshot():
+    # Only the fixed historical reader needs the POSIX study ledger.
+    from .bounded_study_ledger import BoundedStudyLedger
+
+    return BoundedStudyLedger(_CLAIMS, _STUDY, file_stem='scheduling-threshold-transfer').snapshot()
+
+
 def read_saved_study_reference():
     """Return a bounded read-only view of the one fixed original standalone study."""
     try:
@@ -229,8 +238,7 @@ def read_saved_study_reference():
                 raise _ReferenceFailure('unknown', 'The original ledger has an active or unresolved SQLite sidecar.')
         _read_regular(_CLAIMS / 'scheduling-threshold-transfer.lock')
         raw = {key: _read_regular(path) for key, path in _FILES.items()}
-        ledger = BoundedStudyLedger(_CLAIMS, _STUDY, file_stem='scheduling-threshold-transfer')
-        snapshot = ledger.snapshot()
+        snapshot = _read_ledger_snapshot()
         for key, path in _FILES.items():
             if _read_regular(path) != raw[key]:
                 raise _ReferenceFailure('unknown', 'Original evidence changed during the read.')

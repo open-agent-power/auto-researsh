@@ -144,14 +144,25 @@ def build(root, action, tool_result):
     return ref
 
 
-def query(root, project, *, need, point="interpretation", limit=5):
+def query(root, project, *, need, point="interpretation", limit=5, document_id=None, source_sha256=None):
     if point not in POINTS or type(limit) is not int or not 1 <= limit <= 8:
         raise ResearchError("INVALID_REQUEST", "Use one of the four decision points and limit 1..8.")
     if not isinstance(need, str) or not 1 <= len(need.strip()) <= 512:
         raise ResearchError("INVALID_REQUEST", "Knowledge need must contain 1..512 characters.")
+    source_action = None
+    scope = None
+    if document_id is not None or source_sha256 is not None:
+        if (type(document_id) is not str or not 1 <= len(document_id) <= 160
+                or type(source_sha256) is not str or not re.fullmatch(r"[0-9a-f]{64}", source_sha256)):
+            raise ResearchError("INVALID_SOURCE_SELECTION", "Provide the extracted document ID and original source SHA-256.")
+        source_action, _, selection_id = document_id.partition(":")
+        if not source_action or not selection_id:
+            raise ResearchError("INVALID_SOURCE_SELECTION", "Choose an extracted selection in this project.")
     evidence, indexes = [], []
     # New completed extractions must reach the bounded context before older hits.
     for ref in reversed(project.get("knowledge_refs", [])):
+        if source_action is not None and ref["action_id"] != source_action:
+            continue
         relative = Path(ref["directory"])
         if relative.parts != ("knowledge", ref["action_id"]):
             raise ResearchError("EVIDENCE_CHANGED", "Invalid knowledge reference path.")
@@ -162,11 +173,22 @@ def query(root, project, *, need, point="interpretation", limit=5):
         index = knowledge.KnowledgeIndex(target)
         if index.manifest["database_sha256"] != ref["database_sha256"]:
             raise ResearchError("EVIDENCE_CHANGED", "Project index content changed.")
-        reply = index.search(need, limit=limit)
+        try:
+            reply = index.search(need, limit=limit, document_id=document_id, source_sha256=source_sha256)
+        except knowledge.SourceSelectionError:
+            raise ResearchError("INVALID_SOURCE_SELECTION", "The extracted document and original source do not match.") from None
         evidence.extend(reply["evidence"])
         indexes.append(ref)
-    return {"decision_point": point, "need": need, "evidence": evidence[:limit],
-            "index_refs": indexes, "omitted_hits": max(0, len(evidence) - limit),
-            "scope": "exact_extracted_selections_only", "may_execute": False,
-            "scientific_validation": False, "endpoint_eligibility": "unknown",
-            "notice": "Retrieval records actual returned excerpts, not model use, scientific support or author confirmation."}
+        if source_action is not None:
+            scope = reply["source_scope"]
+            break
+    if source_action is not None and scope is None:
+        raise ResearchError("INVALID_SOURCE_SELECTION", "The selected extraction is unavailable in this project.")
+    result = {"decision_point": point, "need": need, "evidence": evidence[:limit],
+              "index_refs": indexes, "omitted_hits": max(0, len(evidence) - limit),
+              "scope": "exact_extracted_selections_only", "may_execute": False,
+              "scientific_validation": False, "endpoint_eligibility": "unknown",
+              "notice": "Retrieval records actual returned excerpts, not model use, scientific support or author confirmation."}
+    if scope is not None:
+        result["source_scope"] = scope
+    return result

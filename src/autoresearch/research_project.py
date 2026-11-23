@@ -302,14 +302,16 @@ def code_identity():
     from . import staged_wait_experience, posthoc_loss_experience
     from . import project_model_protocol
     from . import tabular_quality_conditions, tabular_quality_feedback, tabular_quality_plan, contracts as contracts_module
-    from . import synthetic_time_binding, synthetic_time_registration, synthetic_time_quality_core, synthetic_time_quality_primary
     from . import project_design, plan_feedback, project_experience, project_experience_binding, saved_materials
     from . import cpu_project_experience, project_experience_dispatch, hypothesis_feedback, feedback_policy, saved_retrieval_reader, staged_continuation, staged_project_experience, staged_feedback_reader
-    return fingerprint({"application": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                        "synthetic_time_binding": hashlib.sha256(Path(synthetic_time_binding.__file__).read_bytes()).hexdigest(),
-                        "synthetic_time_registration": hashlib.sha256(Path(synthetic_time_registration.__file__).read_bytes()).hexdigest(),
-                        "synthetic_time_quality_core": hashlib.sha256(Path(synthetic_time_quality_core.__file__).read_bytes()).hexdigest(),
-                        "synthetic_time_quality_primary": hashlib.sha256(Path(synthetic_time_quality_primary.__file__).read_bytes()).hexdigest(),
+    # Fingerprint the optional fixture code without running its verifier on
+    # hosts and projects that never use the fixture.
+    application = Path(__file__)
+    return fingerprint({"application": hashlib.sha256(application.read_bytes()).hexdigest(),
+                        "synthetic_time_binding": hashlib.sha256(application.with_name("synthetic_time_binding.py").read_bytes()).hexdigest(),
+                        "synthetic_time_registration": hashlib.sha256(application.with_name("synthetic_time_registration.py").read_bytes()).hexdigest(),
+                        "synthetic_time_quality_core": hashlib.sha256(application.with_name("synthetic_time_quality_core.py").read_bytes()).hexdigest(),
+                        "synthetic_time_quality_primary": hashlib.sha256(application.with_name("synthetic_time_quality_primary.py").read_bytes()).hexdigest(),
                         "contracts": hashlib.sha256(Path(contracts_module.__file__).read_bytes()).hexdigest(),
                         "registry": registry.code_identity(), "sources": source_adapter.code_identity(),
                         "project_recipe": hashlib.sha256(Path(project_recipe.__file__).read_bytes()).hexdigest(),
@@ -856,7 +858,8 @@ class ResearchProject:
             if knowledge_ref is not None:
                 project.setdefault("knowledge_refs", []).append(knowledge_ref)
             elif (registry.is_source(decision["next_action"].get("method_id"))
-                  and action["command"] not in registry.followup_ids(registry.primary_id(project))):
+                  and (action["command"] == registry.JOBSHOP_FOLLOWUP
+                       or action["command"] not in registry.followup_ids(registry.primary_id(project)))):
                 project["evidence_task_ref"] = {"project_id": project["id"], "based_on_action_id": action["id"],
                                                 "method_id": decision["next_action"]["method_id"]}
             self._save(con, project)
@@ -981,6 +984,8 @@ class ResearchProject:
                     parameter_keys = {"based_on_action_id", "based_on_result_sha256"}
                     if method_id == registry.WORKBOOK:
                         parameter_keys |= {"origin_receipt_sha256", "origin_source_id"}
+                    if method_id == registry.JOBSHOP_FOLLOWUP:
+                        parameter_keys |= {"availability_action_id", "availability_result_sha256"}
                     require(dimension is None and type(parameters) is dict
                             and set(parameters) == parameter_keys,
                             "INVALID_REQUEST", "A follow-up binds one saved predecessor action and result.")
@@ -993,6 +998,11 @@ class ResearchProject:
                         require(type(parameters["origin_receipt_sha256"]) is str
                                 and re.fullmatch(r"[0-9a-f]{64}", parameters["origin_receipt_sha256"]),
                                 "INVALID_REQUEST", "A captured origin receipt SHA is required.")
+                    if method_id == registry.JOBSHOP_FOLLOWUP:
+                        identifier(parameters["availability_action_id"])
+                        require(type(parameters["availability_result_sha256"]) is str
+                                and re.fullmatch(r"[0-9a-f]{64}", parameters["availability_result_sha256"]),
+                                "INVALID_REQUEST", "An extracted availability result SHA is required.")
                 else:
                     require(parameters is None or parameters == {}, "INVALID_REQUEST", "Use the original primary-method parameters.")
                 if method_id == adapter.TOOL_ID:
@@ -1100,6 +1110,8 @@ class ResearchProject:
                 predecessor = next((a for a in current["actions"] if a["id"] == parameters["based_on_action_id"]), None)
                 predecessor_method = ("data.ridge-random-validation" if registry.DIAGNOSTICS[method_id].check == "random_cv"
                                       else "data.ridge-group-validation") if method_id in registry.DIAGNOSTICS else primary_id
+                if method_id == registry.JOBSHOP_FOLLOWUP and predecessor is not None and predecessor["command"] == method_id:
+                    predecessor_method = method_id
                 require(predecessor is not None and predecessor["status"] == "completed"
                         and predecessor.get("project_id") == project["id"]
                         and predecessor["command"] == predecessor_method
@@ -1153,6 +1165,25 @@ class ResearchProject:
                             and original.get("result", {}).get("scope") == project["source_scope"]
                             and primary.eligible(original),
                             "EVIDENCE_CHANGED", "The verified fixed-pair result does not qualify its saved-only audit.")
+                elif method_id == registry.JOBSHOP_FOLLOWUP:
+                    availability = next((item for item in current["evidence_actions"]
+                                         if item["id"] == parameters["availability_action_id"]), None)
+                    require(availability is not None and availability["status"] == "completed"
+                            and availability["project_id"] == project["id"]
+                            and availability["source_snapshot_sha256"] == project["source_snapshot_sha256"]
+                            and availability["result_sha256"] == parameters["availability_result_sha256"]
+                            and availability["method_instance"]["task_ref"]["based_on_action_id"] == predecessor["id"],
+                            "EVIDENCE_CHANGED", "The captured availability identity differs.")
+                    self._recover(availability)
+                    available_envelope = json.loads(self._artifact(availability).read_bytes())
+                    require(available_envelope["action_id"] == availability["id"]
+                            and available_envelope["request_sha256"] == availability["request_sha256"]
+                            and available_envelope["code_identity"] == availability["code_identity"]
+                            and available_envelope["source_snapshot_sha256"] == project["source_snapshot_sha256"],
+                            "EVIDENCE_CHANGED", "The availability artifact does not bind this project.")
+                    self._load_evidence_input(project, availability["receipt_snapshot_sha256"],
+                                              input_receipt=availability["input_receipt"])
+                    observed_availability = available_envelope["tool_result"]
                 elif method_id != registry.WORKBOOK:
                     require(methods.grouped_feedback_eligible(original["result"]["profile"], original["result"]["scope"]),
                             "CONDITION_NOT_SATISFIED", "The verified original result does not qualify this follow-up.")
@@ -1275,6 +1306,8 @@ class ResearchProject:
                     result = primary.execute_project(self.root, original, parameters)
                 elif method_id in registry.SAVED_PAIR_AUDITS:
                     result = primary.execute_saved(original, parameters)
+                elif method_id == registry.JOBSHOP_FOLLOWUP:
+                    result = registry.jobshop_adapter.execute_followup(payload, predecessor, original, observed_availability, parameters)
                 elif method_id in registry.DIAGNOSTICS:
                     result = primary.execute(self.root, parameters)
                 elif method_id in registry.RIDGE:
@@ -1594,8 +1627,9 @@ class ResearchProject:
         project = self.status()
         return {"snapshot_ref": project["snapshot_ref"], "options": methods.match_methods(project, need)}
 
-    def knowledge(self, *, need, point="interpretation", limit=5):
-        return project_knowledge.query(self.root, self.status(), need=need, point=point, limit=limit)
+    def knowledge(self, *, need, point="interpretation", limit=5, document_id=None, source_sha256=None):
+        return project_knowledge.query(self.root, self.status(), need=need, point=point, limit=limit,
+                                       document_id=document_id, source_sha256=source_sha256)
 
     def _load_evidence_input(self, project, receipt_snapshot_sha256, *, input_receipt=None, task_ref=None):
         """Verify stored receipt/assets only; never parse selections or build knowledge."""

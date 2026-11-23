@@ -4,6 +4,7 @@ import copy
 
 from .contracts import ResearchError
 from . import method_registry as registry
+from . import jobshop_adapter
 from . import prediction_adapter, project_design
 
 
@@ -215,7 +216,12 @@ def _domain_methods(project, need):
                       if predecessor else {})
         reason = "Inspect zero/missing/invalid concentration only after saved quality feedback and declared group fields; keep all original values and unresolved source needs."
         missing = ["completed quality feedback with zero/missing/invalid values and declared group columns"]
-        if method_id in registry.STAGED_FINALS:
+        if method_id == registry.JOBSHOP_FOLLOWUP:
+            parameters = jobshop_adapter.latest_binding(project)
+            eligible = bool(parameters)
+            reason = "Check the latest saved schedule using an extracted and explicitly bound machine-availability observation."
+            missing = ["a read jobshop-machine-observation-v1 tied to the latest schedule action and result"]
+        elif method_id in registry.STAGED_FINALS:
             from .retrieval_holdout import eligible_metadata
             eligible = bool(predecessor and eligible_metadata(project, parameters))
             reason = "Evaluate the preregistered final package only after freezing the validation-selected strategy; preserve the original one-action quota."
@@ -309,6 +315,8 @@ def _domain_choice(project, options, knowledge):
                                if method_id in registry.SAVED_PAIR_AUDITS else
                                "The validation-selected strategy is frozen; evaluate its preregistered final package once through the original budget."
                                if method_id in registry.STAGED_FINALS else
+                               "A newly read machine observation qualifies an update against the same project's latest schedule."
+                               if method_id == registry.JOBSHOP_FOLLOWUP else
                                "Saved quality feedback qualifies a grouped zero/missing inspection; prior source and scientific questions remain unresolved.")}
     saved = copy.deepcopy((project.get("next_decision") or {}).get("next_action", {}))
     if saved.get("method_id") != registry.SOURCE or saved.get("kind") != "evidence_task":

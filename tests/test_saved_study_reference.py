@@ -125,7 +125,7 @@ class SavedStudyReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with patch.object(ref, '_FILES', {'ledger': Path(d) / 'ledger.sqlite'}), \
                     patch.object(ref, '_read_regular', return_value=b'fixture'), \
-                    patch.object(ref, 'BoundedStudyLedger'), \
+                    patch.object(ref, '_read_ledger_snapshot'), \
                     patch.object(ref, '_validate_evidence', return_value={
                         'status': 'completed', 'hypothesis_source': {'source_basis': 'x' * 65536}}):
                 view = ref.read_saved_study_reference()
@@ -174,6 +174,8 @@ class SavedStudyReferenceTests(unittest.TestCase):
                 self.data[name] = old
 
     def test_missing_file_and_symlink_are_rejected(self):
+        if not hasattr(ref.os, 'O_NOFOLLOW'):
+            self.skipTest('Original evidence reads require O_NOFOLLOW.')
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'missing'
             with self.assertRaises(ref._ReferenceFailure) as error:
@@ -185,6 +187,16 @@ class SavedStudyReferenceTests(unittest.TestCase):
             with self.assertRaises(ref._ReferenceFailure) as error:
                 ref._read_regular(path)
             self.assertEqual(error.exception.status, 'integrity_error')
+
+    def test_platform_without_nofollow_reports_unavailable_without_reading_ledger(self):
+        with patch.object(ref.os, 'O_NOFOLLOW', None, create=True), \
+                patch.object(ref.Path, 'exists', return_value=False), \
+                patch.object(ref, '_read_ledger_snapshot') as snapshot:
+            result = ref.read_saved_study_reference()
+        self.assertEqual(result['status'], 'unavailable')
+        self.assertIn('O_NOFOLLOW', result['reason'])
+        self.assertFalse(result['may_execute'])
+        snapshot.assert_not_called()
 
     def test_fixed_public_reader_treats_absence_and_sidecar_as_unavailable(self):
         with tempfile.TemporaryDirectory() as d:
@@ -199,11 +211,11 @@ class SavedStudyReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with patch.dict(ref._FILES, {'ledger': Path(d) / 'ledger.sqlite'}), \
                     patch.object(ref, '_read_regular', return_value=b''), \
-                    patch.object(ref, 'BoundedStudyLedger') as ledger:
+                    patch.object(ref, '_read_ledger_snapshot') as snapshot:
                 for code, status in (('STUDY_UNKNOWN', 'unknown'), ('STUDY_NOT_FOUND', 'unavailable'),
                                      ('EVIDENCE_CHANGED', 'integrity_error')):
                     with self.subTest(code=code):
-                        ledger.return_value.snapshot.side_effect = ResearchError(code, 'synthetic')
+                        snapshot.side_effect = ResearchError(code, 'synthetic')
                         view = ref.read_saved_study_reference()
                         self.assertEqual(view['status'], status)
                         self.assertNotIn('actual_spent', view)
@@ -214,11 +226,11 @@ class SavedStudyReferenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             with patch.dict(ref._FILES, {'ledger': Path(d) / 'ledger.sqlite'}), \
                     patch.object(ref, '_read_regular', return_value=b''), \
-                    patch.object(ref, 'BoundedStudyLedger') as ledger:
+                    patch.object(ref, '_read_ledger_snapshot') as snapshot:
                 for error, status in ((sqlite3.OperationalError('locked'), 'unknown'),
                                       (sqlite3.DatabaseError('corrupt'), 'integrity_error')):
                     with self.subTest(status=status):
-                        ledger.return_value.snapshot.side_effect = error
+                        snapshot.side_effect = error
                         view = ref.read_saved_study_reference()
                         self.assertEqual(view['status'], status)
                         self.assertNotIn('actual_spent', view)

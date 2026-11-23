@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from autoresearch.contracts import canonical
+from autoresearch.contracts import ResearchError, canonical
 from autoresearch.project_knowledge import build, decision_needs, query
 
 
@@ -36,6 +36,15 @@ class ProjectKnowledgeRecencyTests(unittest.TestCase):
         archived = query(root, project, need="OLDESTUNIQUE", limit=5)
         self.assertEqual(len(archived["evidence"]), 5)
         self.assertTrue(all("OLDESTUNIQUE" in hit["quote"] for hit in archived["evidence"]))
+        selection = {"document_id": "action-index-1:selection-0", "source_sha256": f"{1:064x}"}
+        scoped = query(root, project, need="target_unit", limit=1, **selection)
+        self.assertEqual([ref["action_id"] for ref in scoped["index_refs"]], ["action-index-1"])
+        self.assertEqual({k: scoped["source_scope"][k] for k in selection}, selection)
+        self.assertIn("OLDESTUNIQUE", scoped["evidence"][0]["quote"])
+        self.assertEqual(query(root, project, need="TMPMP", **selection)["evidence"], [])
+        with self.assertRaises(ResearchError) as failure:
+            query(root, project, need="target_unit", **{**selection, "source_sha256": f"{2:064x}"})
+        self.assertEqual(failure.exception.code, "INVALID_SOURCE_SELECTION")
         self.assertEqual(canonical(project), original_project)
         self.assertEqual([ref["action_id"] for ref in project["knowledge_refs"]], ["action-index-1", "action-index-2", "action-index-3"])
         self.assertEqual({str(path.relative_to(root)): path.read_bytes() for path in root.rglob("*") if path.is_file()}, original_files)
