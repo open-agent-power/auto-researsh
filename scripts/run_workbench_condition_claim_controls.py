@@ -10,7 +10,7 @@ from urllib.request import urlopen
 import search_govinfo as search
 from autoresearch.tabular_quality_adapter import TOOL_ID
 from autoresearch.method_registry import evaluation_ref
-from verify_workbench_condition_claim import verify
+from autoresearch.source_claim_verification import CLAIM_FIELDS, verify_saved_source_claim
 from workbench_evidence_requests import Workbench, encode, save, selection, source
 
 
@@ -93,6 +93,7 @@ def check(workbench, output, design, captured, paragraphs, replay):
         raise ValueError("The receipt must contain one audit and one source read action.")
     action_id, receipt = action["id"], action["receipt_snapshot_sha256"]
     artifact = workbench.get(f"{PROJECT}/artifact/{quote(action_id)}")
+    evidence_receipt = workbench.get(f"{PROJECT}/evidence-receipt/{receipt}.json")
     with urlopen(f"{workbench.base}{PROJECT}/evidence-source/{receipt}/{SOURCE_ID}", timeout=60) as response:
         raw = response.read()
     if captured != raw:
@@ -108,6 +109,7 @@ def check(workbench, output, design, captured, paragraphs, replay):
 
     record("project.json", state)
     record("artifact.json", artifact)
+    record("receipt.json", evidence_receipt)
     if not replay:
         with (output / "source.txt").open("xb") as stream:
             stream.write(raw)
@@ -124,7 +126,8 @@ def check(workbench, output, design, captured, paragraphs, replay):
     outcomes = {}
     for case in design["cases"]:
         selection_id = case["case_source"]
-        result = verify(state, artifact, raw, bindings[selection_id], case)
+        claim = {key: value for key, value in case.items() if key in CLAIM_FIELDS | {"after_quantity"}}
+        result = verify_saved_source_claim(state, artifact, evidence_receipt, raw, binding=bindings[selection_id], claim=claim)
         fields = [result[key] for key in ("status", "reason", "quantity_matches_proposal")]
         if fields != case["expected"]:
             raise ValueError(f"{case['id']} expected {case['expected']}, got {fields}.")
@@ -146,13 +149,15 @@ def check(workbench, output, design, captured, paragraphs, replay):
         outcomes[case["id"]] = {"citation": item["citation_label"], **result}
     wrong_identity = {}
     target = design["cases"][0]
+    claim = {key: value for key, value in target.items() if key in CLAIM_FIELDS | {"after_quantity"}}
     binding = bindings[target["case_source"]]
+    changes = {"locator": {"kind": "text_lines", "value": "2"},
+               **{field: "0" * 64 for field in ("snapshot_ref", "source_sha256", "exact_text_sha256")}}
     for field in design["wrong_identity_controls"]:
-        suspect = ({**binding, field: {"kind": "text_lines", "value": "2"} if field == "locator" else "x"}
-                   if field != "source_bytes" else binding)
-        result = verify(state, artifact, raw + b"wrong source" if field == "source_bytes" else raw, suspect, target)
-        named_field = {"action_id": "id"}.get(field, field)
-        if result != {"status": "waiting", "reason": "identity_unconfirmed", "field": named_field, "span": None}:
+        suspect = {**binding, field: changes.get(field, "unconfirmed")} if field != "source_bytes" else binding
+        candidate_raw = raw + b"wrong source" if field == "source_bytes" else raw
+        result = verify_saved_source_claim(state, artifact, evidence_receipt, candidate_raw, binding=suspect, claim=claim)
+        if (result["status"], result["reason"], result.get("field"), result["span"]) != ("waiting", "identity_unconfirmed", field, None):
             raise ValueError(f"Wrong identity could be used: {field} returned {result}.")
         wrong_identity[field] = result
     if workbench.get(PROJECT) != state:
