@@ -75,19 +75,30 @@ class SourceBudgetCostTests(unittest.TestCase):
         self.stage()
         context = controller.selection_context()
         proposal = self.proposal(context, context["candidates"][0])
+        initial_budget = self.project.status()["budget"]
         with patch.object(source_evidence_adapter, "execute", side_effect=KeyboardInterrupt) as execute:
             with self.assertRaises(KeyboardInterrupt):
                 controller.advance_selection(request_id="unknown-source", proposal=proposal)
-            self.assertEqual(controller.advance_selection(request_id="unknown-source", proposal=proposal)["status"], "unknown")
+            original = controller.advance_selection(request_id="unknown-source", proposal=proposal)
+            self.assertEqual((original["request_id"], original["status"], original["replayed"]),
+                             ("unknown-source", "unknown", True))
             blocked = controller.selection_context()
             before = self.project.status()
             self.assertEqual(blocked["candidates"], [])
             self.assertIn("EXECUTION_UNKNOWN", {item["code"] for item in blocked["blockers"]})
-            self.assertEqual(before["budget"]["evidence_reads_reserved"], 1)
-            self.assert_code("SELECTION_BLOCKED", controller.advance_selection, request_id="bypass-cost",
+            self.assertEqual(before["budget"], {**initial_budget, "evidence_reads_reserved": 1})
+            self.assertEqual([(action["request_id"], action["status"]) for action in before["evidence_actions"]],
+                             [(original["child_request_id"], "unknown")])
+            self.assert_code("EXECUTION_UNKNOWN", controller.advance_selection, request_id="bypass-cost",
                              proposal=self.proposal(blocked, context["candidates"][0]))
+            self.assertEqual(self.project.status(), before)
+            replay = ProjectController(self.project.root).advance_selection(request_id="unknown-source", proposal=proposal)
+            self.assertEqual(replay, original)
             execute.assert_called_once()
-        self.assertEqual(self.project.status(), before)
+        after = self.project.status()
+        self.assertEqual(after["budget"], before["budget"])
+        self.assertEqual(after["actions"], before["actions"])
+        self.assertEqual(after["evidence_actions"], before["evidence_actions"])
 
     def test_reading_captured_costs_does_not_write_project_or_host(self):
         self.stage()

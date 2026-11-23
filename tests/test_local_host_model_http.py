@@ -54,12 +54,18 @@ class LocalHostModelHTTPTests(unittest.TestCase):
         with self.assertRaises(ResearchError) as caught:
             create_project_server(local_workspace=self.manager, claude_executable=self.executable, port=0)
         self.assertEqual(caught.exception.code, "INVALID_REQUEST")
+        with self.assertRaises(ResearchError) as caught:
+            create_project_server(local_workspace=self.manager, allow_local_actions=True,
+                                  claude_executable=self.root / "missing-executable", port=0)
+        self.assertEqual(caught.exception.code, "INVALID_REQUEST")
         disabled = self.serve(local_workspace=self.manager, allow_local_actions=True)
-        self.assertEqual(self.request(disabled, "/api/local-workbench/model")[1], {
+        self.assertEqual(self.request(disabled, "/api/local-workbench/model"), (200, {
             "schema_version": "local-host-model-view-v1", "enabled": False, "project_id": None,
-            "journal": None, "records": [], "recipe_validations": [], "platform_runs": [], "plan_reviews": []})
+            "journal": None, "records": [], "recipe_validations": [], "platform_runs": [], "plan_reviews": [],
+            "agentarts_runs": [], "agentarts_usage": {"linked_runs": 0, "total_tokens": 0, "needs_review": 0}}))
         self.manager.create(self.input_body())
         project, _ = self.manager.binding()
+        original = project.status()
         body = self.model_body(project)
         enabled = self.serve(local_workspace=self.manager, allow_local_actions=True, claude_executable=self.executable)
         headers = self.session(enabled)
@@ -88,10 +94,14 @@ class LocalHostModelHTTPTests(unittest.TestCase):
                 saved["source_requests"] = [{"request_id": "unresolved-source", "status": "unknown"}]
                 saved["state_version"] += 1
                 current._save(con, saved)
+            current_state = current.status()
             status, error = self.request(enabled, "/api/local-workbench/model-advance", "POST", self.model_body(current), headers)
             self.assertEqual((status, error["code"]), (409, "NO_HOST_CANDIDATES"))
+            self.assertEqual(current.status(), current_state)
             dispatch.assert_not_called()
+        self.assertEqual(project.status(), original)
         self.assertFalse((project.root / "host-model-selections/state.json").exists())
+        self.assertFalse((current.root / "host-model-selections/state.json").exists())
 
     def test_http_reopen_after_core_commit_recovers_original_child_and_get_never_dispatches(self):
         self.manager.create(self.input_body())

@@ -111,13 +111,21 @@ class ProjectMultiMethodTests(unittest.TestCase):
         with patch.object(grouped_quality_adapter, "execute", side_effect=KeyboardInterrupt) as tool:
             with self.assertRaises(KeyboardInterrupt):
                 controller.advance(request_id="interrupted")
-            self.assertEqual(controller.advance(request_id="interrupted")["status"], "unknown")
+            original = controller.advance(request_id="interrupted")
+            self.assertEqual((original["request_id"], original["status"], original["replayed"]),
+                             ("interrupted", "unknown", True))
+            before = project.status()
             self.assertFalse(controller.next()["executable"])
-            self.assertIsNone(controller.advance(request_id="do-not-bypass")["child_request_id"])
+            self.error("EXECUTION_UNKNOWN", controller.advance, request_id="do-not-bypass")
             self.error("EXECUTION_UNKNOWN", project.extend_local_budget, request_id="no-extension",
                        expected_limit=2, new_limit=3, reason="Cannot bypass unknown execution.")
+            self.assertEqual(project.status(), before)
+            self.assertEqual(ProjectController(project.root).advance(request_id="interrupted"), original)
             tool.assert_called_once()
         state = project.status()
+        self.assertEqual(state["budget"], before["budget"])
+        self.assertEqual(state["actions"], before["actions"])
+        self.assertEqual(state["evidence_actions"], before["evidence_actions"])
         self.assertEqual((state["budget"]["local_tool_calls_used"], state["budget"]["local_tool_calls_reserved"]), (1, 1))
         self.assertEqual(state["budget"]["local_tool_call_limit"], 2)
 
