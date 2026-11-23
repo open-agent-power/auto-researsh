@@ -92,3 +92,33 @@ TIKTOKEN_CACHE_DIR="$r/tokenizer-cache" "$r/.venv/bin/python" -B scripts/run_gpt
 ```
 
 末两条命令核对已保存报告和引用，运行该部分时可以关闭 Ollama。新目录和原 Windows 项目的账本分别保存。
+
+### 同段适用条件的实际错例
+
+延长 CPU 等待后，有原件臂完成了上游规划与报告。Linux 原报告引了正确的 §450.324 第 3 段，却回答至少每四年。原有引用检查接受了这个回答，因为同段确实出现四年。原段把四年对应到不达标与维持区，把五年对应到达标区。原始 `report.json` 和旧 `checked-report.json` 都留在该次运行。
+
+独立适用条件检查按原卷摘要、条文和段落复核，拒绝该次回答并记录 `interval_scope_mismatch`。它以本题明确的达标区为条件，原报告和旧检查均可直接回查。检查范围限此固定条文和题型。另在禁止所有网络连接的进程调用官方 `DocumentLoader` 和 `ContextCompressor`，发现原默认格式下两臂分别有 2 和 1 个 `Source: None`，用既有 URL 到来源名映射全部恢复。本机 GovInfo 范围读取也从 Part 450 打开一次原文，在第 3 段核到至少每五年。 [原段来源](https://www.govinfo.gov/content/pkg/CFR-2025-title23-vol1/xml/CFR-2025-title23-vol1.xml)
+
+```bash
+"$r/.venv/bin/python" -B scripts/audit_gpt_researcher_applicability.py \
+  --run "$r/grounded-v3" --xml "$r/title23.xml" --output "$r/grounded-applicability.json"
+```
+
+### 缺原件、回放及同项目接续
+
+两条 Linux 模型报告均已实际生成。缺原件臂只加载 §450.326，原报告再次以该条第 1 段回答至少每四年，原有检查返回 `source_subject_mismatch`。有源臂的原报告同样给出四年，适用条件检查拦下该答。成功复跑完成 4 次 Ollama 本机聊天，另有 1 次独立嵌入预检。初次默认超时的规划和报告尝试一并保留。两份保存报告随后在禁止网络的不同进程各回放一次，原报告、运行回执与引用检查文件字节不变。
+
+工作台从本次缺件回执实际取得原问题，进入 `waiting`。在原卷按 Part 450 范围读取一次得到 §450.324 第 3 段，再沿同一取证配方恢复项目 `project-91dd9ff0b8d9400d9ab812c200c84659`。该项目有 1 次文件清单核对和 2 次来源读取，七个原请求异进程回放一致。最终个案待补列表为空，保留项目通用复核状态和四件报告。两次模型运行及新适用条件审计各自有独立回执。
+
+```bash
+workbench_py=.venv/bin/python
+question=$("$workbench_py" -c 'import json,sys;print(json.load(open(sys.argv[1]))["requested_evidence"])' "$r/withheld-v3/checked-report.json")
+PYTHONPATH=src "$workbench_py" -B scripts/register_gpt_researcher_workbench.py \
+  --run "$r" --xml "$r/title23.xml" --root "$r/workbench" --phase wait
+"$workbench_py" -B scripts/read_govinfo_scoped.py --xml "$r/title23.xml" \
+  --part 'Part 450' --query "$question" > "$r/scoped-follow-up.json"
+PYTHONPATH=src "$workbench_py" -B scripts/register_gpt_researcher_workbench.py \
+  --run "$r" --xml "$r/title23.xml" --root "$r/workbench" --phase resume
+```
+
+工作台命令采用已安装项目源码、`sources` 与 `reports` 可选依赖的 Python。以同一命令在新进程复查 `resume` 时复用原目录和原请求 ID。
