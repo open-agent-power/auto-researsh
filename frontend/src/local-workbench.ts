@@ -9,6 +9,7 @@ import { createLocalExperiencePanel } from "./local-experience";
 import { createLocalBatchPanel, continuationStopReason } from "./local-batch";
 import { createLocalModelPanel } from "./local-model";
 import { createLocalRecipePanel } from "./local-recipe";
+import { createLocalRecipeBatchPanel } from "./local-recipe-batch";
 import { createResearchDesignPanel } from "./research-design";
 import { progressFeedback, researcherFeedbackItems, sourceQuestionText } from "./project-view";
 
@@ -31,10 +32,15 @@ function sameValue(left: unknown, right: unknown): boolean {
   const a = obj(left), b = obj(right), keys = Object.keys(a).sort(), other = Object.keys(b).sort();
   return keys.length === other.length && keys.every((key, i) => key === other[i] && sameValue(a[key], b[key]));
 }
+function sameSavedRecipeBatch(body: Obj, original: Obj): boolean {
+  const { evidence, ...rest } = original;
+  return sameValue(body, evidence === undefined ? rest : { ...rest, evidence_attached: true });
+}
 const methodNames: Record<string, string> = {
   "data.tabular-quality-audit": "核对表格质量、重复与声明分组",
   "data.grouped-quality-profile": "查看零值与缺失集中于哪些组",
   "data.numeric-association": "查看数值字段与目标的关联",
+  "materials.matbench-steels-published-score": "复算 Matbench 官方五折预测误差",
   "data.prediction-baseline": "比较保存预测与公平基线",
   "data.prediction-grouped": "核对各组的保存预测误差",
   "data.prediction-sensitivity": "核对移除样本或组后的比较变化",
@@ -881,8 +887,8 @@ export async function mountLocalWorkbench(): Promise<void> {
   const requestProject = (pending: Pending): string => text(obj(JSON.parse(pending.body)).project_id, "");
   const uncertain = (projectId = activeId()): boolean => hasStagedFeedback() || hasStagedPrimary() || hasStagedHypothesis() || hasQualityRequest() || hasManualRequest() || !!batchUncertain || !!evidencePending.get(projectId)?.uncertain || !!lastRequest?.uncertain
     && (!["evidence", "plan", "plan-resume"].includes(lastRequest.command) || requestProject(lastRequest) === projectId);
-  const otherNavigationBlocked = (): boolean => stagedFeedbackSummaryPending() || hasStagedFeedback() || stagedPrimarySummaryPending() || hasStagedPrimary() || hasStagedHypothesis() || hasQualityRequest() || hasManualRequest() || items(description.pending_requests).some(record => !["batch", "continue", "evidence", "save_plan", "save_staged_feedback_plan"].includes(text(record.command, "")))
-    || !!lastRequest?.uncertain && !["batch", "continue", "evidence", "plan", "plan-resume"].includes(lastRequest.command);
+  const otherNavigationBlocked = (): boolean => stagedFeedbackSummaryPending() || hasStagedFeedback() || stagedPrimarySummaryPending() || hasStagedPrimary() || hasStagedHypothesis() || hasQualityRequest() || hasManualRequest() || items(description.pending_requests).some(record => !["batch", "continue", "recipe_batch", "evidence", "save_plan", "save_staged_feedback_plan"].includes(text(record.command, "")))
+    || !!lastRequest?.uncertain && !["batch", "continue", "recipe-batch", "evidence", "plan", "plan-resume"].includes(lastRequest.command);
   const navigationBlocked = (): boolean => successorBlocked() || otherNavigationBlocked();
   const unknownExecution = (): boolean => items(context?.blockers).some(item => /UNKNOWN|NEEDS_REVIEW/.test(text(item.code, ""))) || current.execution_status === "unknown";
   const evidencePanel = createLocalEvidencePanel({ read, submit: body => submit(command("evidence", body)), announce });
@@ -901,6 +907,9 @@ export async function mountLocalWorkbench(): Promise<void> {
     : command(name, body)), announce, methodTitle: id => methodNames[id] ?? id });
   const recipePanel = createLocalRecipePanel({ read, preview: body => previewLocal("recipe-preview", body),
     submit: (name, body) => submit(command(name, body)), announce });
+  const recipeBatchPanel = createLocalRecipeBatchPanel({ submit: (body, recover) => submit(recover
+    ? { command: "recipe-batch", requestId: text(body.request_id, ""), body: JSON.stringify(body), uncertain: false, recoverBatch: true }
+    : command("recipe-batch", body)), canRecover: body => canRecoverBatch(body, "recipe-batch"), methodTitle: id => methodNames[id] ?? (id || "等待"), encode: base64 });
   const designPanel = createResearchDesignPanel({ read, submit: (name, body) => submit(command(name, body)), announce });
   const planPanel = createResearchPlanPanel({ current: () => current, context: () => context, modelRecords: id => modelPanel.savedRecords(id), submit: body => submit(command("plan", body)) });
   const stagedHypothesisPanel = createStagedHypothesisPanel({ current: () => current, context: () => context, submit: body => submit(command("staged-hypothesis", body)),
@@ -927,7 +936,7 @@ export async function mountLocalWorkbench(): Promise<void> {
   const workspacePages = createProjectPages(host, { shared: [message, pendingNotice, toolbar], management: [switching, createSection],
     planning: [planPanel.element, stagedSuccessorSave.element, stagedSuccessorPreview.element, stagedHypothesisPanel.element, modelPanel.planElement, modelPanel.improvementElement, recipePanel.effectiveElement, feedbackPanel.element], feedback: feedbackPanel.element,
     operations: { action: runSection, evidence: evidencePanel.element, continuation: batchPanel.element, model: modelPanel.element, recipe: recipePanel.element },
-    agentArts: modelPanel.agentArtsElement, design: designPanel.element, designLibrary: designPanel.libraryElement, experience: experiencePanel.element, reportButton, announce });
+    agentArts: modelPanel.agentArtsElement, recipeBatch: recipeBatchPanel.element, design: designPanel.element, designLibrary: designPanel.libraryElement, experience: experiencePanel.element, reportButton, announce });
   function planContinuation(requestId = ""): Obj | undefined {
     return items(description.continuations).find(record => record.project_id === activeId() && record.record_status === "incomplete"
       && ["plan", "awaiting_adoption"].includes(text(record.phase, "")) && obj(record.plan_ref).kind === "host_plan"
@@ -975,8 +984,9 @@ export async function mountLocalWorkbench(): Promise<void> {
     if (lastRequest?.uncertain && lastRequest.requestId !== id || batchUncertain || evidencePending.get(text(body.project_id, ""))?.uncertain) return false;
     return true;
   }
-  function canRecoverBatch(body: Obj, name: "batch" | "continue" = "batch"): boolean {
-    const record = items(description[name === "continue" ? "continuations" : "batches"]).find(item => item.request_id === body.request_id && item.project_id === body.project_id);
+  function canRecoverBatch(body: Obj, name: "batch" | "continue" | "recipe-batch" = "batch"): boolean {
+    const key = name === "continue" ? "continuations" : name === "recipe-batch" ? "recipe_batches" : "batches";
+    const record = items(description[key]).find(item => item.request_id === body.request_id && item.project_id === body.project_id);
     if (busy || description.enabled !== true || !record || record.record_status === "completed"
       || !["preparing", "incomplete"].includes(text(record.record_status, "")) || body.project_id !== activeId()
       || !sameBody(obj(record.body), body)) return false;
@@ -1011,6 +1021,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     modelPanel.setLocked(busy || description.enabled !== true || otherModelBlockers(),
       !busy && description.enabled === true && !otherModelBlockers(planId) ? planId : "");
     recipePanel.setLocked(locked || current.id !== activeId());
+    recipeBatchPanel.setLocked(locked || current.id !== activeId());
     designPanel.setLocked(locked || current.id !== activeId(), globalLocked);
     planPanel.setLocked(locked || current.id !== activeId());
     stagedHypothesisPanel.setLocked(locked || current.id !== activeId());
@@ -1315,6 +1326,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     feedbackPanel.setLocked(true);
     modelPanel.setLocked(true);
     recipePanel.invalidate(); recipePanel.setLocked(true);
+    recipeBatchPanel.setLocked(true);
     designPanel.invalidate(); designPanel.setLocked(true);
     batchPanel.setLocked(true);
     await evidencePanel.refresh("", {});
@@ -1323,6 +1335,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     if (description.schema_version !== "local-research-workbench-v1") throw Error("本地工作台返回身份不完整。");
     if (description.read_only === true) {
       current = {}; context = null;
+      recipeBatchPanel.update(description, current);
       document.body.classList.add("saved-study-only");
       $("nav-project-title").textContent = "只读宿主";
       $("project-label").textContent = "只读保存记录";
@@ -1336,11 +1349,15 @@ export async function mountLocalWorkbench(): Promise<void> {
     const savedContinuation = (id: string, body?: string): Obj | undefined => items(description.continuations).find(record =>
       record.schema_version === "local-research-continuation-v1" && record.request_id === id
       && (!body || sameBody(obj(record.body), obj(JSON.parse(body)))));
-    if (lastRequest?.command === "continue" && savedContinuation(lastRequest.requestId, lastRequest.body)) lastRequest = null;
-    if (batchUncertain?.command === "continue" && savedContinuation(batchUncertain.requestId, batchUncertain.body)) batchUncertain = null;
+    const savedRecipeBatch = (id: string, body?: string): Obj | undefined => items(description.recipe_batches).find(record =>
+      record.request_id === id && (!body || sameSavedRecipeBatch(obj(record.body), obj(JSON.parse(body)))));
+    const savedRunFor = (name: unknown, id: string, body?: string): Obj | undefined => name === "continue" ? savedContinuation(id, body)
+      : name === "recipe-batch" ? savedRecipeBatch(id, body) : undefined;
+    if (lastRequest && savedRunFor(lastRequest.command, lastRequest.requestId, lastRequest.body)) lastRequest = null;
+    if (batchUncertain && savedRunFor(batchUncertain.command, batchUncertain.requestId, batchUncertain.body)) batchUncertain = null;
     try {
       const remembered = obj(JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "{}"));
-      if (remembered.command === "continue" && savedContinuation(text(remembered.request_id, ""))) sessionStorage.removeItem(PENDING_KEY);
+      if (savedRunFor(remembered.command, text(remembered.request_id, ""))) sessionStorage.removeItem(PENDING_KEY);
     } catch { /* The saved continuation, including its pending phase, remains authoritative. */ }
     const now = activeId();
     if (!now) { try { successorGlobalScan = await read("/api/local-workbench/staged-feedback-plan-global-pending.json"); }
@@ -1379,7 +1396,7 @@ export async function mountLocalWorkbench(): Promise<void> {
         if (next.project_id !== now || next.schema_version !== "project-selection-context-v1") throw Error("候选不属于当前项目，请刷新后核对。");
         context = next;
       } catch (error) { context = null; announce(error instanceof Error ? error.message : "当前候选读取失败。", true); }
-      planPanel.update(current); stagedSuccessorSave.update(current); stagedSuccessorPreview.update(current); stagedHypothesisPanel.update(current); feedbackPanel.update(current); candidates(); batchPanel.update(description, current); await evidencePanel.refresh(now, current);
+      planPanel.update(current); stagedSuccessorSave.update(current); stagedSuccessorPreview.update(current); stagedHypothesisPanel.update(current); feedbackPanel.update(current); candidates(); batchPanel.update(description, current); recipeBatchPanel.update(description, current); await evidencePanel.refresh(now, current);
       await modelPanel.refresh(now, current, context); planPanel.update(current); await recipePanel.refresh(now, current, context); await designPanel.update(current);
       await experiencePanel.refresh(now, current, items(description.pending_requests)); await workspacePages.update(current, context);
       if (lastRequest && modelPanel.decisionResolved(lastRequest.command, lastRequest.requestId)) lastRequest = null;
@@ -1389,7 +1406,7 @@ export async function mountLocalWorkbench(): Promise<void> {
       } catch { /* Saved model records remain authoritative. */ }
       showPending();
       revealPendingOperations();
-    } else { planPanel.update({}); stagedSuccessorSave.update({}); stagedSuccessorPreview.update({}); stagedHypothesisPanel.update({}); feedbackPanel.update({}); batchPanel.update(description, {}); await modelPanel.refresh("", {}, null); await recipePanel.refresh("", {}, null); await designPanel.update({}); await workspacePages.update({}, null); }
+    } else { planPanel.update({}); stagedSuccessorSave.update({}); stagedSuccessorPreview.update({}); stagedHypothesisPanel.update({}); feedbackPanel.update({}); batchPanel.update(description, {}); recipeBatchPanel.update(description, {}); await modelPanel.refresh("", {}, null); await recipePanel.refresh("", {}, null); await designPanel.update({}); await workspacePages.update({}, null); }
     if (lastRequest && experiencePanel.resolved(lastRequest.command, lastRequest.requestId)) lastRequest = null;
     try {
       const remembered = obj(JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "{}"));
@@ -1410,7 +1427,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     const selectOriginal = switching && !otherNavigationBlocked() && canSelectSuccessorProject(targetProject);
     if (successorBlocked() && !selectOriginal) { announce("后续计划原请求或未决状态尚需核对；仅允许原请求恢复。", true); return null; }
     const sameEvidence = pending.command === "evidence" && evidencePending.get(targetProject)?.requestId === pending.requestId;
-    const recoverBatch = (pending.command === "batch" || pending.command === "continue") && pending.recoverBatch === true
+    const recoverBatch = (pending.command === "batch" || pending.command === "continue" || pending.command === "recipe-batch") && pending.recoverBatch === true
       && canRecoverBatch(obj(JSON.parse(pending.body)), pending.command);
     const recoverModel = pending.recoverModel === true && canRecoverModel(obj(JSON.parse(pending.body)));
     const recoverExperience = pending.recoverExperience === true && pending.command === "experience-resume" && canRecoverExperience(obj(JSON.parse(pending.body)));
@@ -1489,9 +1506,11 @@ export async function mountLocalWorkbench(): Promise<void> {
     try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ request_id: pending.requestId, command: pending.command })); } catch { /* Host journal remains authoritative. */ }
     let outcomeMessage = "", failed = false, accepted: Obj | null = null;
     try {
-      const route = recoverQuality ? "model-supplied-quality-plan-resume" : pending.command;
+      const resumeRecipeBatch = recoverBatch && pending.command === "recipe-batch";
+      const route = recoverQuality ? "model-supplied-quality-plan-resume" : resumeRecipeBatch ? "recipe-batch-resume" : pending.command;
+      const requestBody = resumeRecipeBatch ? JSON.stringify({ request_id: pending.requestId, project_id: targetProject }) : pending.body;
       const response = await fetch("/api/local-workbench/" + route, { method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-AutoResearch-CSRF": text(description.csrf_token, "") }, body: pending.body, signal: AbortSignal.timeout(modelContinuation ? 420000 : modelCommand ? 210000 : 60000) });
+        headers: { "Content-Type": "application/json", "X-AutoResearch-CSRF": text(description.csrf_token, "") }, body: requestBody, signal: AbortSignal.timeout(modelContinuation ? 420000 : modelCommand ? 210000 : 60000) });
       let result = obj(await response.json());
       if (response.ok && ["staged-feedback", "staged-feedback-resume"].includes(pending.command)) {
         const marker = savedStagedFeedback(), original = marker ? obj(JSON.parse(marker.body)) : {}, identity = obj(marker?.stagedFeedbackContext);
@@ -1639,6 +1658,12 @@ export async function mountLocalWorkbench(): Promise<void> {
           outcomeMessage = `批次已保存${count}步记录：${labels[text(result.status)] ?? "请核对原批次状态"}。` + text(stop.reason, "") + " 没有自动扩大授权或生成下一批次。";
           failed = pending.uncertain || result.status === "failed";
         }
+        if (pending.command === "recipe-batch") {
+          const batch = obj(result.batch), stop = obj(batch.stop);
+          pending.uncertain = result.status === "needs_review";
+          failed = pending.uncertain || result.status === "failed";
+          outcomeMessage = `配方运行已保存 ${items(batch.steps).length} 步。` + text(stop.reason, "");
+        }
         if (pending.command === "continue") {
           const stop = obj(result.stop);
           outcomeMessage = result.phase === "awaiting_adoption" ? "计划建议已保存，请先在本页查看并明确采用或拒绝，再接回原任务。"
@@ -1761,7 +1786,7 @@ export async function mountLocalWorkbench(): Promise<void> {
     } catch {
       pending.uncertain = true; failed = true; outcomeMessage = "未取得完整命令回执，不能当作未执行。输入与原请求ID已保留；只读核对后再处理，不自动重发。";
     }
-    if (["batch", "continue"].includes(pending.command)) {
+    if (["batch", "continue", "recipe-batch"].includes(pending.command)) {
       if (pending.uncertain) batchUncertain = pending;
       else if (batchUncertain?.requestId === pending.requestId) batchUncertain = null;
     }
@@ -1772,6 +1797,14 @@ export async function mountLocalWorkbench(): Promise<void> {
       if (saved) {
         pending.uncertain = false; failed = saved.status === "failed" || saved.status === "needs_review"; accepted = saved;
         outcomeMessage = "已从保存记录确认原任务阶段，没有重新发送。" + continuationStopReason(obj(saved.stop));
+      }
+    }
+    if (pending.command === "recipe-batch" && pending.uncertain) {
+      const saved = items(description.recipe_batches).find(record => record.request_id === pending.requestId
+        && sameSavedRecipeBatch(obj(record.body), obj(JSON.parse(pending.body))));
+      if (saved) {
+        pending.uncertain = false; failed = saved.status === "failed" || saved.status === "needs_review"; accepted = saved;
+        outcomeMessage = "已读取原运行记录。" + text(obj(obj(obj(saved.result).batch).stop).reason, "");
       }
     }
     if (pending.command === "plan" && !items(description.pending_requests).some(record => record.command === "save_plan" && record.request_id === pending.requestId)

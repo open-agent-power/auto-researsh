@@ -5,6 +5,7 @@
   "source_index": "docs/project/workbuddy/recipe-library-index-20261120.md",
   "p2_requirement": "continuous-plan.md:10 and :36 (ten or more versioned recipes, each with a re-runnable minimal example and a call record from this project, blockers with substitutes, and coverage of research/data-evaluation/engineering-computation)",
   "declared_on": "2026-11-22",
+  "updated_on": "2026-11-23",
   "field_completeness_verified": false,
   "field_completeness_note": "The previous card anchors remain for stable numbering. Current evidence, operation scope and status are recorded here and explained in the dated P2 intake report. The checker tests structure and presence of files.",
   "recipes": [
@@ -120,24 +121,28 @@
       "failure_conditions": true,
       "feedback_branch": true,
       "anchor_strength": "strong",
-      "anchor_value": "BEIR ef83d29307061c65d04b035b4f4e7c18bd8374af / v2.2.0",
-      "min_example": "partial",
-      "minimum_scope": "Original Elasticsearch BM25 plus the BEIR scorer on SciFact",
-      "min_example_evidence": [],
+      "anchor_value": "BEIR 7e8fac12847fe93b5ad289840d4d60906727c380 direct; ef83d29307061c65d04b035b4f4e7c18bd8374af with lexical compatibility",
+      "min_example": "verified",
+      "minimum_scope": "Original Elasticsearch BM25 and BEIR evaluator on SciFact at the working upstream revision",
+      "min_example_evidence": [
+        "runs/continuous-20261123/beir/direct-summary.json",
+        "runs/continuous-20261123/beir/compatible-replay-summary.json"
+      ],
       "call_record": {
         "declared": "present",
         "evidence": [
-          "runs/beir-scifact-upstream-20261122/official-evaluation.json",
-          "runs/beir-scifact-upstream-20261122/controller-replay.json",
-          "runs/beir-scifact-upstream-20261122/report/manifest.json"
+          "runs/continuous-20261123/beir/official-evaluation.json",
+          "runs/continuous-20261123/beir/controller-requests.json",
+          "runs/continuous-20261123/beir/native-run.json",
+          "runs/continuous-20261123/beir/native-report-manifest.json"
         ],
-        "scope": "Local ranking and error audit dispatched by the controller; the original BEIR evaluator scored the saved ranking."
+        "scope": "Original isolated Elasticsearch results and native ranking and error audit on the same SciFact mirror. The original BEIR evaluator scored each saved ranking."
       },
       "product_call_scope": "local_variant_native",
       "blockers": [
-        "The isolated Elasticsearch launch was rejected by the execution environment."
+        "The later upstream revision cannot instantiate BM25Search without two unused lexical compatibility methods. The TU Darmstadt archive returned HTTP 503."
       ],
-      "substitute_or_next_acceptance": "Run the original engine only in an approved isolated index. Retain the native BM25 and upstream evaluator as a scoped alternative."
+      "substitute_or_next_acceptance": "Use the verified earlier upstream revision for direct replay and the pinned official SciFact mirror. Native dispatch of the original Elasticsearch backend still needs a bounded, isolated index interface."
     },
     {
       "number": 5,

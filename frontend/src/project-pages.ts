@@ -14,7 +14,7 @@ export type ProjectOperation = "action" | "evidence" | "continuation" | "model" 
 
 export function createProjectPages(host: HTMLElement, options: {
   shared: HTMLElement[]; management: HTMLElement[]; operations: Record<ProjectOperation, HTMLElement>; planning: HTMLElement[];
-  feedback: HTMLElement; agentArts: HTMLElement; design: HTMLElement; designLibrary: HTMLElement; experience: HTMLElement; reportButton: HTMLButtonElement;
+  feedback: HTMLElement; agentArts: HTMLElement; recipeBatch: HTMLElement; design: HTMLElement; designLibrary: HTMLElement; experience: HTMLElement; reportButton: HTMLButtonElement;
   announce(message: string, error?: boolean): void;
 }): { update(project: Obj, context: Obj | null, readOnly?: boolean): Promise<void>; revealOperation(name: ProjectOperation, recoveryKey: string): void } {
   const common = el("div", "project-workspace-common"); common.append(...options.shared);
@@ -45,13 +45,13 @@ export function createProjectPages(host: HTMLElement, options: {
   }
   const research = panes.get("research")!; research.insertBefore(flow.element, content.get("research")!); research.insertBefore(operation, content.get("research")!);
   flow.element.before(options.design, ...options.planning);
-  operation.before(options.agentArts);
+  operation.before(options.agentArts, options.recipeBatch);
   panes.get("knowledge")?.insertBefore(options.designLibrary, content.get("knowledge")!);
   panes.get("knowledge")?.insertBefore(options.experience, content.get("knowledge")!);
   const caseLink = el("a", "text-button", "阅读或导入历史方法案例"); caseLink.href = "#/knowledge?focus=experience";
   panes.get("knowledge")!.querySelector(".page-heading > div")!.append(caseLink);
   const focusTargets = { operations: operation, plan: options.planning[0], feedback: options.feedback, design: options.design,
-    agentarts: options.agentArts, experience: options.experience };
+    agentarts: options.agentArts, "recipe-batch": options.recipeBatch, experience: options.experience };
   for (const target of Object.values(focusTargets)) { target.classList.add("project-route-target"); target.tabIndex = -1; }
   const savedStudy = createSavedStudy();
   host.replaceChildren(common, ...panes.values(), savedStudy.element);
@@ -87,7 +87,7 @@ export function createProjectPages(host: HTMLElement, options: {
   }
   function focusRoute(): boolean {
     const key = new URLSearchParams(location.hash.split("?")[1] ?? "").get("focus");
-    const researchFocus = activePage === "research" && (key === "operations" || key === "plan" || key === "feedback" || key === "design" || key === "agentarts");
+    const researchFocus = activePage === "research" && (key === "operations" || key === "plan" || key === "feedback" || key === "design" || key === "agentarts" || key === "recipe-batch");
     if (!focusPending || !current.id || !researchFocus && !(activePage === "knowledge" && key === "experience")) return false;
     const target = focusTargets[key as keyof typeof focusTargets];
     if (target.hidden) return false;

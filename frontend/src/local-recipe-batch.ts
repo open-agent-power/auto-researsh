@@ -1,0 +1,256 @@
+import { el, safeUrl } from "./dom";
+
+type Obj = Record<string, unknown>;
+type Mode = "fixed" | "adaptive";
+type Host = {
+  submit(body: Obj, recover: boolean): Promise<Obj | null>;
+  canRecover(body: Obj): boolean;
+  methodTitle(id: string): string;
+  encode(bytes: Uint8Array): string;
+};
+
+const object = (value: unknown): Obj => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Obj : {};
+const objects = (value: unknown): Obj[] => Array.isArray(value) ? value.map(object) : [];
+const string = (value: unknown): string => typeof value === "string" ? value : "";
+const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item) : [];
+const count = (value: unknown): string => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? String(value) : "未记录";
+const isHash = (value: unknown): value is string => /^[a-f0-9]{64}$/.test(string(value));
+const isId = (value: unknown): value is string => /^[A-Za-z0-9_.:-]{1,160}$/.test(string(value));
+const modeLabels: Record<Mode, string> = { fixed: "固定流程", adaptive: "按证据接续" };
+const statusLabels: Record<string, string> = {
+  completed: "已完成", waiting: "等待补证", limit_reached: "达到授权上限", blocked: "当前条件阻断",
+  failed: "执行失败", needs_review: "待核对原请求", not_authorized: "超出本次授权", interrupted: "已中断",
+  incomplete: "待接续", preparing: "已预留", running: "执行中", prepared: "已准备",
+};
+const stopLabels: Record<string, string> = {
+  ACTION_LIMIT: "已执行到本次授权上限。", MISSING_EVIDENCE: "当前结果需要补齐原件才能继续。",
+  SOURCE_ALREADY_EXTRACTED: "原选区已经读取，可以核对保存的摘录。", BUDGET_EXHAUSTED: "本次行动所需的项目额度已用完。",
+};
+
+const batchOf = (record: Obj): Obj => object(object(record.result).batch);
+const modeOf = (record: Obj): string => string(object(record.body).mode);
+const recordPath = (id: string): string => "/api/local-workbench/recipe-batch/" + encodeURIComponent(id) + ".json";
+
+/** The backend binds the input, available evidence, methods and starting limits into the same digest. */
+export function matchingRecipeBatch(record: Obj, records: Obj[]): Obj | undefined {
+  const digest = batchOf(record).comparison_sha256;
+  const mode = modeOf(record);
+  if (!isHash(digest) || (mode !== "fixed" && mode !== "adaptive")) return undefined;
+  return records.find(other => other.project_id !== record.project_id && modeOf(other) === (mode === "fixed" ? "adaptive" : "fixed")
+    && batchOf(other).comparison_sha256 === digest);
+}
+
+function label(title: string, control: HTMLElement): HTMLElement {
+  const row = el("label", "local-field"); row.append(el("span", "local-label", title), control); return row;
+}
+
+function link(title: string, href: string, external = false): HTMLAnchorElement {
+  const anchor = el("a", "text-button", title); anchor.href = href;
+  if (external) { anchor.target = "_blank"; anchor.rel = "noopener"; }
+  return anchor;
+}
+
+export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement; update(description: Obj, project: Obj): void; setLocked(value: boolean): void } {
+  const section = el("section", "local-panel content-section recipe-batch"); section.hidden = true;
+  section.append(el("h2", "section-title", "配方运行与对照"));
+  const form = el("form", "recipe-batch-form"), fields = el("fieldset", "local-fieldset");
+  const question = el("textarea"); question.rows = 2; question.required = true; question.maxLength = 512;
+  const mode = el("select"), limit = el("select");
+  for (const key of ["adaptive", "fixed"] as const) {
+    const option = el("option", "", modeLabels[key]); option.value = key; mode.append(option);
+  }
+  for (const [key, title] of [["", "选择本次上限"], ["1", "最多 1 次行动"], ["2", "最多 2 次行动"]]) {
+    const option = el("option", "", title); option.value = key; limit.append(option);
+  }
+  limit.required = true;
+  const settings = el("div", "local-form-grid"); settings.append(label("执行方式", mode), label("行动上限", limit));
+  const methods = el("div", "local-batch-methods"), sources = el("div", "local-batch-sources");
+  const scope = el("details", "local-advanced"), scopeHash = el("input"), scopeId = el("input");
+  scopeHash.pattern = "[a-f0-9]{64}"; scopeHash.maxLength = 64;
+  scopeId.maxLength = 160;
+  scope.append(el("summary", "", "限定到知识索引中的原件（可选）"),
+    label("资料内容 SHA-256", scopeHash), label("索引文档 ID（如有多个版本）", scopeId));
+  const upload = el("details", "local-advanced"), file = el("input"), sourceUrl = el("input"), license = el("input"), locator = el("input"), need = el("input");
+  file.type = "file"; file.accept = ".txt,.md,.json,.csv,text/plain";
+  sourceUrl.type = "url"; sourceUrl.maxLength = 2000;
+  license.maxLength = 500; locator.pattern = "[1-9][0-9]*(?:-[1-9][0-9]*)?"; locator.placeholder = "例如 12-18"; need.maxLength = 400;
+  upload.append(el("summary", "", "随本次授权附原件（可选）"), label("文本原件 · 最大 250 KiB", file), label("原件出处 URL", sourceUrl),
+    label("使用许可或访问说明", license), label("允许读取的行号范围", locator), label("希望通过原件核对什么", need));
+  const uploadStatus = el("p", "detail-note"); uploadStatus.setAttribute("role", "status"); upload.append(uploadStatus);
+  const start = el("button", "action-button primary", "按授权运行配方"); start.type = "submit";
+  fields.append(label("研究问题", question), settings, el("h3", "", "本次允许的工具"), methods,
+    el("h3", "", "本次可读取的资料包"), sources, upload, scope);
+  form.append(fields, start);
+  const newRun = el("details", "local-advanced"); newRun.append(el("summary", "", "授权一次新运行"), form);
+  const history = el("div", "recipe-batch-history"); section.append(history, newRun);
+
+  let current: Obj = {}, projectId = "", locked = true, readingFile = false;
+  const allowed = new Set<string>(), receipts = new Set<string>();
+  let resumeButtons: { control: HTMLButtonElement; body: Obj }[] = [];
+
+  function controls(): void {
+    fields.disabled = locked || readingFile || !projectId || typeof current.state_version !== "number";
+    const attached = file.files?.[0];
+    for (const control of [sourceUrl, license, locator, need]) control.disabled = !attached;
+    const incomplete = attached && (!safeUrl(sourceUrl.value) || !license.value.trim() || !locator.value.trim() || !need.value.trim());
+    start.disabled = fields.disabled || !!incomplete || !question.value.trim() || !limit.value || !allowed.size || !!scopeId.value.trim() && !scopeHash.value.trim();
+    for (const { control, body } of resumeButtons) control.disabled = !host.canRecover(body);
+  }
+
+  function checkbox(group: HTMLElement, title: string, key: string, selected: Set<string>): void {
+    const row = el("label", "local-checkbox"), input = el("input");
+    input.type = "checkbox"; input.checked = selected.has(key);
+    input.addEventListener("change", () => { if (input.checked) selected.add(key); else selected.delete(key); controls(); });
+    row.append(input, el("span", "", title)); group.append(row);
+  }
+
+  function updateScope(): void {
+    methods.replaceChildren(); sources.replaceChildren();
+    const methodIds = new Set(objects(current.method_options).map(option => string(option.method_id)).filter(Boolean));
+    for (const id of allowed) if (!methodIds.has(id)) allowed.delete(id);
+    for (const id of methodIds) checkbox(methods, host.methodTitle(id), id, allowed);
+    if (!methodIds.size) methods.append(el("p", "detail-note", "当前没有可授权的项目工具。"));
+    const unread = objects(current.registered_evidence).filter(receipt => ["registered_unread", "unread"].includes(string(receipt.read_status)) && isHash(receipt.receipt_snapshot_sha256));
+    const hashes = new Set(unread.map(receipt => string(receipt.receipt_snapshot_sha256)));
+    for (const hash of receipts) if (!hashes.has(hash)) receipts.delete(hash);
+    for (const receipt of unread) {
+      const hash = string(receipt.receipt_snapshot_sha256);
+      checkbox(sources, `资料包 ${count(receipt.ordinal)} · ${count(receipt.source_count)} 份原件 · ${count(receipt.selection_count)} 个选区`, hash, receipts);
+    }
+    if (!unread.length) sources.append(el("p", "detail-note", "当前没有已登记的未读资料包。"));
+  }
+
+  function evidenceLinks(target: HTMLElement, knowledge: Obj): void {
+    for (const hit of objects(knowledge.evidence).slice(0, 5)) {
+      const source = object(hit.source), locator = object(hit.location ?? hit.locator);
+      const href = safeUrl(source.source_url || source.url || hit.source_url || hit.url);
+      const title = string(hit.title || source.title || hit.document_id || source.document_id) || "原件";
+      const entry = el("li", "");
+      entry.append(href ? link(title, href, true) : el("span", "", title));
+      const position = typeof locator.line_start === "number" ? `第 ${locator.line_start}–${locator.line_end ?? locator.line_start} 行`
+        : typeof locator.page === "number" ? `第 ${locator.page} 页` : string(locator.label || locator.value || hit.anchor);
+      if (position) entry.append(el("span", "detail-note", " · " + position));
+      const excerpt = string(hit.quote);
+      if (excerpt) {
+        const detail = el("details", "");
+        detail.append(el("summary", "", "查看命中摘录"), el("pre", "project-source-text", excerpt)); entry.append(detail);
+      }
+      target.append(entry);
+    }
+  }
+
+  function arm(record: Obj): HTMLElement {
+    const view = el("section", "recipe-batch-arm"), body = object(record.body), batch = batchOf(record);
+    const mode = string(body.mode) as Mode, status = string(record.status), stop = object(batch.stop), usage = object(batch.usage);
+    view.append(el("h4", "", modeLabels[mode] ?? "保存运行"),
+      el("p", "recipe-batch-state", statusLabels[status] ?? (status || "状态待核对")));
+    const metrics = el("dl", "recipe-batch-metrics");
+    for (const [name, value] of [["工具调用", usage.local_tool_calls], ["资料读取", usage.evidence_reads], ["行动上限", body.max_actions]]) {
+      const entry = el("div", ""); entry.append(el("dt", "", String(name)), el("dd", "", count(value))); metrics.append(entry);
+    }
+    view.append(metrics);
+    const steps = el("ol", "recipe-batch-steps");
+    for (const step of objects(batch.steps)) {
+      const item = el("li", ""), parent = object(step.parent), response = object(step.response);
+      const child = object(object(response.result).child ?? object(parent.result).child);
+      const state = string(step.status), method = string(step.method_id);
+      item.append(el("h5", "", `${host.methodTitle(method)} · ${statusLabels[state] ?? (state || "状态待核对")}`));
+      const decision = object(step.recipe_decision), rationale = string(step.reason || decision.reason || decision.rationale || object(parent.selection_proposal).rationale);
+      if (rationale) item.append(el("p", "", rationale));
+      const stepArtifact = child.id || child.action_id || object(child.action).id || step.action_id;
+      if (state === "completed" && isId(record.request_id) && isId(stepArtifact)) {
+        const href = `/api/local-workbench/recipe-batch/${encodeURIComponent(record.request_id)}/artifacts/${encodeURIComponent(stepArtifact)}.json`;
+        item.append(link("下载原行动 JSON", href));
+      }
+      steps.append(item);
+    }
+    if (steps.childElementCount) view.append(steps);
+    const why = stopLabels[string(stop.code)] ?? string(stop.reason);
+    if (why) view.append(el("p", "recipe-batch-stop", why));
+    const missing = strings(stop.missing_evidence);
+    const unresolved = strings(batch.remaining_questions).filter(question => !missing.includes(question));
+    if (missing.length || unresolved.length) {
+      const detail = el("details", "recipe-batch-questions"); detail.open = !!missing.length || unresolved.length === 1;
+      const list = el("ul", "recipe-batch-evidence");
+      for (const item of [...missing, ...unresolved]) list.append(el("li", "", item));
+      detail.append(el("summary", "", missing.length ? "待补原件" : "待核对问题"), list); view.append(detail);
+    }
+    const links = el("ul", "recipe-batch-evidence"); evidenceLinks(links, object(batch.knowledge));
+    if (links.childElementCount) view.append(el("h5", "", `检索出处 · ${links.childElementCount} 条摘录`), links);
+    if (isId(record.request_id)) view.append(link("下载原运行记录 JSON", recordPath(record.request_id)));
+    if (record.project_id === projectId && ["preparing", "incomplete"].includes(string(record.record_status)) && body.request_id === record.request_id) {
+      const resume = el("button", "action-button", "核对并继续原运行"); resume.type = "button";
+      resume.addEventListener("click", () => { if (host.canRecover(body)) void host.submit(body, true); });
+      view.append(resume); resumeButtons.push({ control: resume, body });
+    }
+    return view;
+  }
+
+  function savedRuns(records: Obj[]): void {
+    resumeButtons = []; history.replaceChildren();
+    const currentRecords = records.filter(record => record.project_id === projectId);
+    if (!currentRecords.length) return;
+    const shown = new Set<string>();
+    for (const record of currentRecords) {
+      const id = string(record.request_id);
+      if (shown.has(id)) continue;
+      shown.add(id);
+      const other = matchingRecipeBatch(record, records), group = el("section", "recipe-batch-result");
+      group.append(el("h3", "", string(object(record.body).question) || "保存的研究问题"));
+      const columns = el("div", other ? "recipe-batch-columns paired" : "recipe-batch-columns");
+      if (other) {
+        shown.add(string(other.request_id));
+        group.append(el("p", "detail-note", "两次运行的输入、资料、工具和起始额度已核对一致。"));
+        const [fixed, adaptive] = modeOf(record) === "fixed" ? [record, other] : [other, record];
+        columns.append(arm(fixed), arm(adaptive));
+      } else columns.append(arm(record));
+      group.append(columns); history.append(group);
+    }
+  }
+
+  form.addEventListener("input", controls);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (start.disabled || !form.reportValidity()) return;
+    const body: Obj = {
+      project_id: projectId, expected_state_version: current.state_version, question: question.value.trim(), mode: mode.value,
+      allowed_methods: [...allowed], source_receipt_sha256s: [...receipts], max_actions: Number(limit.value),
+      knowledge_scope: scopeHash.value.trim() ? { source_sha256: scopeHash.value.trim(), document_id: scopeId.value.trim() || null } : null,
+    };
+    const attached = file.files?.[0];
+    uploadStatus.textContent = "";
+    if (attached) {
+      if (attached.size === 0 || attached.size > 250 * 1024) { uploadStatus.textContent = "请选择大小在 250 KiB 内的非空原件。"; return; }
+      const source = safeUrl(sourceUrl.value), lines = locator.value.trim(), claim = need.value.trim(), rights = license.value.trim();
+      if (!source) return;
+      readingFile = true; controls();
+      try {
+        const bytes = new Uint8Array(await attached.arrayBuffer());
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+        const [startLine, endLine = startLine] = lines.split("-").map(Number);
+        if (endLine < startLine || endLine > text.split(/\r\n?|\n/).length) throw Error("请核对授权行号是否存在。");
+        body.evidence = { sources: [{ id: "run-original", file_name: attached.name, bytes_base64: host.encode(bytes),
+          url: source, media_type: "text/plain", license_note: rights }],
+        selections: [{ id: "run-selection", source_id: "run-original", locator: { kind: "text_lines", value: lines }, claim }], remaining_questions: [] };
+      } catch (error) {
+        uploadStatus.textContent = error instanceof TypeError ? "原件必须使用 UTF-8 文本编码。" : error instanceof Error ? error.message : "原件无法读取。";
+        return;
+      } finally { readingFile = false; controls(); }
+      if (locked || projectId !== body.project_id || current.state_version !== body.expected_state_version) return;
+    }
+    void host.submit(body, false);
+  });
+
+  return { element: section, setLocked(value) { locked = value; controls(); }, update(description, project) {
+    current = project;
+    const id = string(project.id);
+    section.hidden = !id || !Array.isArray(description.recipe_batches);
+    if (projectId !== id) {
+      projectId = id; question.value = string(project.goal); scopeHash.value = ""; scopeId.value = ""; limit.value = "";
+      file.value = ""; sourceUrl.value = ""; license.value = ""; locator.value = ""; need.value = ""; uploadStatus.textContent = ""; upload.open = false;
+      allowed.clear(); receipts.clear();
+      newRun.open = !objects(description.recipe_batches).some(record => record.project_id === id);
+    }
+    updateScope(); savedRuns(objects(description.recipe_batches)); controls();
+  } };
+}

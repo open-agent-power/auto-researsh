@@ -600,12 +600,10 @@ class LocalWorkbench:
                 self._check_continuation(record, row["digest"])
                 continuations.append(copy.deepcopy(record["result"]))
         result = {"schema_version": "local-research-workbench-v1", "active_project_id": active, "projects": projects,
-                "pending_requests": pending, "batches": batches, "continuations": continuations,
+                "pending_requests": pending, "batches": batches, "recipe_batches": recipe_batches, "continuations": continuations,
                 "constraints": {"max_projects": MAX_PROJECTS, "max_csv_bytes": tabular.MAX_CSV_BYTES, "max_spec_bytes": tabular.MAX_SPEC_BYTES,
                     "max_tool_calls": [1, 2], "local_tool_limit_choices": [1, 2], "model_requests_allowed": 0, "new_fits": 0,
                     "existing_cash_cap_cny": 5, "historical_costs": "unknown", "automatic_retry": False}}
-        if recipe_batches:
-            result["recipe_batches"] = recipe_batches
         if active_plan_pending > 8:
             result["pending_plan_summary"] = {"project_id": active, "total": active_plan_pending, "shown": 8, "truncated": True}
         if active_staged_pending:
