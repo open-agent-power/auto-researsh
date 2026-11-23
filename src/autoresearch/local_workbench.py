@@ -27,7 +27,7 @@ from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
 from . import workbench_research_library as research_library
 from . import workbench_research_supply as research_supply
-from . import m4_transport
+from . import m4_transport, matbench_citrine, matbench_original_locator, matbench_steels_adapter
 
 MAX_PROJECTS = 32
 MAX_PLAN_RECOVERY_BYTES = 192 * 1024
@@ -80,6 +80,8 @@ def recipe_batch_code_identity():
     """Bind the manager, recipe policy and controller used by one study grant."""
     return fingerprint({"workbench": batch_code_identity(),
                         "recipe_policy": hashlib.sha256(Path(recipe_batch.__file__).read_bytes()).hexdigest(),
+                        "material_locator": {Path(module.__file__).name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
+                                             for module in (matbench_citrine, matbench_original_locator, research_library)},
                         "controller": project_controller.code_identity()})
 
 
@@ -3524,6 +3526,8 @@ class LocalWorkbench:
             batch.update(comparison_sha256=record["intent"]["comparison_sha256"], knowledge=copy.deepcopy(record.get("knowledge")),
                          usage=recipe_batch.usage(record["steps"], state),
                          remaining_questions=recipe_batch.evidence_requirements(state))
+            if "original_resolution" in record:
+                batch["original_resolution"] = copy.deepcopy(record["original_resolution"])
             if missing_evidence:
                 batch["stop"]["missing_evidence"] = missing_evidence
         response["replayed"] = replayed
@@ -3572,17 +3576,50 @@ class LocalWorkbench:
         _require(record["body"]["project_id"] == body["project_id"], "PROJECT_NOT_FOUND", "Use the recipe batch's original project.")
         return self.recipe_batch(record["body"])
 
+    def _deferred_matbench_assets(self, record):
+        saved = record["intent"]["deferred_matbench"]
+        return research_library.load_matbench_assets(research_start._input_folder(self, saved["intake_sha256"]), saved)
+
+    def _locate_recipe_matbench_original(self, project, state, record):
+        if "original_resolution" in record:
+            return record["original_resolution"]
+        _require(len(record["steps"]) == 1, "EVIDENCE_CHANGED", "The approved archive requires the batch's own first score.")
+        step = record["steps"][0]
+        _, score = self._batch_core_step(project, state, record, step)
+        _require(score and step["status"] == score["status"] == "completed" and score["command"] == matbench_steels_adapter.TOOL_ID
+                 and state["evidence_task_ref"]["based_on_action_id"] == score["id"],
+                 "EVIDENCE_CHANGED", "The original selection must follow the completed score from this batch.")
+        raw = reader._read_file(project._artifact(score), matbench_original_locator.MAX_ARTIFACT_BYTES)
+        assets = self._deferred_matbench_assets(record)
+        located = matbench_original_locator.locate(raw, assets.original, assets.companion)
+        _require(located["score"]["action_id"] == score["id"] and located["score"]["result_sha256"] == score["result_sha256"],
+                 "EVIDENCE_CHANGED", "The original locator resolved a different score artifact.")
+        resolution = {key: value for key, value in located.items() if key != "candidates"}
+        resolution["candidates"] = [{key: item[key] for key in ("json_pointer", "locator")} for item in located["candidates"]]
+        record["original_resolution"] = resolution
+        self._save_batch(record)
+        return resolution
+
     @staticmethod
     def _recipe_batch_upload(body, task):
         return LocalWorkbench._evidence_upload({**body["evidence"], "task_ref": task,
             "contributor": {"role": "operator_assistant", "label": "Research recipe batch"}})
 
     def _register_recipe_batch_evidence(self, project, state, record):
+        body = record["body"]
+        if "deferred_matbench" in record["intent"]:
+            located = record["original_resolution"]
+            template = matbench_original_locator.evidence_template(located)
+            _require(template is not None, "EVIDENCE_CHANGED", "The saved original selection is unresolved.")
+            assets = self._deferred_matbench_assets(record)
+            source = {**template["source"], "bytes_base64": base64.b64encode(assets.original).decode("ascii")}
+            body = {"evidence": {"sources": [source], "selections": template["selections"],
+                                 "remaining_questions": template["remaining_questions"]}}
         saved = record.get("inline_evidence")
         if saved is None:
             task = state.get("evidence_task_ref")
             _require(task is not None, "TASK_NOT_AVAILABLE", "The first result must define the source task.")
-            raw, assets, sources, receipt = self._recipe_batch_upload(record["body"], task)
+            raw, assets, sources, receipt = self._recipe_batch_upload(body, task)
             request_id = "local-batch-" + record["intent"]["request_sha256"][:32] + "-evidence"
             saved = {"request_id": request_id, "task_ref": task, "receipt_sha256": receipt["snapshot_sha256"],
                      "expected_state_version": state["state_version"], "snapshot_ref_before": state["snapshot_ref"],
@@ -3590,7 +3627,7 @@ class LocalWorkbench:
             record["inline_evidence"] = saved
             self._save_batch(record)
         else:
-            raw, assets, sources, receipt = self._recipe_batch_upload(record["body"], saved["task_ref"])
+            raw, assets, sources, receipt = self._recipe_batch_upload(body, saved["task_ref"])
         _require(saved["receipt_sha256"] == receipt["snapshot_sha256"], "EVIDENCE_CHANGED", "The authorized original changed.")
         previous = next((item for item in state.get("evidence_registrations", [])
                         if item["request_id"] == saved["request_id"]), None)
@@ -3630,10 +3667,16 @@ class LocalWorkbench:
             return None, state, {"status": "needs_review" if unknown else "blocked", **blocker, "incomplete": unknown}
         record["knowledge"] = recipe_batch.lookup(project, state, record)
         selected, stop = recipe_batch.step_choice(state, record, context)
-        if (stop and stop["code"] == "MISSING_EVIDENCE" and body.get("evidence") is not None
+        deferred = "deferred_matbench" in record["intent"]
+        if (stop and stop["code"] == "MISSING_EVIDENCE" and (body.get("evidence") is not None or deferred)
                 and record.get("inline_evidence") is None and state.get("evidence_task_ref") is not None):
             budget = state["budget"]
-            if len(state.get("evidence_sources", [])) < budget["evidence_read_limit"]:
+            if (len(state.get("evidence_sources", [])) < budget["evidence_read_limit"]
+                    and budget["evidence_reads_used"] + budget["evidence_reads_reserved"] < budget["evidence_read_limit"]):
+                if deferred:
+                    located = self._locate_recipe_matbench_original(project, state, record)
+                    if located["selection"] is None:
+                        return None, state, {**stop, "code": located["code"], "missing_evidence": located["remaining_questions"]}
                 state = self._register_recipe_batch_evidence(project, state, record)
                 context = controller.selection_context()
                 if state["snapshot_ref"] != context["snapshot_ref"]:
@@ -3731,7 +3774,7 @@ class LocalWorkbench:
     def batch(self, body):
         return self._run_batch(body, recipe_run=False)
 
-    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None):
+    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None, deferred_matbench=None):
         implementation_identity = recipe_batch_code_identity if recipe_run else batch_code_identity
         fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
         if recipe_run:
@@ -3763,6 +3806,18 @@ class LocalWorkbench:
                     if old["status"] == "completed":
                         self._read_batch_record(body["request_id"], expect_recipe=recipe_run)
                         return dict(copy.deepcopy(old["result"]), replayed=True)
+                    _require(old["intent"].get("deferred_matbench") == deferred_matbench, "OPERATION_INCOMPLETE",
+                             "Resume this batch with the original study start and its approved source entry.")
+                if deferred_matbench is not None:
+                    _require(recipe_run and start_request_id is not None and body.get("evidence") is None
+                             and body["knowledge_scope"] == {"source_sha256": matbench_citrine.CITRINE_SHA, "document_id": None},
+                             "EVIDENCE_CHANGED", "The approved Matbench archive requires its original study start and source scope.")
+                    _, start_intent = research_start._load(con, start_request_id, linked=True)
+                    _require(start_intent["project_id"] == body["project_id"] and start_intent["batch_request_id"] == body["request_id"]
+                             and start_intent["selection"]["method_id"] == matbench_steels_adapter.TOOL_ID
+                             and start_intent.get("deferred_matbench") == deferred_matbench
+                             and start_intent["request_sha256"] == deferred_matbench["intake_sha256"],
+                             "EVIDENCE_CHANGED", "The approved material sources differ from the original study start.")
                 self._no_pending_batch(con, body["project_id"], body["request_id"], evidence=True, start_request_id=start_request_id)
                 state = project.status()
                 if old is None:
@@ -3791,7 +3846,10 @@ class LocalWorkbench:
                               "snapshot_ref_before": state["snapshot_ref"], "request_sha256": digest}
                     if recipe_run:
                         runtime = {key: intent[key] for key in ("project_code_identity", "controller_code_identity", "batch_code_identity")}
-                        intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline, runtime=runtime)
+                        if deferred_matbench is not None:
+                            intent["deferred_matbench"] = copy.deepcopy(deferred_matbench)
+                        intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline, runtime=runtime,
+                                                                              deferred_matbench=deferred_matbench)
                         _require(expected_comparison_sha256 is None or intent["comparison_sha256"] == expected_comparison_sha256,
                                  "COMPARISON_INPUT_MISMATCH", "The fixed project has different inputs or starting limits from the adaptive study.")
                     record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent, batch_owner=start_request_id)

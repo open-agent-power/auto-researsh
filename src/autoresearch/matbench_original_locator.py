@@ -138,3 +138,11 @@ def locate(score_artifact, original, companion, *, diagnostic_row=None):
             "matbench_dataset_sha256": matbench.scoring.HASHES["data"], "match_fields": trace["match_fields"],
             "match_scope": "retrospective_composition_and_measured_yield", "candidates": candidates,
             "selection": selection, "remaining_questions": questions, "scientific_validation": False}
+
+
+def evidence_template(located):
+    if located["selection"] is None:
+        return None
+    source = {"id": SOURCE_ID, "file_name": "citrine-v3-original.txt", "url": citrine.CITRINE,
+              "media_type": "text/plain", "license_note": "Citrine version 3 original archive, provided for source review."}
+    return {"source": source, "selections": [located["selection"]], "remaining_questions": located["remaining_questions"]}

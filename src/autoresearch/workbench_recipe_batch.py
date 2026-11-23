@@ -40,7 +40,7 @@ def allowed_sources(record):
     return authorized
 
 
-def comparison(project, state, body, inline_receipt, *, runtime):
+def comparison(project, state, body, inline_receipt, *, runtime, deferred_matbench=None):
     """A conservative pairing key for equivalent fresh projects only."""
     scope = body["knowledge_scope"]
     if (state["actions"] or state["evidence_actions"] or state.get("evidence_sources")
@@ -50,7 +50,7 @@ def comparison(project, state, body, inline_receipt, *, runtime):
         return None
     project._source(state)
     budget = state["budget"]
-    return fingerprint({"question": body["question"], "goal": state["registration"]["goal"],
+    pair = {"question": body["question"], "goal": state["registration"]["goal"],
                         "method": registry.primary_id(state), "scope": state["source_scope"],
                         "source_snapshot_sha256": state["source_snapshot_sha256"], "knowledge_scope": scope,
                         "evidence": {key: inline_receipt[key] for key in ("sources", "selections", "remaining_questions")}
@@ -60,7 +60,10 @@ def comparison(project, state, body, inline_receipt, *, runtime):
                         "budget": {key: budget.get(key) for key in ("local_tool_call_limit", "evidence_read_limit",
                                       "fit_limit", "model_requests_allowed", "new_model_requests", "model_requests_reserved",
                                       "fit_attempts_used", "fits_reserved", "local_tool_calls_used", "local_tool_calls_reserved",
-                                      "evidence_reads_used", "evidence_reads_reserved")}})
+                                      "evidence_reads_used", "evidence_reads_reserved")}}
+    if deferred_matbench is not None:
+        pair["deferred_matbench"] = {key: deferred_matbench[key] for key in ("original_sha256", "companion_sha256")}
+    return fingerprint(pair)
 
 
 def lookup(project, state, record):

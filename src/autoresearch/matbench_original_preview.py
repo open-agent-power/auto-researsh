@@ -32,14 +32,6 @@ def _active_waiting_project(manager, adaptive_id, project_id):
     return project
 
 
-def _evidence_template(located):
-    if located["selection"] is None:
-        return None
-    source = {"id": locator.SOURCE_ID, "file_name": "citrine-v3-original.txt", "url": citrine.CITRINE,
-              "media_type": "text/plain", "license_note": "Citrine version 3 original archive, provided for source review."}
-    return {"source": source, "selections": [located["selection"]], "remaining_questions": located["remaining_questions"]}
-
-
 def preview(manager, body, *, artifact_reader):
     require(type(body) is dict and set(body) == FIELDS, "INVALID_REQUEST",
             "Send the waiting adaptive request and the complete original and companion archives.")
@@ -73,4 +65,4 @@ def preview(manager, body, *, artifact_reader):
             "The waiting Matbench project changed while the original was being located.")
     return {**located, "adaptive_request_id": adaptive_id, "project_id": state["id"],
             "waiting_snapshot_ref": waiting_snapshot, "expected_source_sha256": expected_sha256,
-            "evidence_template": _evidence_template(located)}
+            "evidence_template": locator.evidence_template(located)}
