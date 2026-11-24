@@ -49,7 +49,7 @@ python3 -m venv .venv
 
 ## 固定对照和真实交付
 
-[公开油耗固定与自主对照](project/workbuddy/evidence/uci-horsepower-fixed-adaptive.png)用同一张 398 行表和同一授权。两边均保留 392 对样本，Pearson r ≈ −0.778427。自主用 2 次工具，固定用 3 次并额外核对缺失值所在年份。若要现场复跑，从 [UCI Auto MPG 原档](https://archive.ics.uci.edu/static/public/9/auto+mpg.zip)准备核准 ZIP，使用已有本机文件生成资料包。
+[公开油耗固定与自主对照](project/workbuddy/evidence/uci-horsepower-fixed-adaptive.png)用同一张 398 行表和同一授权。两边均保留 392 对样本，Pearson r ≈ −0.778427。每一臂可打开资料包登记的同一份 UCI 官方原件。自主用 2 次工具，固定用 3 次并额外核对缺失值所在年份。若要现场复跑，从 [UCI Auto MPG 原档](https://archive.ics.uci.edu/static/public/9/auto+mpg.zip)准备核准 ZIP，使用已有本机文件生成资料包。
 
 ```bash
 .venv/bin/python scripts/prepare_uci_auto_mpg_association.py \

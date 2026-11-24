@@ -25,6 +25,15 @@ function showStatistics(container: HTMLElement, findings: Obj, stopCode: unknown
     container.append(el("p", "recipe-batch-observation", row.predictor + " 与 " + pearson.target + " 的样本 Pearson r " + estimate
       + "。有效配对 " + row.n + " 行，排除 " + row.excluded + " 行。"));
   }
+  const citedTable = object(pearson.citation);
+  const autoMpgArchive = "https://archive.ics.uci.edu/static/public/9/auto+mpg.zip";
+  if (rows.length && citedTable.url === autoMpgArchive) {
+    const original = el("a", "text-button", "打开资料包登记的 UCI 原件");
+    original.href = autoMpgArchive;
+    original.target = "_blank";
+    original.rel = "noopener noreferrer";
+    container.append(original);
+  }
   const threshold = object(findings.zero_threshold);
   if (typeof threshold.field === "string" && typeof threshold.group_column === "string" && typeof threshold.zero_count === "number"
       && typeof threshold.rows === "number" && threshold.rows > 0 && typeof threshold.observed_percent === "number"
@@ -157,19 +166,21 @@ function showDiscoveredDataset(container: HTMLElement, receipt: Obj, findings: O
   const columns = Array.isArray(source.columns) ? source.columns.map(object).filter(col => typeof col.source_name === "string" && typeof col.description === "string") : [];
   if (columns.length) container.append(el("p", "detail-note", "出版说明的字段为 "
     + columns.map(col => String(col.source_name) + " " + String(col.description)).join("、") + "。"));
+  const sources = el("div", "local-actions");
   for (const [declared, name, prefix] of [[source.publication_url, "打开 UCI 出版说明", "https://archive.ics.uci.edu/dataset/"],
     [source.csv_url, "下载 UCI 官方原表", "https://archive.ics.uci.edu/static/public/"]]) {
     const value = declared ?? refs.find(ref => typeof ref.url === "string" && ref.url.startsWith(String(prefix)))?.url;
     if (typeof value !== "string" || !value.startsWith(String(prefix))) continue;
     const anchor = el("a", "text-button", String(name));
     anchor.href = value; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
-    container.append(anchor);
+    sources.append(anchor);
   }
   const passage = object(findings.uci_private_passage), citation = object(passage.citation);
   if (!receipt.private_source && citation.source_id === "project-private-note") {
     const link = savedOriginalLink(receipt, passage.action_id, citation.source_id, "下载本次核对的项目私密原件");
-    if (link) container.append(link);
+    if (link) sources.append(link);
   }
+  if (sources.childElementCount) container.append(sources);
 }
 
 function savedOriginalLink(receipt: Obj, action: unknown, source: unknown, label: string): HTMLAnchorElement | null {
@@ -201,11 +212,13 @@ function showHoldoutComparison(container: HTMLElement, findings: Obj, receipt: O
   const steps = Array.isArray(object(receipt.batch).steps) ? (object(receipt.batch).steps as unknown[]).map(object) : [];
   const sourceAction = steps.find(step => step.method_id === "research.source-selection" && step.status === "completed");
   const child = object(object(object(sourceAction?.parent).result).child);
+  const originals = el("div", "local-actions");
   for (const [source, label] of [["hmda-validation", "下载 HMDA 验证汇总原件"], ["uci-credit-historical", "下载台湾旧研究汇总原件"]]) {
     if (!citations.some(ref => ref.source_id === source && typeof ref.source_sha256 === "string")) continue;
     const link = savedOriginalLink(receipt, child.id, source, label);
-    if (link) container.append(link);
+    if (link) originals.append(link);
   }
+  if (originals.childElementCount) container.append(originals);
 }
 
 export function renderResearchFindings(container: HTMLElement, receipt: Obj): void {

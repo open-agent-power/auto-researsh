@@ -276,6 +276,17 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
     }
   }
 
+  function rationaleText(reason: string): string {
+    const fixed: Record<string, string> = {
+      "The source packet and project's registered evaluation identify the initial analysis.": "资料包与已登记的评价范围匹配，先做首轮分析。",
+      "The fixed workflow requests the predefined grouped review after its initial audit.": "固定流程按预先设定的顺序核对分组。",
+      "The fixed workflow measures the association after its scheduled grouped missingness review.": "固定流程完成分组核查后计算相关系数。",
+    };
+    const coverage = /^The committed audit supports at least (\d+) of (\d+) captured rows for this check; it has the highest available conservative coverage in the authorized card match\.$/.exec(reason);
+    if (coverage) return "已保存的审计表明，这项核查至少覆盖 " + coverage[1] + " / " + coverage[2] + " 行，在本次允许的方法中，它能保证覆盖的行数最多。";
+    return fixed[reason] ?? reason;
+  }
+
   function arm(record: Obj, eager: boolean, paired = false): HTMLElement {
     const view = el("section", "recipe-batch-arm"), body = object(record.body), batch = batchOf(record);
     const mode = string(body.mode) as Mode, status = string(record.status), stop = object(batch.stop), usage = object(batch.usage);
@@ -294,8 +305,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
       const state = string(step.status), method = string(step.method_id);
       item.append(el("h5", "", `${host.methodTitle(method)} · ${statusLabels[state] ?? (state || "状态待核对")}`));
       const decision = object(step.recipe_decision), reason = string(step.reason || decision.reason || decision.rationale || object(parent.selection_proposal).rationale);
-      const rationale = reason === "The source packet and project's registered evaluation identify the initial analysis."
-        ? "资料包与已登记的评价范围匹配，先做首轮分析。" : reason;
+      const rationale = rationaleText(reason);
       if (rationale) item.append(el("p", "", rationale));
       const stepArtifact = child.id || child.action_id || object(child.action).id || step.action_id;
       if (state === "completed" && isId(record.request_id) && isId(stepArtifact)) {
