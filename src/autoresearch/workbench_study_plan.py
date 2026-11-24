@@ -3,12 +3,14 @@
 import copy
 import re
 
+from . import fairlearn_hmda_catalog as fairlearn
+
 from . import grouped_quality_adapter as grouped, method_registry as registry, tabular_quality_adapter as tabular
 from hashlib import sha256
 from .contracts import fingerprint
 from . import project_private_oks
 from . import project_design, project_private_csv_oks, workbench_prediction_experiment as prediction
-from . import workbench_private_csv as private_csv, workbench_source_protocol as protocol
+from . import workbench_private_csv as private_csv, workbench_source_protocol as protocol, private_zero_objective as zero_objective
 from . import workbench_tabular_choice as tabular_choice
 
 
@@ -19,7 +21,7 @@ _ASSOCIATION = re.compile(r"\b(?:correlat\w*|associations?|pearson)\b|相关|关
 _CATALOG_CONTEXT = re.compile(r"\b(?:in|of|from) (?:the )?(?:20\d{2} )?(?:govinfo )?(?:cfr |code of federal regulations )?"
                               r"title \d+[, ]+(?:vol(?:ume)?\.? )\d+(?: xml)?", re.I)
 _HEADING_CLAUSE = re.compile(r"(?:is section (?:marked |listed as )?reserved|"
-                             r"(?:what is|verify|confirm|check|find) (?:the )?(?:original |recorded )?heading (?:of|for) section|"
+                             r"(?:what is|verify|confirm|check|find) (?:the )?(?:original |recorded |official )?heading (?:of|for) section|"
                              r"(?:verify|confirm|check) (?:that |whether )?section is (?:marked )?reserved|what heading does section (?:show|carry)|"
                              r"does section carry a reserved heading)")
 _GROUP_CLAUSE = re.compile(r"(?:where do|in which (?:recorded )?groups do) (?:the )?(?:direct )?paragraph counts? zeros "
@@ -64,6 +66,10 @@ def create(body, state, library, private=None):
     question = body["question"]
     primary = registry.primary_id(state)
     source = (library or {}).get("source")
+    if (library or {}).get("schema_version") == fairlearn.SCHEMA:
+        return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
+                "scope": fairlearn.SCOPE, "verify_source": True, "catalog_source": source,
+                "checks": [primary, registry.SOURCE], "source_snapshot_sha256": state["source_snapshot_sha256"]}
     group_requested = primary == tabular.TOOL_ID and bool(_GROUP.search(question))
     association_requested = primary == tabular.TOOL_ID and bool(_ASSOCIATION.search(question))
     verify_source = bool(library or body["evidence"] or body["knowledge_scope"] or body["source_receipt_sha256s"])
@@ -94,7 +100,7 @@ def create(body, state, library, private=None):
     base_question, rule = protocol.request(question, private) if primary == tabular.TOOL_ID else (question, None)
     if private_gap:
         rule = None
-    heading_goal = _structural_scope(base_question, source)
+    heading_goal = _structural_scope(base_question, source) or bool((library or {}).get("heading_collection", {}).get("unique_heading_words"))
     pair = private_csv.pearson_pair(question, state["source_scope"].get("numeric_columns", [])) if association_requested else None
     pair = pair if pair and state["source_scope"]["target_column"] in pair else None
     fixed_tabular = body["mode"] == "fixed" and primary == tabular.TOOL_ID
@@ -125,6 +131,8 @@ def bind_private_recipe(plan, receipt, profile):
         return
     selection = receipt["selection"]
     plan["private_recipe"] = {**selection, "receipt_sha256": receipt["receipt_sha256"]}
+    if selection["selected"] == selection["requested"] == project_private_csv_oks.RECIPE_ID:
+        zero_objective.bind(plan, profile)
     if project_private_csv_oks.is_adaptive_receipt(receipt):
         plan.update(scope=tabular_choice.SCOPE, selection_policy=tabular_choice.POLICY, group_requested=False,
                     association_requested=True, private_adaptive_cards=receipt["candidates"],
@@ -200,6 +208,10 @@ def next_check(state, record, context, receipts):
     audit = _audit(state, plan)
     if "source_protocol" in plan:
         rule = protocol.evaluate(plan["source_protocol"], _observed_sources(state, receipts), audit)
+        if contract := plan.get("private_zero_objective"):
+            reason = zero_objective.gap(contract, rule, state)
+            if reason:
+                return {"status": "waiting", "code": "PRIVATE_PROTOCOL_SCOPE_REQUIRED", "reason": reason, "missing_evidence": [reason]}
         if rule["status"] in ("missing", "unsupported"):
             return {"status": "waiting", "code": "PRIVATE_PROTOCOL_REQUIRED", "reason": rule["reason"],
                     "missing_evidence": [rule["reason"]]}
@@ -219,8 +231,10 @@ def next_check(state, record, context, receipts):
     return None
 
 
-def assessment(state, record, receipts):
+def assessment(state, record, receipts, *, partial_zero=False):
     plan = record["research_plan"]
+    if plan["scope"] == fairlearn.SCOPE:
+        return fairlearn.outcome(state, plan, _observed_sources(state, receipts))
     primary = _completed(state, plan["primary"])
     if primary is None:
         return None
@@ -237,11 +251,16 @@ def assessment(state, record, receipts):
     if rule and rule["status"] != "evaluated":
         return None
     fixed_group = record["body"]["mode"] == "fixed" and grouped.TOOL_ID in plan["checks"]
-    if fixed_group or (plan["group_requested"] and _has_group_event(audit, plan["question"])) or (rule and rule["group_check_required"]):
+    zero_contract = plan.get("private_zero_objective")
+    grouped_rule = rule and rule["group_check_required"] and (
+        not zero_contract or state["source_scope"]["group_columns"] == [zero_contract["group_column"]])
+    if fixed_group or (plan["group_requested"] and _has_group_event(audit, plan["question"])) or grouped_rule:
         result = _completed(state, grouped.TOOL_ID)
         if result is None:
-            return None
-        checked.append(result)
+            if not partial_zero:
+                return None
+        else:
+            checked.append(result)
     if registry.NUMERIC in plan["checks"]:
         result = _completed(state, registry.NUMERIC)
         if result is None:
@@ -291,6 +310,12 @@ def assessment(state, record, receipts):
             checked.append(group)
             findings["grouped_unusable_values"] = {"action_id": group["id"], "citation": observed_group["evidence_refs"][0],
                 "counts": {col["name"]: {event: col["concentration"][event] for event in grouped.EVENTS if event != "zero"} for col in columns}}
+    if contract := plan.get("private_zero_objective"):
+        result = zero_objective.answer(contract, rule, state, audit, primary, group, partial=partial_zero)
+        if result is None:
+            return None
+        findings["zero_threshold"] = result
+        complete = not result["unassigned_zero_count"] and (not result["exceeds"] or result["grouped"])
     if plan.get("private_gap"):
         findings["private_gap"] = plan["private_gap"]
         complete = False

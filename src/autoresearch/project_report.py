@@ -1368,7 +1368,9 @@ def _markdown(report, *, cover=None):
     incomplete = [entry for entry in report["action_results"] if entry["status"] != "completed"]
     lines.append(_markdown_table(["行动", "状态", "真实失败/未知"], [[entry["action_id"], entry["status"], canonical(entry["failure"])] for entry in incomplete]) if incomplete else "保存的行动均完成；这不等于研究问题解决或科学批准。")
     lines.extend(["", "恢复只使用原request_id和完整保存工件；unknown不自动重发，预算不通过新目录重置。数值复算、来源抽取和故障注入均按原范围解释。",
-                  "", "复现入口：在匹配源码版本下，先用 `scripts/run_research_project.py status --workspace <原项目目录>` 读取。完整输入在input.json，保存工具结果在report.json；本包不是自动续算或平台运行入口。",
+                  "", ("核验入口：input.json 保留来源身份和 SHA；逐行预测留在原项目。report.json 保留汇总评分。"
+                        if report["input"].get("material_projection") == "aggregate_source_identities" else
+                        "复现入口：在匹配源码版本下，先用 `scripts/run_research_project.py status --workspace <原项目目录>` 读取。完整输入在input.json，保存工具结果在report.json；本包不是自动续算或平台运行入口。"),
                   "", "核心代码身份：`" + state["code_identity"] + "`。导出器身份：`" + report["exporter_code_identity"] + "`。",
                   "", "报告不证明跨域普适性、独立科学收益、用户价值或生产安全；具体局限及原始失败保留在完整JSON。"])
     return "\n".join(lines) + "\n"
@@ -1674,7 +1676,10 @@ def _pdf(report, *, invariant=None, cover=None):
                          ("主输入字节SHA", report["input"]["source_file_identity"]["sha256"])]:
         story.append(p(label + "：" + value, small, 160))
     h("复现与继续")
-    story.append(p("匹配源码后，用 scripts/run_research_project.py status --workspace <原项目目录> 只读核对；完整输入在input.json，完整工具结果在report.json。输入不能当任意Python执行，报告包也不自动继续研究。", small, 450))
+    scope_note = ("input.json 保留来源身份和 SHA；逐行预测留在原项目。report.json 保留汇总评分。"
+                  if report["input"].get("material_projection") == "aggregate_source_identities" else
+                  "匹配源码后，用 scripts/run_research_project.py status --workspace <原项目目录> 只读核对；完整输入在input.json，完整工具结果在report.json。输入不能当任意Python执行，报告包也不自动继续研究。")
+    story.append(p(scope_note, small, 450))
     final_boundary = ("本报告只说明所选声明列的机械核对；记录/分组不自动成为独立样本，来源和许可仍待核对。具体目标含义、单位、训练资格或领域结论仍未核验，未验证独立科研收益或真实用户价值。平台接入及新增费用授权继续沿原边界。"
                       if report["kind"] == "tabular" else
                       "本报告只说明这些保存结果及限定复核。未证明跨域普适、独立科研收益或真实用户价值；软件结果不等于全面安全或生产可靠性。平台接入及新增费用授权继续沿原边界。")
@@ -1705,6 +1710,11 @@ def export_report(*, workspace, output, before_publish=None, atomic=False, concl
     if conclusion is not None:
         from .research_answer_report import cover as answer_cover
         cover = answer_cover(report, conclusion, private=private or conclusion["private"])
+        from .fairlearn_hmda_catalog import ENTRY_ID as fairlearn_entry
+        if (conclusion["value"].get("library") or {}).get("entry_id") == fairlearn_entry:
+            source = report["input"]["source_packet"]
+            report["input"]["source_packet"] = {key: value for key, value in source.items() if key != "archive_base64"}
+            report["input"]["material_projection"] = "aggregate_source_identities"
         report["research_stage"] = cover["stage"]
         report.pop("snapshot_sha256")
         report["snapshot_sha256"] = fingerprint(report)

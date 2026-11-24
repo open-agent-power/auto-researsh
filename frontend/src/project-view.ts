@@ -984,25 +984,48 @@ function currentProgressNext(project: Obj, context: Obj | null): HTMLElement {
   link.href = "#/research?focus=operations"; links.append(link); panel.append(links); return panel;
 }
 
+function currentStudyBatch(project: Obj, batches: Obj[]): Obj | null {
+  if (typeof project.snapshot_ref !== "string" || !project.id) return null;
+  for (const record of batches) {
+    const result = object(record.result), batch = object(result.batch);
+    if (record.project_id === project.id && result.project_id === project.id && record.request_id === result.request_id
+        && /^research-(?:start|supply)-batch-[a-f0-9]+$/.test(string(record.request_id, ""))
+        && record.record_status === "completed" && batch.snapshot_ref === project.snapshot_ref && typeof object(batch.stop).code === "string")
+      return batch;
+  }
+  return null;
+}
+
 /** Explicit active-project sections; never adapt CSV records into historical trials. */
-export function renderProjectPage(container: HTMLElement, value: Obj, page: ActiveProjectPage, context: Obj | null): void {
+export function renderProjectPage(container: HTMLElement, value: Obj, page: ActiveProjectPage, context: Obj | null, batches: Obj[] = []): void {
   if (page === "overview") {
     const plan = object(object(value.research_plan).current), intro = section("当前研究问题");
     const hasPlan = typeof plan.version === "number" && typeof plan.question === "string";
+    const native = currentStudyBatch(value, batches), stop = object(native?.stop);
     intro.classList.add("project-progress");
     intro.append(el("p", "project-progress-question", hasPlan ? string(plan.question) : string(value.goal)));
     const status = el("div", "project-progress-status");
-    status.append(badge(value.research_status, ""), badge(value.execution_status, "")); intro.append(status);
+    if (native) {
+      const terminal = stop.code === "RESEARCH_OBJECTIVE_MET" ? "本次课题已回答"
+        : stop.code === "ACTION_LIMIT" ? "已达到行动上限" : Array.isArray(stop.missing_evidence) && stop.missing_evidence.length ? "等待补证"
+        : stop.code === "RESEARCH_CHECKS_COMPLETE" ? "本次核查已结束" : "已保存本次运行停点";
+      status.append(el("span", "status-badge project-status", terminal));
+    } else status.append(badge(value.research_status, ""), badge(value.execution_status, ""));
+    intro.append(status);
     if (hasPlan) {
       const steps = string(plan.steps, "当前计划尚未记录步骤。"), reason = string(plan.reason, "未记录修订理由。");
       intro.append(el("h3", "", `已采用研究计划 v${numeric(plan.version)}`),
         el("p", "project-progress-copy", steps.length > 280 ? steps.slice(0, 280) + "…" : steps),
         el("p", "detail-note", "本次修订依据 " + (reason.length > 160 ? reason.slice(0, 160) + "…" : reason)));
+    } else if (native) {
+      const mode = object(native.grant).mode === "fixed" ? "固定流程" : "按证据接续";
+      const completed = objects(native.steps).filter(step => step.status === "completed").map(step => method(step.method_id));
+      if (completed.length) intro.append(el("p", "project-progress-copy", mode + "已完成 · " + completed.join("、")));
     } else intro.append(el("p", "project-progress-copy", "还未保存研究计划，可以先写清步骤和预期反馈。"));
-    const links = el("div", "project-progress-actions"), planLink = el("a", "text-button", hasPlan ? "查看或修改计划" : "制定研究计划");
-    planLink.href = "#/research?focus=plan"; links.append(planLink); intro.append(links);
+    const links = el("div", "project-progress-actions"), planLink = el("a", "text-button", hasPlan ? "查看或修改计划" : native ? "查看本次行动与依据" : "制定研究计划");
+    planLink.href = native && !hasPlan ? "#/research?focus=recipe-batch" : "#/research?focus=plan"; links.append(planLink); intro.append(links);
     const scope = el("details", "project-progress-scope"); scope.append(el("summary", "", "范围与资源记录"), boundaries(value));
-    container.replaceChildren(intro, savedProgress(value), currentProgressNext(value, context), scope);
+    container.replaceChildren(intro, savedProgress(value), ...(!native ? [currentProgressNext(value, context)] : []), scope);
   } else if (page === "research") container.replaceChildren(selections(value), methods(value));
   else if (page === "experiments") container.replaceChildren(executionRecords(value));
   else if (page === "knowledge") {

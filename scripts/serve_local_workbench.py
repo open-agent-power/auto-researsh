@@ -1,64 +1,10 @@
-"""Serve managed local CSV projects; actions require an explicit loopback startup opt-in."""
-import argparse
-import json
+"""Serve the local workbench from a source checkout."""
 from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from autoresearch.local_workbench import LocalWorkbench
-from autoresearch.oks_source_entry import LocalOKSSourceCatalog
-from autoresearch.project_private_csv_oks import Launcher
-from autoresearch.project_workbench import create_project_server
-
-
-def main():
-    sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", required=True, help="Host-owned managed intake/project/report directory; do not use an existing research project.")
-    parser.add_argument("--port", type=int, default=18791)
-    parser.add_argument("--read-only", action="store_true", help="Open an existing manager for metadata, stored project summary and fixed saved-study reference only; local actions are unavailable.")
-    parser.add_argument("--enable-local-actions", action="store_true", help="Allow explicit local intake, selection and report commands; models remain disabled without --claude-executable.")
-    parser.add_argument("--claude-executable", help="Opt in to explicit model selection using this existing native Claude executable; requires --enable-local-actions.")
-    parser.add_argument("--research-catalog", type=Path, help="Approved host-owned local research library catalog.")
-    parser.add_argument("--starter-library", action="store_true", help="Prepare the reviewed GovInfo and UCI starter catalog without downloading original files.")
-    parser.add_argument("--oks-executable", type=Path, help="Pinned existing local OKS launcher for the research catalog or starter library.")
-    parser.add_argument("--private-oks-executable", type=Path, help="Use a pinned local OKS launcher for private CSV intake without a public catalog.")
-    parser.add_argument("--private-oks-sha256", help="Digest of the approved local private OKS launcher.")
-    args = parser.parse_args()
-    if args.read_only and (args.enable_local_actions or args.claude_executable):
-        parser.error("--read-only cannot be combined with local actions or a model executable")
-    if args.starter_library:
-        if args.research_catalog or not args.oks_executable or not args.enable_local_actions:
-            parser.error("--starter-library requires --oks-executable and --enable-local-actions and cannot be combined with --research-catalog.")
-    elif bool(args.research_catalog) != bool(args.oks_executable) or (args.research_catalog and not args.enable_local_actions):
-        parser.error("--research-catalog and --oks-executable require each other and --enable-local-actions.")
-    if bool(args.private_oks_executable) != bool(args.private_oks_sha256) or (args.private_oks_executable and not args.enable_local_actions):
-        parser.error("--private-oks-executable and --private-oks-sha256 require each other and --enable-local-actions.")
-    try:
-        private_oks_launcher = Launcher.open(args.private_oks_executable, args.private_oks_sha256) if args.private_oks_executable else None
-        if args.starter_library:
-            from starter_research_library import open_starter
-            catalog = open_starter(args.root, args.oks_executable)
-        else:
-            catalog = LocalOKSSourceCatalog.open(args.research_catalog, args.oks_executable) if args.research_catalog else None
-        workspace = LocalWorkbench.open_readonly(args.root) if args.read_only else LocalWorkbench(args.root)
-        server = create_project_server(local_workspace=workspace, allow_local_actions=args.enable_local_actions,
-                                       claude_executable=args.claude_executable, research_catalog=catalog,
-                                       private_oks_launcher=private_oks_launcher, port=args.port)
-        route = "#/saved-study" if args.read_only else ""
-        print(f"Local research workbench: http://127.0.0.1:{server.server_port}/{route} (manager {'read-only' if args.read_only else 'write-capable'}, actions {'enabled' if args.enable_local_actions else 'disabled'}, models {'enabled' if args.claude_executable else 'disabled'})", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            server.server_close()
-        return 0
-    except Exception as error:
-        print(json.dumps({"ok": False, "code": getattr(error, "code", "LOCAL_WORKBENCH_FAILED"),
-                          "message": "Managed local workbench could not be started; existing services remain unchanged."}))
-        return 2
+from autoresearch.local_workbench_cli import main
 
 
 if __name__ == "__main__":

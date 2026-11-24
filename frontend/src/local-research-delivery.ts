@@ -16,7 +16,7 @@ const pearsonReasons: Record<string, string> = {
   insufficient_pairs: "有效数值配对不足", constant_both: "两个字段均为常量", constant_predictor: "特征列为常量", constant_target: "目标列为常量",
 };
 
-function showStatistics(container: HTMLElement, findings: Obj): void {
+function showStatistics(container: HTMLElement, findings: Obj, stopCode: unknown): void {
   const pearson = object(findings.pearson), rows = Array.isArray(pearson.overall) ? pearson.overall.map(object) : [];
   for (const row of rows) {
     if (typeof row.predictor !== "string" || typeof pearson.target !== "string" || typeof row.n !== "number" || typeof row.excluded !== "number") continue;
@@ -35,6 +35,12 @@ function showStatistics(container: HTMLElement, findings: Obj): void {
     if (threshold.grouped && threshold.group_action_id && typeof threshold.group_count === "number")
       container.append(el("p", "recipe-batch-observation", "已按 " + threshold.group_column + " 核对 " + String(threshold.group_count) + " 个分组。"
         + (typeof threshold.unassigned_zero_count === "number" && threshold.unassigned_zero_count > 0 ? "其中 " + String(threshold.unassigned_zero_count) + " 个零值缺少组别。" : "")));
+    else if (threshold.exceeds && !threshold.grouped && threshold.group_column_present === false)
+      container.append(el("p", "recipe-batch-observation", "已超过阈值，仍需补充 " + threshold.group_column + " 的分组记录。"));
+    else if (threshold.exceeds && !threshold.grouped && threshold.pending_method === "data.grouped-quality-profile"
+      && ["ACTION_LIMIT", "NOT_AUTHORIZED", "BUDGET_EXHAUSTED"].includes(String(stopCode)))
+      container.append(el("p", "recipe-batch-observation", (stopCode === "NOT_AUTHORIZED" ? "本次授权未包含分组工具" : "本次额度已用尽")
+        + "，尚未按 " + threshold.group_column + " 分组。"));
     else if (!threshold.exceeds && !threshold.grouped)
       container.append(el("p", "recipe-batch-observation", "按原方案，本轮无需按 " + threshold.group_column + " 分组。"));
     return;
@@ -70,7 +76,33 @@ function showComparisons(container: HTMLElement, outcome: Obj): void {
   }
 }
 
-function showFindings(container: HTMLElement, receipt: Obj): void {
+function showGroupOriginal(container: HTMLElement, receipt: Obj, findings: Obj): void {
+  const record = object(findings.group_record);
+  if (record.scope !== "original_project_collection" || (record.lookup_count !== 0 && record.lookup_count !== 1)) return;
+  const basis = object(record.basis), threshold = object(findings.zero_threshold);
+  if (typeof record.group_label === "string" && typeof basis.zero_count === "number" && typeof threshold.group_column === "string")
+    container.append(el("p", "recipe-batch-observation", threshold.group_column + " 中零值最多的组是 " + record.group_label + "，共 " + String(basis.zero_count) + " 个零值。"));
+  const messages: Record<string, string> = {
+    not_required: "本轮未超过原方案阈值，无需再查组别原件。", group_evidence_incomplete: "需先补齐分组证据，才能查对应原件。",
+    PRIVATE_RECORD_GROUP_TIE: "零值最多的组并列，尚未确定要核对哪一组原件。",
+    PRIVATE_RECORD_GROUP_COORDINATE_REQUIRED: "需要能定位原始记录的组别标识。",
+    PRIVATE_FOLLOWUP_NOT_AUTHORIZED: "本次预算未授权再检索项目原件。", PRIVATE_RECORD_COLLECTION_REQUIRED: "需要本项目已保存的对应原始记录。",
+    PRIVATE_RECORD_AMBIGUOUS: "项目内有多个符合该组别的原始记录，尚待确认。", PRIVATE_RECORD_NOT_FOUND: "在本项目已保存的原件中未找到可核对的对应记录。",
+    PRIVATE_FOLLOWUP_LOOKUP_UNKNOWN: "原查找请求的结果尚待核对。",
+  };
+  if (record.lookup_count === 1) container.append(el("p", "detail-note", "已根据实际分组结果再次检索本项目原件 1 次。"));
+  if (messages[String(record.status)]) container.append(el("p", "recipe-batch-observation", messages[String(record.status)]));
+  const where = object(record.locator), parentId = receipt.command === "research_supply" ? receipt.adaptive_request_id : receipt.request_id;
+  if (record.status !== "original_read" || !record.evidence_action_id || typeof record.exact_text !== "string" || !record.exact_text.trim()
+      || where.kind !== "text_lines" || typeof where.value !== "string" || typeof record.source_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(record.source_sha256)) return;
+  container.append(el("p", "recipe-batch-observation", "已核对原始记录第 " + where.value + " 行。"), el("pre", "project-source-text", record.exact_text));
+  if (typeof parentId === "string" && /^[A-Za-z0-9_.:-]{1,160}$/.test(parentId)) {
+    const link = el("a", "text-button", "下载这条记录所属的原件"); link.download = "";
+    link.href = "/api/local-workbench/research-start/" + encodeURIComponent(parentId) + "/private-original/" + record.source_sha256; container.append(link);
+  }
+}
+
+export function renderResearchFindings(container: HTMLElement, receipt: Obj): void {
   const batch = object(receipt.batch), csv = object(object(receipt.selection).project_private_csv);
   if (typeof csv.file_name === "string" && typeof csv.sha256 === "string" && /^[a-f0-9]{64}$/.test(csv.sha256)) {
     const roles = object(csv.roles), features = Array.isArray(roles.features) ? roles.features.filter((name): name is string => typeof name === "string") : [];
@@ -133,7 +165,8 @@ function showFindings(container: HTMLElement, receipt: Obj): void {
       && typeof leader.count === "number" && typeof paragraphGroup.total === "number" && paragraphGroup.total > 0)
     container.append(el("p", "recipe-batch-observation", "直接段落数为零的条目中，计数居首的分组 " + leader.recorded_labels.join(" / ")
       + " 占 " + String(leader.count) + " / " + String(paragraphGroup.total) + " 条（按原表分组）。"));
-  showStatistics(container, findings);
+  showStatistics(container, findings, stop.code);
+  showGroupOriginal(container, receipt, findings);
   showComparisons(container, outcome);
   const sourceChecks = object(outcome.objective).original_evidence;
   if (object(receipt.library).entry_id === "uci-auto-mpg-ridge" && Array.isArray(sourceChecks)) {
@@ -158,7 +191,7 @@ export function renderResearchDelivery(container: HTMLElement, receipt: Obj, act
   container.append(el("p", "detail-note", caption));
   const privateProject = containsPrivateMaterial || !!(receipt.private_source || object(receipt.library).private_source || object(receipt.selection).project_private_csv);
   if (privateProject) container.append(el("p", "detail-note", "本项目的成果文件可能包含私密资料引文。"));
-  showFindings(container, receipt);
+  renderResearchFindings(container, receipt);
   const downloads = object(delivery.downloads), actions = el("div", "local-actions");
   for (const [file, title] of Object.entries(names)) {
     if (status !== "available" && file !== "research-result.json") continue;

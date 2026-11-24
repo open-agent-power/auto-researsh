@@ -4,6 +4,8 @@
 
 工作台可以用普通私密 CSV 开展本机实验，读取随附的方法说明，也可以按课题从 GovInfo 或 UCI 摄取公开原件。上传文本或可提取文字的 PDF 时，Agent 可自行召回相关段落或物理页。每次研究共用一份预算。私表曾在相同问题和额度下，因审计发现的缺失量不同，分别选择先检查分组和直接计算关联。研究者可以从报告的首页核对结论、有效样本、资料出处与剩余问题。已配置材料资料库的工作台还可以复算 Matbench 发表的预测并核对 Citrine 原始记录。 [下载 UCI 研究报告（PDF）](docs/project/workbuddy/evidence/uci-auto-mpg-research-report.pdf) · [实测及项目回执](docs/project/workbuddy/research-loop-20261124.md) · [核心计划](docs/project/workbuddy/continuous-plan.md) · [既有 AgentArts 平台记录](docs/project/workbuddy/agentarts-title17-20261122.md)
 
+两段真实浏览器录屏展示了两个使用时刻。GovInfo 从提交课题到下载报告用时约 21 秒，读取已缓存的官方 XML；UCI 用约 12 秒从原请求重新打开并下载已完成的研究，刷新没有触发新拟合。 [GovInfo 现场研究](docs/project/workbuddy/evidence/govinfo-new-run.mp4) · [UCI 原项目回看](docs/project/workbuddy/evidence/uci-original-readback.mp4)
+
 ## 第一次打开工作台
 
 在已克隆的仓库根目录使用 Python 3.11 或更高版本和本机 OKS 0.6.23。工作台需要 `sources` 依赖，PDF 生成和解析另需 `reports`。 [OKS 安装](docs/local-workbench.md#从一个课题运行到报告)
@@ -16,7 +18,9 @@ python3 -m venv .venv
   --enable-local-actions --starter-library --oks-executable .venv/bin/oks
 ```
 
-打开 <http://127.0.0.1:18791/#/overview>，在「从问题和资料开始研究」输入课题和预算。启动器在工作台目录内准备 GovInfo 和 UCI Auto MPG 的已核准目录及配方。仅在提交公开摄取授权后，才从固定出处下载对应的缺失原件。重启使用同一工作台目录，继续读取原项目、请求和额度。
+打开 <http://127.0.0.1:18791/#/overview>，在「从问题和资料开始研究」输入课题和预算。启动器在工作台目录内准备 GovInfo 和 UCI Auto MPG 的已核准目录及配方。仅在提交公开摄取授权后，才从固定出处下载对应的缺失原件。重启时使用同一工作台目录和原运行环境。切回原项目，可先点「核对原运行」查看回执，再按剩余额度继续，或直接下载已有成果。
+
+以普通 Python 安装方式使用工作台时，在独立环境执行 `python -m pip install '.[sources,reports]'` 并安装上面的固定 OKS 版本。这样可以从任意工作目录用 `autoresearch-workbench --root <工作台目录> --enable-local-actions --starter-library --oks-executable <oks路径>` 启动同一界面。已有 wheel 可将 `.` 换成 wheel 路径并保留 `[sources,reports]`。
 
 已有资料目录时可沿用 `--research-catalog <catalog.json>`。只需上传自己的资料时可省略 `--starter-library` 和 `--oks-executable`。模型默认关闭。 [本地工作台用法](docs/local-workbench.md) · [从资料包启动](docs/local-workbench.md#从已核验资料包启动研究)
 

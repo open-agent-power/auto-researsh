@@ -220,6 +220,9 @@ class LocalResearchStartTests(unittest.TestCase):
         source = {"section": "19.01", "archive_url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-17/CFR-2025-title17-vol1.xml"}
         for question, expected in (
                 ("Is § 19.01 marked Reserved?", True),
+                ("What is the official heading of § 19.01 in the 2025 GovInfo CFR Title 17 Volume 1?", True),
+                ("What is the official heading of § 19.01 and does it waive any reporting obligations?", False),
+                ("What is the official effect of § 19.01 in the 2025 GovInfo CFR Title 17 Volume 1?", False),
                 ("In the 2025 GovInfo CFR Title 17 Volume 1, what heading does § 19.01 show and in which group are zero direct paragraph counts concentrated?", True),
                 ("在2025年GovInfo CFR第17篇第1卷中，第19.01条是否标为保留？", True),
                 ("第19.01条是否标为保留，并且直接段落计数为零的条目集中在哪些组别？", True),

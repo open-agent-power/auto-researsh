@@ -12,7 +12,7 @@ from time import monotonic
 from xml.etree import ElementTree
 
 from . import matbench_citrine as citrine, matbench_original_locator as locator, matbench_steels_adapter as matbench
-from . import govinfo_public_ingest as govinfo_public
+from . import govinfo_public_ingest as govinfo_public, fairlearn_hmda_catalog as fairlearn
 from . import tabular_quality_adapter as tabular, uci_auto_mpg as uci, workbench_recipe_batch as recipes
 from .contracts import ResearchError, fingerprint, identifier
 from .research_project import require
@@ -183,7 +183,8 @@ class LocalOKSSourceCatalog:
         catalog = Path(catalog_path).absolute()
         record = parse_json(_read_file(catalog, MAX_CATALOG_BYTES), maximum=MAX_CATALOG_BYTES,
                             code="OKS_INVALID_CATALOG")
-        require(set(record) == {"schema_version", "executable_sha256", "entries"}
+        fields = {"schema_version", "executable_sha256", "entries"}
+        require(type(record) is dict and set(record) in (fields, fields | {"features"})
                 and record["schema_version"] == "local-oks-source-catalog-v1"
                 and type(record["entries"]) is dict and 1 <= len(record["entries"]) <= 32,
                 "OKS_INVALID_CATALOG", "Use a bounded, administrator-approved catalog.")
@@ -202,6 +203,9 @@ class LocalOKSSourceCatalog:
                     entry = uci.Entry(**fields)
                     require(name == uci.ENTRY_ID and uci.configured(entry), "OKS_INVALID_CATALOG",
                             "UCI Auto MPG requires the exact reviewed archive, original reference and Ridge recipe cards.")
+                elif kind == "fairlearn-hmda":
+                    entry = fairlearn.Entry(**fields)
+                    require(name == fairlearn.ENTRY_ID and fairlearn.configured(entry), "OKS_INVALID_CATALOG", "Use the pinned Fairlearn holdout materials and cards.")
                 else:
                     require(kind == "govinfo", "OKS_INVALID_CATALOG", "Choose a reviewed catalog entry kind.")
                     entry = GovInfoEntry(**fields)
@@ -211,7 +215,17 @@ class LocalOKSSourceCatalog:
                 entries[name] = entry
         except (KeyError, TypeError, ValueError):
             raise ResearchError("OKS_INVALID_CATALOG", "Malformed approved catalog entry.") from None
-        return cls(kb_root=catalog.parent, executable=executable, executable_sha256=record["executable_sha256"], entries=entries)
+        enabled = "features" in record
+        if enabled:
+            features = record["features"]
+            base = entries.get(govinfo_public.ENTRY_ID)
+            require(type(features) is dict and set(features) == {"govinfo_volume_headings"}
+                    and features["govinfo_volume_headings"] is True and isinstance(base, GovInfoEntry)
+                    and govinfo_public.supported(govinfo_public.ENTRY_ID, base),
+                    "OKS_INVALID_CATALOG", "Volume heading lookup requires its exact approved GovInfo catalog entry.")
+        approved = cls(kb_root=catalog.parent, executable=executable, executable_sha256=record["executable_sha256"], entries=entries)
+        approved.volume_headings_enabled = enabled
+        return approved
 
     def _check_executable(self):
         require(_sha(_read_file(self.executable, MAX_CARD_BYTES)) == self.executable_sha256,
@@ -268,15 +282,16 @@ class LocalOKSSourceCatalog:
                    "oks_version": OKS_VERSION, "lookup_limit_per_channel": RECALL_LIMIT, "lookup_count": 0}
         if entry_id is not None and entry_id not in self.entries:
             return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNKNOWN"})
-        # Only the starter's volume collection expands automatic coordinates. Saved explicit entries keep their scope.
+        # A configured volume collection expands automatic coordinates. Saved explicit entries keep their scope.
         if getattr(self, "volume_headings_enabled", False) and entry_id is None:
             from . import govinfo_volume_headings as volume
             base = self.entries.get(govinfo_public.ENTRY_ID)
             section = volume.requested_section(question)
-            if section and base and govinfo_public.supported(govinfo_public.ENTRY_ID, base) and section != base.section:
+            heading = volume.requested_heading(question) if section is None else None
+            if base and govinfo_public.supported(govinfo_public.ENTRY_ID, base) and (heading or section and section != base.section):
                 if allowed_entry_ids is not None and govinfo_public.ENTRY_ID not in allowed_entry_ids:
                     return Resolution({**receipt, "status": "waiting", "code": "METHOD_NOT_AUTHORIZED"})
-                return volume.resolve(self, base, section, receipt, public_intake)
+                return volume.resolve(self, base, section, receipt, public_intake, heading=heading)
         entries = self.entries if entry_id is None else {entry_id: self.entries[entry_id]}
         scoped = {}
         unsupported_uci_target = None
@@ -290,6 +305,9 @@ class LocalOKSSourceCatalog:
                 detail = {"schema_version": uci.SCHEMA, "required_dataset": "uci_auto_mpg", "required_target": "mpg"}
                 if requested_study and not in_scope:
                     unsupported_uci_target = detail
+            elif isinstance(entry, fairlearn.Entry):
+                in_scope = fairlearn.matches(question)
+                detail = {"schema_version": fairlearn.SCHEMA, "required_dataset": "hmda_delaware_2019"}
             else:
                 in_scope = _check_scope(question, entry)
                 detail = {"required_section": entry.section}
@@ -345,6 +363,9 @@ class LocalOKSSourceCatalog:
             if isinstance(entry, uci.Entry):
                 receipt["schema_version"] = uci.SCHEMA
                 return self._resolved_uci(entry, receipt, recall, public_intake=public_intake)
+            if isinstance(entry, fairlearn.Entry):
+                receipt["schema_version"] = fairlearn.SCHEMA
+                return self._resolved_fairlearn(entry, receipt, recall)
             return self._resolved(entry, receipt, recall)
         except ResearchError as error:
             return Resolution({**receipt, "status": "waiting", "code": error.code}, raw_recall=recall)
@@ -415,6 +436,18 @@ class LocalOKSSourceCatalog:
         packet, names = uci.capture(self._file(entry.archive_path, entry.archive_sha256, uci.ARCHIVE_BYTES, "assets"))
         ready = {**receipt, "status": "ready", "source": uci.source_reference(matches[0]["uri"]), "reviewed_recipes": cards}
         return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, uci.materials(packet, names), recall)
+
+    def _resolved_fairlearn(self, entry, receipt, recall):
+        hits = [hit for hit in recall["episodic"] if _hit("episodic", hit, entry.raw_reference_path)
+                and hit.get("type") == "raw" and hit.get("source_path") == entry.raw_reference_path]
+        require(len(hits) == 1 and fairlearn.HEADING.casefold() in str(hits[0].get("snippet", "")).casefold(),
+                "OKS_SOURCE_MISSING", "The approved Fairlearn scope did not produce one verified source hit.")
+        self._file(entry.raw_reference_path, entry.raw_reference_sha256, MAX_CARD_BYTES, "raw")
+        refs = self._matched_recipes(entry.recipe_cards, recall, fairlearn.RECIPES[0])
+        packet = self._file(entry.native_packet_path, entry.native_packet_sha256, fairlearn.PACKET_BYTES, "assets")
+        prior = self._file(entry.prior_path, entry.prior_sha256, fairlearn.PRIOR_BYTES, "assets")
+        ready = {**receipt, "status": "ready", "source": fairlearn.reference(prior), "reviewed_recipes": refs}
+        return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, fairlearn.materials(packet, prior), recall)
 
     def _resolved_matbench(self, entry, receipt, recall):
         matches = [item for item in recall["episodic"] if _hit("episodic", item, entry.raw_reference_path)

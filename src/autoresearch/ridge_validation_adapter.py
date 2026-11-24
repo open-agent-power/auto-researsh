@@ -164,7 +164,7 @@ class RidgeValidationAdapter:
         return self._result(payload, data, predecessor, protocol, summary, oof, folds, count)
 
     def _result(self, payload, data, predecessor, protocol, summary, oof, folds, count):
-        protocol["split_provenance"] = {
+        split_provenance = {
             "runtime_versions": {"python": python_version(), "numpy": np.__version__, "scikit-learn": sklearn.__version__},
             "fold_assignment_sha256": fingerprint([[row["logical_record"], row["fold"]] for row in oof]) if folds else None,
         }
@@ -178,7 +178,7 @@ class RidgeValidationAdapter:
                     "locator": {"kind": "csv_logical_records", "first": 1 if data["input_n"] else None,
                                 "last": data["input_n"] or None, "physical_line_end": data["physical_end"]}}
         usage = {"ridge_fit_attempts": count, "preprocessing_fit_attempts": count, "fit_attempts": 2 * count}
-        analysis = {"schema_version": "ridge-validation-v1", "check": self.check, "protocol": protocol, "summary": summary,
+        analysis = {"schema_version": "ridge-validation-v1", "check": self.check, "protocol": protocol, "split_provenance": split_provenance, "summary": summary,
                     "oof": oof, "folds": folds, "usage": usage, "exclusions": data["exclusions"], "scope": scope,
                     "design_binding": copy.deepcopy(data["binding"]), "predecessor": predecessor,
                     "source_snapshot_sha256": payload["snapshot_sha256"], "target_column": spec["target_column"],
@@ -187,7 +187,7 @@ class RidgeValidationAdapter:
                                     "分组含义及样本独立性由原始材料支持，外部泛化需要独立评价。"]}
         return {"schema_version": "ridge-validation-result-v1", "tool_id": self.TOOL_ID, "adapter_version": ADAPTER_VERSION,
                 "status": "completed", "observations": [{"producer": self.TOOL_ID, "kind": "ridge_validation", "check": self.check,
-                    "summary": copy.deepcopy(summary), "protocol": copy.deepcopy(protocol), "usage": usage,
+                    "summary": copy.deepcopy(summary), "protocol": copy.deepcopy(protocol), "split_provenance": copy.deepcopy(split_provenance), "usage": usage,
                     "design_binding": copy.deepcopy(data["binding"]), "scope": scope, "evidence_refs": [evidence],
                     "scientific_validation": False}],
                 "metrics": [{"name": name, "value": summary[name], "unit": spec["target_unit"]}

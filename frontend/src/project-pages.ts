@@ -16,7 +16,7 @@ export function createProjectPages(host: HTMLElement, options: {
   shared: HTMLElement[]; management: HTMLElement[]; researchStart: HTMLElement; operations: Record<ProjectOperation, HTMLElement>; planning: HTMLElement[];
   feedback: HTMLElement; agentArts: HTMLElement; recipeBatch: HTMLElement; design: HTMLElement; designLibrary: HTMLElement; experience: HTMLElement; reportButton: HTMLButtonElement;
   announce(message: string, error?: boolean): void;
-}): { update(project: Obj, context: Obj | null, readOnly?: boolean): Promise<void>; revealOperation(name: ProjectOperation, recoveryKey: string): void } {
+}): { update(project: Obj, context: Obj | null, readOnly?: boolean, batches?: Obj[]): Promise<void>; revealOperation(name: ProjectOperation, recoveryKey: string): void } {
   const common = el("div", "project-workspace-common"); common.append(...options.shared);
   const panes = new Map<ActiveProjectPage, HTMLElement>(), content = new Map<ActiveProjectPage, HTMLElement>();
   for (const page of Object.keys(labels) as ActiveProjectPage[]) {
@@ -103,12 +103,12 @@ export function createProjectPages(host: HTMLElement, options: {
     if (location.hash === caseLink.hash) { event.preventDefault(); focusPending = true; focusRoute(); }
   });
   window.addEventListener("hashchange", route); route();
-  async function update(project: Obj, context: Obj | null, readOnly = false): Promise<void> {
+  async function update(project: Obj, context: Obj | null, readOnly = false, batches: Obj[] = []): Promise<void> {
     current = project;
     for (const [page, target] of content) {
       const subtitle = panes.get(page)?.querySelector<HTMLElement>(".page-heading p");
       if (subtitle) subtitle.textContent = readOnly ? "此只读宿主未加载项目页面；可前往保存研究查看项目摘要和外部研究。" : subtitles[page];
-      if (project.id) renderProjectPage(target, project, page, context);
+      if (project.id) renderProjectPage(target, project, page, context, batches);
       else if (readOnly) {
         const empty = el("div", "empty-state"), link = el("a", "text-button", "查看保存研究与项目摘要 →"); link.href = "#/saved-study";
         empty.append(el("p", "", "只读宿主未加载当前项目页面。"), link); target.replaceChildren(empty);

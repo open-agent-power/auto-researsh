@@ -69,3 +69,31 @@ class OKSApprovedSourceTests(unittest.TestCase):
         with patch("autoresearch.oks_source_entry.TIMEOUT_SECONDS", 0.05), self.assertRaises(ResearchError) as timeout:
             _bounded_command([sys.executable, "-c", "import time; time.sleep(10)"], folder, byte_limit=32)
         self.assertEqual(timeout.exception.code, "OKS_TIMEOUT")
+
+    @unittest.skipUnless(os.name == 'posix', 'Local OKS runs on the reviewed POSIX host.')
+    def test_explicit_volume_feature_accepts_only_the_approved_government_entry(self):
+        from autoresearch import govinfo_public_ingest as govinfo
+        from autoresearch.contracts import canonical
+
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        launcher, path = folder / 'oks', folder / 'catalog.json'
+        launcher.write_bytes(b'fixture')
+        entry = {**govinfo.FILES, 'edition': 2025, 'title': 17, 'volume': 1, 'section': '19.01',
+                 'archive_sha256': govinfo.ARCHIVE_SHA256, 'raw_sha256': govinfo.EXCERPT_SHA256,
+                 'native_packet_sha256': govinfo.PACKET_SHA256, 'recipe_cards': []}
+        base = {'schema_version': 'local-oks-source-catalog-v1', 'executable_sha256': sha256(b'fixture').hexdigest(),
+                'entries': {govinfo.ENTRY_ID: entry}}
+        enabled = {**base, 'features': {'govinfo_volume_headings': True}}
+        with patch('autoresearch.oks_source_entry._bounded_command', return_value=b'oks 0.6.23'):
+            path.write_text(canonical(base))
+            self.assertFalse(LocalOKSSourceCatalog.open(path, launcher).volume_headings_enabled)
+            path.write_text(canonical(enabled))
+            self.assertTrue(LocalOKSSourceCatalog.open(path, launcher).volume_headings_enabled)
+            controls = ({**enabled, 'entries': {'unrelated': entry}}, {**enabled, 'features': {'govinfo_volume_headings': False}},
+                        {**enabled, 'features': {'arbitrary': True}},
+                        {**enabled, 'entries': {govinfo.ENTRY_ID: {**entry, 'archive_sha256': '0' * 64}}})
+            for rejected in controls:
+                path.write_text(canonical(rejected))
+                with self.assertRaises(ResearchError) as error:
+                    LocalOKSSourceCatalog.open(path, launcher)
+                self.assertEqual(error.exception.code, 'OKS_INVALID_CATALOG')

@@ -1357,7 +1357,7 @@ export async function mountLocalWorkbench(): Promise<void> {
   function downloads(): void {
     const ready = obj(current.report).available === true && obj(current.report).stale !== true;
     for (const [id, format, label] of [["download-pdf", "pdf", "当前报告 PDF ↓"], ["download-zip", "json", "当前报告 JSON ↓"]]) {
-      const button = $<HTMLButtonElement>(id); button.textContent = label; button.disabled = busy || !ready;
+      const button = $<HTMLButtonElement>(id); button.textContent = label; button.disabled = busy || !ready; button.hidden = !current.id;
       button.title = ready ? "当前快照报告" : "先生成与当前项目匹配的报告";
       button.onclick = () => { if (ready && !busy) location.assign("/api/project/report." + format); };
     }
@@ -1407,6 +1407,7 @@ export async function mountLocalWorkbench(): Promise<void> {
       if (savedRunFor(remembered.command, text(remembered.request_id, ""))) sessionStorage.removeItem(PENDING_KEY);
     } catch { /* The saved continuation, including its pending phase, remains authoritative. */ }
     const now = activeId();
+    researchStart.scopeTopic(now);
     if (!now) { try { successorGlobalScan = await read("/api/local-workbench/staged-feedback-plan-global-pending.json"); }
       catch { successorGlobalScan = null; } }
     if (now !== previousId) { selectedCandidate = ""; citations.clear(); rationale.value = ""; if (now) form.hidden = true; }
@@ -1445,7 +1446,7 @@ export async function mountLocalWorkbench(): Promise<void> {
       } catch (error) { context = null; announce(error instanceof Error ? error.message : "当前候选读取失败。", true); }
       planPanel.update(current); stagedSuccessorSave.update(current); stagedSuccessorPreview.update(current); stagedHypothesisPanel.update(current); feedbackPanel.update(current); candidates(); batchPanel.update(description, current); recipeBatchPanel.update(description, current); await evidencePanel.refresh(now, current);
       await modelPanel.refresh(now, current, context); planPanel.update(current); await recipePanel.refresh(now, current, context); await designPanel.update(current);
-      await experiencePanel.refresh(now, current, items(description.pending_requests)); await workspacePages.update(current, context);
+      await experiencePanel.refresh(now, current, items(description.pending_requests)); await workspacePages.update(current, context, false, items(description.recipe_batches));
       if (lastRequest && modelPanel.decisionResolved(lastRequest.command, lastRequest.requestId)) lastRequest = null;
       try {
         const remembered = obj(JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "{}"));
@@ -1918,7 +1919,7 @@ export async function mountLocalWorkbench(): Promise<void> {
   refreshButton.addEventListener("click", () => { void (async () => { busy = true; controls(); try { await refresh(); announce(description.enabled !== true ? "本地动作未启用，当前只读取保存记录。" : serverPending() || lastRequest?.uncertain ? "原请求仍待核对，仅刷新了保存状态。" : "已只读刷新保存状态，没有执行新行动。", description.enabled !== true); } catch (error) { announce(error instanceof Error ? error.message : "读取失败。", true); } finally { busy = false; controls(); downloads(); } })(); });
   document.querySelector(".skip-link")?.addEventListener("click", event => { event.preventDefault(); $("main-content").focus({ preventScroll: true }); });
   controls(); downloads();
-  try { await refresh(); announce(description.read_only === true ? "只读宿主提供独立研究引用及当前项目保存摘要；其他项目页面未加载。" : description.enabled !== true ? "本地动作未启用，当前只读取保存记录；需宿主显式启动写模式。" : serverPending() ? "原请求尚待核对，只读状态已载入。" : activeId() ? "已恢复活动项目；所有新行动仍需你明确提交。" : "工作台已就绪，先提出问题并选择数据。", description.enabled !== true); }
+  try { await refresh(); announce(description.read_only === true ? "只读宿主提供独立研究引用及当前项目保存摘要；其他项目页面未加载。" : description.enabled !== true ? "本地动作未启用，当前只读取保存记录；需宿主显式启动写模式。" : serverPending() ? "原请求尚待核对，只读状态已载入。" : activeId() ? "已恢复活动项目和保存的研究记录。" : "工作台已就绪，输入研究问题并设置本次预算。", description.enabled !== true); }
   catch (error) { announce(error instanceof Error ? error.message : "工作台读取失败，可只读刷新。", true); }
   controls(); downloads();
 }

@@ -5,11 +5,14 @@ from binascii import Error as Base64Error
 from hashlib import sha256
 import re
 
+from . import fairlearn_hmda_catalog as fairlearn
+
 from . import govinfo_public_ingest as public, method_registry as registry, uci_auto_mpg as uci
 from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import govinfo_volume_headings as volume, private_pdf, private_pdf_capture as pdf_capture
 from . import project_private_oks as private_oks
 from .contracts import ResearchError, canonical, fingerprint, identifier
+from . import workbench_research_topic as topic
 from .oks_source_entry import MATBENCH_PACKET_LIMIT, MATBENCH_SCHEMA, MatbenchEntry, MatbenchOriginalAssets
 from .research_project import require, safe_path, write_bytes_once
 from .source_evidence_adapter import _read_file
@@ -42,6 +45,9 @@ def discover(catalog):
         elif isinstance(item, uci.Entry):
             descriptor = {"label": "UCI Auto MPG · Ridge 验证", "scope": {"dataset": "uci_auto_mpg", "source": "uci-public-archive"},
                           "public_intake_enabled": public.supports_uci(key, item)}
+        elif isinstance(item, fairlearn.Entry):
+            descriptor = {"label": "Fairlearn · Delaware HMDA 2019", "scope": {"dataset": "hmda_delaware_2019"},
+                          "project_private_enabled": False, "project_private_pdf_enabled": False}
         else:
             descriptor = {"label": f"GovInfo CFR {item.edition}, Title {item.title}, § {item.section}",
                           "scope": {"edition": item.edition, "title": item.title, "volume": item.volume, "section": item.section}}
@@ -55,8 +61,11 @@ def discover(catalog):
 
 
 def _request(body):
-    require(type(body) is dict and FIELDS - {"entry_id"} <= set(body) <= FIELDS | {"project_private", PUBLIC_INTAKE},
+    require(type(body) is dict and FIELDS - {"entry_id"} <= set(body) <= FIELDS | {"project_private", PUBLIC_INTAKE, topic.RETAIN},
             "INVALID_REQUEST", "Use the exact research library request fields.")
+    if topic.RETAIN in body:
+        require(body[topic.RETAIN] is True and not {"entry_id", "project_private", PUBLIC_INTAKE}.intersection(body),
+                "INVALID_REQUEST", "Retain only an automatic local public topic without attachments or a network grant.")
     identifier(body["request_id"])
     if "entry_id" in body:
         identifier(body["entry_id"], "entry_id")
@@ -99,6 +108,7 @@ def validate_metadata(value, *, request_id, question, selected):
     _metadata_error(type(receipt) is dict)
     is_matbench = receipt.get("schema_version") == MATBENCH_SCHEMA
     is_uci = receipt.get("schema_version") == uci.SCHEMA
+    is_hmda = receipt.get("schema_version") == fairlearn.SCHEMA
     is_volume = receipt.get("schema_version") == volume.SCHEMA
     source_fields = {"raw_reference", "native_packet", "original", "companion"} if is_matbench else {"source"}
     if is_volume:
@@ -112,15 +122,20 @@ def validate_metadata(value, *, request_id, question, selected):
         source_fields.add(PUBLIC_ACQUISITION)
     _metadata_error(set(receipt) == {"schema_version", "entry_id", "question", "oks_version", "lookup_limit_per_channel",
                     "lookup_count", "status", "reviewed_recipes", "resolution_sha256"} | source_fields)
-    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA, uci.SCHEMA, volume.SCHEMA}
+    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA, uci.SCHEMA, volume.SCHEMA, fairlearn.SCHEMA}
                     and receipt["status"] == "ready" and type(receipt["entry_id"]) is str
                     and ("entry_id" not in request or receipt["entry_id"] == request["entry_id"])
                     and receipt["question"] == question
-                    and receipt["lookup_count"] == 1 and receipt["lookup_limit_per_channel"] == 4
+                    and (receipt["lookup_count"] == 1 or (is_volume and receipt["lookup_count"] == 2
+                         and "unique_heading_words" in receipt["heading_collection"]))
+                    and receipt["lookup_limit_per_channel"] == 4
                     and _sha(receipt["resolution_sha256"])
                     and fingerprint({key: item for key, item in receipt.items() if key != "resolution_sha256"}) == receipt["resolution_sha256"])
     if is_matbench:
         _validate_matbench_resolution(receipt, selected)
+    elif is_hmda:
+        _metadata_error(private is None and not acquired and receipt["entry_id"] == fairlearn.ENTRY_ID
+                        and selected["source_sha256"] == fairlearn.PACKET_SHA and selected["recipe_id"] == fairlearn.RECIPES[0])
     elif is_uci:
         design = selected.get("prediction_experiment") or {}
         _metadata_error(acquired == (PUBLIC_INTAKE in request) and receipt["entry_id"] == uci.ENTRY_ID
@@ -151,6 +166,9 @@ def validate_metadata(value, *, request_id, question, selected):
                             and _sha(item["card_sha256"]) and type(item["uri"]) is str
                             and type(item["rank"]) is int and 1 <= item["rank"] <= 4 for item in recipes)
                     and tuple(row["recipe_id"] for row in recipes) == expected)
+    if is_hmda:
+        _metadata_error(all(row["uri"] == "oks://" + fairlearn.card_path(row["recipe_id"])
+                            and row["card_sha256"] == fairlearn.digest(fairlearn.card_bytes(row["recipe_id"])) for row in recipes))
     if is_uci:
         _metadata_error(all(row["uri"] == f'oks://wiki/prediction/strategies/{row["recipe_id"]}.md'
                             and row["card_sha256"] == sha256(uci.card_bytes(row["recipe_id"])).hexdigest() for row in recipes))
@@ -234,6 +252,9 @@ def check_original(body, metadata):
             _metadata_error(body["knowledge_scope"] is None)
             _check_private(body["evidence"], metadata, public_count=0)
         return
+    if resolution["schema_version"] == fairlearn.SCHEMA:
+        _metadata_error(private is None and fairlearn.retained(body) == resolution["source"])
+        return
     if resolution["schema_version"] == uci.SCHEMA:
         if private is not None:
             _metadata_error(body["knowledge_scope"] is None)
@@ -286,6 +307,8 @@ def _check_private(evidence, metadata, *, public_count):
 
 
 def _entry_authorized(entry, grant):
+    if isinstance(entry, fairlearn.Entry):
+        return fairlearn.hmda.TOOL_ID in grant["allowed_methods"] and grant["max_actions"] >= 2
     if isinstance(entry, uci.Entry):
         return uci.authorize(grant)
     is_matbench = isinstance(entry, MatbenchEntry)
@@ -293,7 +316,17 @@ def _entry_authorized(entry, grant):
     return method in grant["allowed_methods"] and (not is_matbench or grant["max_actions"] >= 2)
 
 
-def start(manager, body, *, catalog):
+def _check_grant(native, grant, attachment):
+    native.validate_grant(grant)
+    allowed = grant["allowed_methods"]
+    require(grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed
+            and bool({tabular.TOOL_ID, matbench.TOOL_ID, fairlearn.hmda.TOOL_ID}.intersection(allowed)), "METHOD_NOT_AUTHORIZED",
+            "A library study requires an authorized primary method and source read.")
+    require(attachment is None or grant["max_actions"] >= 2, "METHOD_NOT_AUTHORIZED",
+            "A private attachment requires the source read after the analysis.")
+
+
+def start(manager, body, *, catalog, topic_revision=None, startup_catalog=None):
     """Serialize lookup, native startup acceptance, and original-ID recovery."""
     from . import workbench_research_start as native
 
@@ -308,12 +341,19 @@ def start(manager, body, *, catalog):
     except ResearchError as error:
         raise native.PreflightRejected(error.code, str(error)) from error
     request_id = body["request_id"]
+    retained = topic.RETAIN in body
+    if startup_catalog is not None:
+        require(retained, "INVALID_REQUEST", "Startup lookup is only available for an original retained public topic.")
+    grant = body["authorization"]
     with manager._writer():
         with manager._connect(readonly=True) as con:
             if native.batch_owner(con, request_id) is not None:
                 raise native.PreflightRejected("IDEMPOTENCY_CONFLICT", "This identifier is reserved for a saved study batch.")
             row = con.execute("SELECT command FROM requests WHERE id=?", (request_id,)).fetchone()
+            require(retained or topic.read(con, request_id) is None, "IDEMPOTENCY_CONFLICT", "Use the saved public topic and original request ID.")
         if row is not None:
+            if startup_catalog is not None:
+                return {"status": "idle"}
             require(row["command"] == native.COMMAND, "IDEMPOTENCY_CONFLICT", "The original ID belongs to another local command.")
             record = native.read_record(manager, request_id)
             saved = record["intent"].get("library")
@@ -322,20 +362,23 @@ def start(manager, body, *, catalog):
             if record["status"] == "completed":
                 return manager._completed(record)
             return manager._start_research(native.original_body(manager, record), library=saved, writer_held=True)
-        if catalog is None:
-            raise native.PreflightRejected("RESEARCH_LIBRARY_DISABLED", "The host has not enabled a research library catalog.")
         try:
+            if not retained and catalog is None:
+                raise native.PreflightRejected("RESEARCH_LIBRARY_DISABLED", "The host has not enabled a research library catalog.")
             public_intake = public.PublicLibraryIntake(manager.root, request_id=request_id, request_sha256=digest)
             public_intake.check_request_binding()
+            if retained:
+                _check_grant(native, grant, attachment)
+                catalog_sha = topic.catalog_identity(catalog)
+                if startup_catalog is not None and startup_catalog != catalog_sha:
+                    return {"status": "idle"}
+                saved_topic, search, replayed = topic.review(manager, body, digest, catalog_available=catalog is not None, revision=topic_revision,
+                                                            catalog_sha256=catalog_sha, startup=startup_catalog is not None)
+                if not search:
+                    return topic.waiting(saved_topic, replayed=replayed)
             resolution_options = {PUBLIC_INTAKE: public_intake} if PUBLIC_INTAKE in body else {}
-            grant = body["authorization"]
-            native.validate_grant(grant)
-            allowed = grant["allowed_methods"]
-            require(grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed
-                    and (tabular.TOOL_ID in allowed or matbench.TOOL_ID in allowed), "METHOD_NOT_AUTHORIZED",
-                    "A library study requires an authorized primary method and source read.")
-            require(attachment is None or grant["max_actions"] >= 2, "METHOD_NOT_AUTHORIZED",
-                    "A private attachment requires the source read after the analysis.")
+            if not retained:
+                _check_grant(native, grant, attachment)
 
             requested = body.get("entry_id")
             if requested is None:
@@ -344,14 +387,20 @@ def start(manager, body, *, catalog):
                 authorized = resolved.receipt.get("code") != "METHOD_NOT_AUTHORIZED"
             else:
                 authorized = _entry_authorized(catalog.entries.get(requested), grant)
-            require(authorized, "METHOD_NOT_AUTHORIZED", "The matching entry needs its primary method and sufficient actions.")
+            require(authorized or retained, "METHOD_NOT_AUTHORIZED", "The matching entry needs its primary method and sufficient actions.")
             if requested is not None:
                 resolved = catalog.resolve(entry_id=requested, question=body["question"], **resolution_options)
         except ResearchError as error:
             raise native.PreflightRejected(error.code, str(error)) from error
+        if retained:
+            topic.searched(manager, saved_topic, resolved.receipt)
+            if resolved.materials is None:
+                return topic.waiting(saved_topic, replayed=False)
         if resolved.materials is None:
             return {"schema_version": SCHEMA, "command": COMMAND, "request_id": request_id, "project_id": None,
                     "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolved.receipt}
+        if resolved.receipt["schema_version"] == fairlearn.SCHEMA and attachment is not None:
+            raise native.PreflightRejected("PROJECT_PRIVATE_SCOPE", "This catalog study accepts its two fixed public aggregate originals.")
         metadata = {"request": public_request, "request_sha256": digest, "resolution": resolved.receipt}
         native_body = resolved.start_body(request_id, body["authorization"])
         private_options = {}

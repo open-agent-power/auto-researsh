@@ -27,6 +27,34 @@ class VolumeHeadingTests(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertEqual(volume.requested_section(question), expected)
 
+    def test_heading_wording_requires_a_bounded_title_question(self):
+        clean = 'Which section in the 2025 GovInfo CFR Title 17 Volume 1 has the heading “Answering brief”?'
+        self.assertEqual(volume.requested_heading(clean), "answering brief")
+        self.assertEqual(volume.requested_heading('在2025年版GovInfo CFR第17篇第1卷中，哪一条的标题提到“risk management”？'), "risk management")
+        for wrong in [clean.replace("2025", "2023"), clean.replace("Volume 1", "Volume 2"),
+                      clean.replace("Which section", "Which obligations"), clean + " Does it apply?",
+                      "Which section in 17 CFR is titled Requirements and who is exempt?",
+                      "Which section in 17 CFR is titled Reporting and when must firms file?"]:
+            with self.subTest(question=wrong):
+                self.assertIsNone(volume.requested_heading(wrong))
+        source = {"1.2": b"# x y Definitions.", "1.3": b"# x y Definitions.", "1.4": b"# x y Renewable energy measurement."}
+        self.assertEqual(volume._matching_headings("definitions", source, rule="exact"), ["1.2", "1.3"])
+        self.assertEqual(volume._matching_headings("energy measurement", source, rule="contains"), ["1.4"])
+        self.assertEqual(volume._matching_headings("energy storage", source, rule="contains"), [])
+
+    def test_exact_and_contained_title_words_are_distinct_queries(self):
+        heading = 'Which section in the 2025 GovInfo CFR Title 17 Volume 1 is titled "Requirements"?'
+        contains = 'Which section in the 2025 GovInfo CFR Title 17 Volume 1 has a title that contains "Requirements"?'
+        chinese = '在2025年版GovInfo CFR第17篇第1卷中，哪一条的标题含有“Requirements”？'
+        self.assertEqual(volume.requested_heading(heading, with_rule=True), ("requirements", "exact"))
+        for question in (contains, chinese):
+            self.assertEqual(volume.requested_heading(question, with_rule=True), ("requirements", "contains"))
+        source = {"1.2": b"# x y Requirements.", "1.3": b"# x y Reporting requirements.", "1.4": b"# x y Financial requirements."}
+        self.assertEqual(volume._matching_headings("requirements", source, rule="exact"), ["1.2"])
+        self.assertEqual(volume._matching_headings("requirements", source, rule="contains"), ["1.2", "1.3", "1.4"])
+        self.assertEqual(volume._matching_headings("reporting", source, rule="exact"), [])
+        self.assertEqual(volume._matching_headings("reporting", source, rule="contains"), ["1.3"])
+
     def test_receipt_separates_full_archive_and_selected_projection(self):
         quote = "# § 9.23 Answering brief."
         cards, _ = volume._cards()

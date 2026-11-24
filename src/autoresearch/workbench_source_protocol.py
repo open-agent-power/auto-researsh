@@ -4,7 +4,7 @@ from decimal import Decimal
 from hashlib import sha256
 import re
 
-from . import project_private_oks
+from . import project_private_oks, private_zero_objective
 
 
 _REQUEST = re.compile(r"(?:[.?!。？！,，;；]\s*(?:and |并(?:且)?)?|\s+and )"
@@ -21,10 +21,10 @@ _CHINESE = re.compile(r"如果\s*" + _FIELD + r"\s*的零值(?:数|比例)?超�
 
 def request(question, private):
     match = _REQUEST.search(question)
-    if match is None:
+    if match is None and private_zero_objective.terms(question) is None:
         return question, None
     binding = {key: private[key] for key in ("sha256", "locator", "selection_sha256")} if private else None
-    return question[:match.start()].strip(), {"kind": "zero_share_threshold_by_group", "source": binding}
+    return (question[:match.start()].strip() if match else question), {"kind": "zero_share_threshold_by_group", "source": binding}
 
 
 def evaluate(rule, reads, audit):

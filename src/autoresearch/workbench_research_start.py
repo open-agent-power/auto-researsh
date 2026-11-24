@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 
+from . import fairlearn_hmda_catalog as fairlearn
 from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import method_registry as registry, grouped_quality_adapter as grouped, uci_auto_mpg as uci
 from . import workbench_prediction_experiment as prediction_experiment
@@ -76,8 +77,8 @@ def select_source(raw, expected_sha256, *, encoding=None):
 
 def validate_grant(grant):
     fields = {"budget_ref", "max_tool_calls", "max_evidence_reads", "max_actions", "allowed_methods"}
-    require(type(grant) is dict and fields <= set(grant) <= fields | {"max_fit_attempts", "resume_on_restart"}
-            and type(grant.get("resume_on_restart", False)) is bool, "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
+    require(type(grant) is dict and fields <= set(grant) <= fields | {"max_fit_attempts", "resume_on_restart", "max_private_followup_lookups"}
+            and type(grant.get("resume_on_restart", False)) is bool and _int(grant.get("max_private_followup_lookups", 0), 0, 1), "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
     lineage, allowed = grant["budget_ref"], grant["allowed_methods"]
     require(type(lineage) is str and 1 <= len(lineage) <= 500 and lineage.strip() and "\x00" not in lineage
             and _int(grant["max_tool_calls"], 1, 8) and _int(grant["max_evidence_reads"], 0, READ_LIMIT)
@@ -112,6 +113,11 @@ def batch_body(body, intent):
 
 
 def _hmda_followup(body, verified, grant):
+    evidence = body["evidence"]
+    sources = evidence.get("sources") if isinstance(evidence, dict) else None
+    if isinstance(sources, list) and any(isinstance(source, dict) and source.get("id") == "uci-credit-historical" for source in sources):
+        fairlearn.retained(body)
+        return body
     scope = {"document_id": None, "source_sha256": hmda.VALIDATION_SHA}
     require(body["knowledge_scope"] is None or body["knowledge_scope"] == scope,
             "INVALID_SOURCE_SELECTION", "The HMDA holdout uses the archived validation record from its own split.")
@@ -335,6 +341,9 @@ def prepare(manager, body, digest, raw, *, private_profile=None):
     if "project_private" in body:
         csv_methods.inputs(body)
         csv_methods.authorize(body)
+    if body["authorization"].get("max_private_followup_lookups"):
+        require("project_private" in body and isinstance(csv_methods.inputs(body), private_oks.collections.Collection),
+                "INVALID_PROJECT_PRIVATE", "A second local lookup requires the private CSV and its original document collection.")
     if private_profile is not None:
         selected["project_private_csv"] = private_profile
     if selected["method_id"] == tabular.TOOL_ID:
@@ -342,6 +351,7 @@ def prepare(manager, body, digest, raw, *, private_profile=None):
                 "PROJECT_PRIVATE_SCOPE", "Use the original CSV in its private upload transport.")
         design = None
         private_prediction = (private_profile and not private_profile.get("pearson_pair")
+                              and not private_csv.private_zero_objective.terms(body["question"])
                               and private_csv.PREDICT.search(body["question"]))
         if not private_profile or (private_prediction and not private_profile["missing_evidence"]):
             try:
@@ -484,6 +494,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 intent = {"request_id": request_id, "request_sha256": digest, "question": body["question"],
                           "selection": selected, "authorization": grant, "batch_request_id": batch_id,
                           "project_id": None, "state_version": None, "runtime": runtime, "mode": mode}
+                if grant.get("max_private_followup_lookups"):
+                    intent["private_followup_launcher_sha256"] = private_oks_launcher.executable_sha256
                 if grant.get("resume_on_restart") is True:
                     from . import workbench_restart_recovery
                     intent["restart_protocol_sha256"] = workbench_restart_recovery.code_identity()
@@ -537,6 +549,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
             manager._no_staged_switch(con, manager._active(con) if manager._active(con) != state["id"] else None)
             con.execute("INSERT OR REPLACE INTO metadata VALUES('active_project_id',?)", (state["id"],))
         deferred_options = {"deferred_matbench": deferred} if deferred is not None else {}
+        if private_oks_launcher is not None and grant.get("max_private_followup_lookups"):
+            deferred_options["private_followup_launcher"] = private_oks_launcher
         continued = manager._run_batch(batch_body(resolved, intent), recipe_run=True, start_request_id=request_id,
                                        expected_comparison_sha256=expected, **deferred_options)
         saved = manager._read_batch_record(batch_id, expect_recipe=True)

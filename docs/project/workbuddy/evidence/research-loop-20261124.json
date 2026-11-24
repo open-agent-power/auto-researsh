@@ -554,5 +554,166 @@
         "stop": "RESEARCH_OBJECTIVE_MET"
       }
     ]
+  },
+  "source_limited_uci": {
+    "project_id": "project-dbe8cdfd2ace4c69a5051fbf3d2231b7",
+    "request_id": "independent-uci-mae-private-approval-20261124",
+    "freeze_sha256": "324d5da1530dbc31deadb66778094181a8111b5868c6b882a9a6bdde3c1d8c48",
+    "one_native_start_accepted": true,
+    "methods": [
+      "data.tabular-quality-audit",
+      "data.ridge-random-validation",
+      "data.ridge-group-validation",
+      "research.source-selection"
+    ],
+    "usage": {
+      "evidence_reads": 1,
+      "local_tool_calls": 3
+    },
+    "fit_attempts": 20,
+    "new_model_requests": 0,
+    "study_stop": {
+      "code": "PROJECT_PRIVATE_NO_MATCH",
+      "missing_evidence": [
+        "Project-private search did not identify a unique relevant passage in 'synthetic-stock-maintenance.txt'. Supply the exact passage."
+      ],
+      "reason": "Random validation action-58b2f173fbfb0180c5c0129b5c7592f8 returned MAE 3.289008981737856 against the training-fold mean MAE 6.545890633942965. Group validation action-ca5d4aa35523ad18596bd2acd22347f1 returned MAE 3.497665340886759 against 6.933555339034201."
+    },
+    "non_loopback_connects": 0
+  },
+  "fairlearn_transfer": {
+    "request_id": "fairlearn-2019-delaware-transfer-check",
+    "usage": {
+      "evidence_reads": 1,
+      "local_tool_calls": 1
+    },
+    "stop": "RESEARCH_CHECKS_COMPLETE",
+    "new_group_record_count": 13481,
+    "historical_population_count": 10500,
+    "group_error_gap": [
+      0.06167,
+      0.037471
+    ],
+    "female_false_negative_rate": [
+      0.252766,
+      0.274043
+    ],
+    "reported_scope": "2019 Delaware held-out records, selected mitigation vs. unmitigated predictions",
+    "historical_scope": "UCI Taiwan credit validation, independent source and target",
+    "report_sha256": "55d931004f93754bde50272fbdcc3f3b70640c9d149469edb3df64f16cdfde2b"
+  },
+  "conditional_private_csv_protocols": {
+    "five": {
+      "project_id": "project-626e8e8b42994a308d82bdaca842fa9f",
+      "request_id": "finite-csv-zero-five",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 2
+      }
+    },
+    "ten": {
+      "project_id": "project-7cc4428c521a49f684e0b48158149a24",
+      "request_id": "finite-csv-zero-ten",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "equal": {
+      "project_id": "project-3c565cc2fdd94c12936d65ee82620195",
+      "request_id": "finite-csv-zero-equal",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "wrong_field": {
+      "project_id": "project-c6e0af131ca14f6498f24fcc37d72861",
+      "request_id": "finite-csv-zero-wrong_field",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "unassigned": {
+      "project_id": "project-1f9e61e3b23c42cf9fa8d01cfe0595d6",
+      "request_id": "finite-csv-zero-unassigned",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 2
+      }
+    },
+    "action_limit": {
+      "project_id": "project-ff989fe3c9b3485184a7a27d334f3e95",
+      "request_id": "finite-csv-zero-action_limit",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "method_denied": {
+      "project_id": "project-0dc83c177d194f81ac90db5b58abf652",
+      "request_id": "finite-csv-zero-method_denied",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "no_group_below": {
+      "project_id": "project-12fc88853cf84273932811720c71b92d",
+      "request_id": "finite-csv-zero-no_group_below",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "no_group_above": {
+      "project_id": "project-ed52daa899c64c94a5d0388dd3d0620c",
+      "request_id": "finite-csv-zero-no_group_above",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "missing": {
+      "project_id": "project-71515f6032ff44a6b51de50970a5c792",
+      "request_id": "finite-csv-zero-missing",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 1
+      }
+    }
+  },
+  "observation_driven_project_lookup": {
+    "request_id": "local-research-start-6be4b36b-be80-406a-8678-711437253b66",
+    "project_id": "project-9fafa94a044643b3b47c3b455f52b19c",
+    "status": "completed",
+    "stop": {
+      "code": "RESEARCH_OBJECTIVE_MET",
+      "reason": "The registered question is answered by the recorded observations."
+    },
+    "usage": {
+      "evidence_reads": 2,
+      "local_tool_calls": 2
+    },
+    "file_sha256": {
+      "research-result.json": "5059c367ebd0e5890510842576a1efbeff35b750060b2054446a80173be72d32",
+      "report.json": "8db170fa288b50fa865c0d9b72ff1dda0e826a9426117bfcf68aa4a315eb2e84",
+      "report.md": "4130bffe2abbf914887417d413765a701b670aa3a38eba6ff817e5a3be19df48",
+      "report.pdf": "7e7b63f0f49f9722184877e827101f0be55ea553892b1db0d0bb18d4de4fcd1b",
+      "input.json": "5573e6d67bb6a106ab1269b69c97bb943ef8f03a1623989a4f55cbe645a41f83"
+    },
+    "exact_observed_source_read": true,
+    "cold_session_zero_research": true,
+    "additional_private_oks_lookups": 1,
+    "rows": 24,
+    "total_zeros": 4,
+    "highest_group_zeros": 3,
+    "protocol_percent": 12.5,
+    "official_http_gets": 0,
+    "fit_attempts": 0,
+    "model_requests": 0,
+    "fixture": "synthetic_local_metrology",
+    "raw_private_content_included": false
   }
 }

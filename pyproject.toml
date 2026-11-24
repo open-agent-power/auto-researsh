@@ -17,6 +17,7 @@ reports = ["reportlab==4.4.9", "matplotlib==3.10.8", "pypdf==6.21.4"]
 [project.scripts]
 autoresearch = "autoresearch.cli:main"
 autoresearch-runtime = "autoresearch.runtime_cli:main"
+autoresearch-workbench = "autoresearch.local_workbench_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

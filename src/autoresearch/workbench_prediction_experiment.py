@@ -214,8 +214,10 @@ def outcome(state, record=None):
         measures[check].update(action_id=action["id"], result_sha256=action["result_sha256"])
         if check == "negative_control":
             measures[check]["prediction_source"] = observation["evidence_refs"][0]["generated_prediction_ref"]
-        elif "split_provenance" in observation.get("protocol", {}):
-            measures[check]["split_provenance"] = observation["protocol"]["split_provenance"]
+        else:
+            provenance = observation.get("split_provenance", observation.get("protocol", {}).get("split_provenance"))
+            if provenance is not None:
+                measures[check]["split_provenance"] = provenance
         if objective and check in objective["checks"]:
             answer = _comparison_answer(objective, check, measures[check], observation)
             if answer:

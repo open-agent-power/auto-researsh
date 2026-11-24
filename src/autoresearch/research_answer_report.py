@@ -93,6 +93,25 @@ def _findings(report, outcome):
     rows, quotes = [], []
     findings = outcome.get("findings") or {}
     rows.extend(_pearson(findings.get("pearson")))
+    new = findings.get("hmda_held_out")
+    prior = findings.get("historical_uci")
+    if type(new) is dict and type(prior) is dict:
+        baseline = new["native_scores"]["unmitigated"]
+        selected = new["native_scores"][new["validation_selection"]["arm"]]
+        old_before = prior["scores"]["unmitigated"]["balanced_accuracy"]
+        old_after = prior["scores"][prior["selected_arm"]]["balanced_accuracy"]
+        rows.extend([f"旧台湾 UCI 研究的 {prior['rows']} 条留出记录衡量信用卡次月违约。归档的平衡准确率由 {old_before:.6f} 变为 {old_after:.6f}。",
+                     f"2019 特拉华 HMDA 的 {new['rows']} 条留出记录衡量房贷拒绝。重算的组间最大误差率差距由 "
+                     f"{baseline['equalized_odds_difference']:.6f} 变为 {selected['equalized_odds_difference']:.6f}。",
+                     f"女性组漏判率由 {baseline['by_group']['female']['false_negative_rate']:.6f} 变为 "
+                     f"{selected['by_group']['female']['false_negative_rate']:.6f}。",
+                     "跨数据可复用指标定义、预先冻结的选臂规则与分组核查步骤。换总体、目标或年份需要重新计算分母、误判率、漏判率、差距、平衡准确率和区间。"])
+        for label, key in (("Delaware HMDA 验证选臂原文", "hmda-criteria"), ("历史台湾 UCI 留出汇总", "uci-baseline-summary")):
+            cite = next(ref for ref in findings["originals"] if ref["selection_id"] == key)
+            exact = _selection(report, actions=outcome["action_ids"], source_sha=cite["source_sha256"], locator=cite["locator"],
+                               receipt_sha=cite["receipt_snapshot_sha256"], selection_id=key)
+            require(exact is not None, "EVIDENCE_CHANGED", "The aggregate conclusion must cite both saved originals.")
+            quotes.append({**exact, "label": label})
     heading = findings.get("heading")
     if heading:
         cite = heading["citation"]

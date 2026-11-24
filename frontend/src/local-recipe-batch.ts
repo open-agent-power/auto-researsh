@@ -1,3 +1,4 @@
+import { renderResearchFindings } from "./local-research-delivery";
 import { el, numeric, safeUrl } from "./dom";
 import { progressFeedback } from "./project-view";
 
@@ -32,6 +33,7 @@ const statusLabels: Record<string, string> = {
 };
 const stopLabels: Record<string, string> = {
   ACTION_LIMIT: "已执行到本次授权上限。", MISSING_EVIDENCE: "当前结果需要补齐原件才能继续。",
+  RESEARCH_OBJECTIVE_MET: "已用保存的证据回答本次课题。", RESEARCH_CHECKS_COMPLETE: "已完成本次可执行的核查。",
   SOURCE_ALREADY_EXTRACTED: "原选区已经读取，可以核对保存的摘录。", BUDGET_EXHAUSTED: "本次行动所需的项目额度已用完。",
   MULTIPLE_EXACT_CITRINE_MATCHES: "Citrine 原档有多个精确匹配，试样身份待独立核对。",
   NO_EXACT_CITRINE_MATCH: "Citrine 原档中没有精确匹配，待补原始试验记录。",
@@ -274,7 +276,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
     }
   }
 
-  function arm(record: Obj, eager: boolean): HTMLElement {
+  function arm(record: Obj, eager: boolean, paired = false): HTMLElement {
     const view = el("section", "recipe-batch-arm"), body = object(record.body), batch = batchOf(record);
     const mode = string(body.mode) as Mode, status = string(record.status), stop = object(batch.stop), usage = object(batch.usage);
     view.append(el("h4", "", modeLabels[mode] ?? "保存运行"),
@@ -284,6 +286,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
       const entry = el("div", ""); entry.append(el("dt", "", String(name)), el("dd", "", count(value))); metrics.append(entry);
     }
     view.append(metrics);
+    if (paired && object(batch.outcome).status) renderResearchFindings(view, object(record.result));
     const steps = el("ol", "recipe-batch-steps");
     for (const step of objects(batch.steps)) {
       const item = el("li", ""), parent = object(step.parent), response = object(step.response);
@@ -344,7 +347,7 @@ export function createLocalRecipeBatchPanel(host: Host): { element: HTMLElement;
         shown.add(string(other.request_id));
         group.append(el("p", "detail-note", "两次运行的输入、资料、工具和起始额度已核对一致。"));
         const [fixed, adaptive] = modeOf(record) === "fixed" ? [record, other] : [other, record];
-        columns.append(arm(fixed, eager), arm(adaptive, eager));
+        columns.append(arm(fixed, eager, true), arm(adaptive, eager, true));
       } else columns.append(arm(record, eager));
       group.append(columns); history.append(group);
     }

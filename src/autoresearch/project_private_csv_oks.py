@@ -163,6 +163,8 @@ def _query(question, *, adaptive=False):
 
 
 def _requested(question, profile):
+    if private_csv.private_zero_objective.terms(question):
+        return RECIPE_ID
     if profile.get("pearson_pair"):
         return PEARSON_RECIPE
     if private_csv.PREDICT.search(question):

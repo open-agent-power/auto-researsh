@@ -1,7 +1,7 @@
 """Select a bounded local study recipe from the live, sealed project candidates."""
 
 from . import method_registry as registry, project_knowledge, workbench_study_plan as study_plan, workbench_prediction_experiment as experiment
-from . import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular
+from . import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular, workbench_observed_record as observed_record
 from . import fairlearn_hmda_adapter, jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
 from .contracts import fingerprint
 from .research_recipe import compile_recipe
@@ -37,6 +37,9 @@ def allowed_sources(record):
     inline = record.get("inline_evidence")
     if inline is not None:
         authorized.add(inline["receipt_sha256"])
+    followup = record.get(observed_record.RECEIPT)
+    if followup is not None and followup["status"] == "registered":
+        authorized.add(followup["receipt_sha256"])
     return authorized
 
 
@@ -102,6 +105,10 @@ def step_choice(state, record, context):
     if first_analysis is not None and "research_plan" in record and body["mode"] == "adaptive":
         following = (experiment.choose_step(state, record, context) if experiment.is_active(state)
                      else study_plan.next_check(state, record, context, allowed_receipts))
+    followup = record.get(observed_record.RECEIPT)
+    if followup and followup["status"] == "registered":
+        allowed_receipts = {followup["receipt_sha256"]}
+        following = registry.SOURCE, SOURCE_REVIEW, "Read the original record identified by the observed grouped zero counts and the second project-only OKS lookup."
     if first_analysis is None:
         wanted = primary
         recipe_id = PRIMARY_RECIPES[primary]

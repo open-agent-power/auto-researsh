@@ -55,10 +55,10 @@ class RidgeValidationAdapterTests(unittest.TestCase):
         self.assertEqual(analysis["summary"]["n"], 10)
         self.assertEqual(analysis["protocol"]["n_splits"], 5)
         membership = sorted([record, fold["fold"]] for fold in analysis["folds"] for record in fold["test_records"])
-        self.assertEqual(analysis["protocol"]["split_provenance"], {"runtime_versions": {
+        self.assertEqual(analysis["split_provenance"], {"runtime_versions": {
             "python": python_version(), "numpy": numpy.__version__, "scikit-learn": sklearn.__version__},
             "fold_assignment_sha256": fingerprint(membership)})
-        self.assertEqual(result["observations"][0]["protocol"]["split_provenance"], analysis["protocol"]["split_provenance"])
+        self.assertEqual(result["observations"][0]["split_provenance"], analysis["split_provenance"])
 
     def test_required_fits_match_effective_groups_before_any_fit(self):
         payload = self.packet("id,batch,x,y\n" + "".join(f"r{i},g{i//5},{i},{i}\n" for i in range(10)))
@@ -91,7 +91,7 @@ class RidgeValidationAdapterTests(unittest.TestCase):
                 self.assertEqual(analysis["summary"]["status"], "not_computable")
                 self.assertEqual(analysis["summary"]["reason"], reason)
                 self.assertEqual(analysis["usage"]["fit_attempts"], 0)
-                self.assertIsNone(analysis["protocol"]["split_provenance"]["fold_assignment_sha256"])
+                self.assertIsNone(analysis["split_provenance"]["fold_assignment_sha256"])
                 self.assertEqual(events, [])
 
     def test_failed_ridge_reports_started_and_failed_after_completed_scaler(self):

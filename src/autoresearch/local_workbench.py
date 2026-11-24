@@ -26,6 +26,7 @@ from .research_project import ResearchProject, safe_path, write_bytes_once, code
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
 from . import workbench_research_library as research_library
+from . import workbench_research_topic as research_topic
 from . import project_private_oks as private_oks, workbench_private_roles as private_roles, workbench_private_passage_supply as private_passages
 from . import workbench_research_supply as research_supply
 from . import workbench_research_delivery as research_delivery
@@ -83,10 +84,10 @@ def recipe_batch_code_identity():
     return fingerprint({"workbench": batch_code_identity(),
                         "recipe_policy": hashlib.sha256(Path(recipe_batch.__file__).read_bytes()).hexdigest(),
                         "material_locator": {Path(module.__file__).name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
-                                             for module in (matbench_citrine, matbench_original_locator, research_library, private_oks,
+                                             for module in (matbench_citrine, matbench_original_locator, research_library, research_library.fairlearn, private_oks,
                                                             research_start.private_csv_oks, research_start.csv_methods,
-                                                            private_oks.collections, private_oks.passages, private_oks.pdf_capture,
-                                                            recipe_batch.study_plan, recipe_batch.study_plan.protocol,
+                                                            private_oks.collections, private_oks.passages, private_oks.pdf_capture, recipe_batch.observed_record,
+                                                            recipe_batch.study_plan.zero_objective, recipe_batch.study_plan, recipe_batch.study_plan.protocol,
                                                             recipe_batch.study_plan.private_csv, recipe_batch.study_plan.tabular_choice,
                                                             recipe_batch.experiment)},
                         "controller": project_controller.code_identity()})
@@ -437,6 +438,7 @@ class LocalWorkbench:
         owner = research_start.batch_owner(con, body["request_id"])
         _require(owner is None or (command == "recipe_batch" and batch_owner == owner), "IDEMPOTENCY_CONFLICT",
                  "This request ID is reserved for a previously accepted study batch.")
+        research_topic.require_native(con, body["request_id"], intent.get("library") if command == research_start.COMMAND else None)
         record = {"status": "preparing", "intent": intent, "result": None}
         con.execute("INSERT INTO requests VALUES(?,?,?,?)", (body["request_id"], digest, command, canonical(record)))
         return record
@@ -3602,6 +3604,11 @@ class LocalWorkbench:
                          remaining_questions=recipe_batch.evidence_requirements(state))
             if "research_plan" in record:
                 batch["research_plan"] = copy.deepcopy(record["research_plan"])
+                if (not record.get("outcome") and "private_zero_objective" in record["research_plan"]
+                        and code in ("ACTION_LIMIT", "BUDGET_EXHAUSTED", "NOT_AUTHORIZED")):
+                    checked = recipe_batch.study_plan.assessment(state, record, recipe_batch.allowed_sources(record), partial_zero=True)
+                    if checked is not None:
+                        record["outcome"] = checked
                 if "outcome" in record:
                     batch["outcome"] = copy.deepcopy(record["outcome"])
                 if gap := record["research_plan"].get("private_gap"):
@@ -3611,6 +3618,8 @@ class LocalWorkbench:
                     for item in decision.get("next_action", {}).get("required_evidence", []):
                         if item not in batch["remaining_questions"]:
                             batch["remaining_questions"].append(item)
+            if (record.get("outcome") or {}).get("scope") == research_library.fairlearn.SCOPE:
+                batch["remaining_questions"] = list(research_library.fairlearn.REMAINING)
             if "original_resolution" in record:
                 batch["original_resolution"] = copy.deepcopy(record["original_resolution"])
             if missing_evidence:
@@ -3703,16 +3712,19 @@ class LocalWorkbench:
             attached = body.get("evidence") or {"sources": [], "selections": []}
             body = {"evidence": {"sources": [source, *attached["sources"]], "selections": [*template["selections"], *attached["selections"]],
                                  "remaining_questions": template["remaining_questions"]}}
-        saved = record.get("inline_evidence")
+        return self._register_recipe_upload(project, state, record, body, "inline_evidence", "-evidence")
+
+    def _register_recipe_upload(self, project, state, record, body, receipt_key, suffix):
+        saved = record.get(receipt_key)
         if saved is None:
             task = state.get("evidence_task_ref")
             _require(task is not None, "TASK_NOT_AVAILABLE", "The first result must define the source task.")
             raw, assets, sources, receipt = self._recipe_batch_upload(body, task)
-            request_id = "local-batch-" + record["intent"]["request_sha256"][:32] + "-evidence"
+            request_id = "local-batch-" + record["intent"]["request_sha256"][:32] + suffix
             saved = {"request_id": request_id, "task_ref": task, "receipt_sha256": receipt["snapshot_sha256"],
                      "expected_state_version": state["state_version"], "snapshot_ref_before": state["snapshot_ref"],
                      "status": "prepared"}
-            record["inline_evidence"] = saved
+            record[receipt_key] = saved
             self._save_batch(record)
         else:
             raw, assets, sources, receipt = self._recipe_batch_upload(body, saved["task_ref"])
@@ -3809,14 +3821,17 @@ class LocalWorkbench:
     def start_research(self, body, *, private_oks_launcher=None):
         return research_delivery.finish(self, self._start_research(body, private_oks_launcher=private_oks_launcher))
 
-    def start_research_library(self, body, *, catalog):
-        return research_delivery.finish(self, research_library.start(self, body, catalog=catalog))
+    def start_research_library(self, body, *, catalog, topic_revision=None, startup_catalog=None):
+        result = research_library.start(self, body, catalog=catalog, topic_revision=topic_revision, startup_catalog=startup_catalog)
+        return research_topic.attach(self, research_delivery.finish(self, result))
 
     def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False, matbench_assets=None,
                         private_assets=None, private_oks_launcher=None):
         try:
             mixed = type(body) is dict and "project_private" in body
             digest = _body(body, (*research_start.FIELDS, "project_private") if mixed else research_start.FIELDS)
+            with self._connect(readonly=True) as con:
+                research_topic.require_native(con, body["request_id"], library)
             entry = body["source"]
             private_profile = None
             if type(entry) is dict and entry.get("encoding") == research_start.private_csv.ENCODING:
@@ -3839,7 +3854,20 @@ class LocalWorkbench:
                                     private_oks_launcher=private_oks_launcher)
 
     def research_start_record(self, request_id):
-        return research_supply.add_link(self, research_start.read_record(self, request_id))
+        try:
+            record = research_start.read_record(self, request_id)
+        except ResearchError as error:
+            if error.code != "ARTIFACT_NOT_FOUND":
+                raise
+            with self._connect(readonly=True) as con:
+                topic = research_topic.read(con, request_id)
+            if topic is None:
+                raise
+            return {"schema_version": research_topic.SCHEMA, "status": "waiting", "intent": {"request_id": request_id},
+                    "result": research_topic.waiting(topic, replayed=True)}
+        if record.get("result") is not None:
+            record["result"] = research_topic.attach(self, record["result"])
+        return research_supply.add_link(self, record)
 
     def supply_research_start(self, body):
         try:
@@ -3895,12 +3923,20 @@ class LocalWorkbench:
         result = self._start_research({**original, "request_id": body["request_id"]}, adaptive_request_id=adaptive_id)
         return research_delivery.finish(self, result)
 
-    def resume_research_start(self, body):
+    def resume_research_start(self, body, *, catalog=None):
+        if type(body) is dict and research_topic.LOOKUP_REVISION in body:
+            _body(body, ("request_id", research_topic.LOOKUP_REVISION))
+            revision = body[research_topic.LOOKUP_REVISION]
+            _require(type(revision) is int and revision >= 0, "INVALID_REQUEST", "Supply the saved public topic search revision.")
+            with self._connect(readonly=True) as con:
+                topic = research_topic.read(con, body["request_id"])
+            _require(topic is not None, "ARTIFACT_NOT_FOUND", "No retained public topic matches the original identifier.")
+            return self.start_research_library(topic["request"], catalog=catalog, topic_revision=revision)
         _body(body, ("request_id",))
         record = research_start.read_record(self, body["request_id"])
         result = self._start_research(research_start.original_body(self, record), library=record["intent"].get("library"),
                                       adaptive_request_id=record["intent"].get("adaptive_request_id"))
-        return research_delivery.finish(self, result)
+        return research_topic.attach(self, research_delivery.finish(self, result))
 
     def recipe_batch(self, body):
         return self._run_batch(body, recipe_run=True)
@@ -3908,7 +3944,7 @@ class LocalWorkbench:
     def batch(self, body):
         return self._run_batch(body, recipe_run=False)
 
-    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None, deferred_matbench=None, role_parent_id=None, passage_parent_id=None):
+    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None, deferred_matbench=None, role_parent_id=None, passage_parent_id=None, private_followup_launcher=None):
         implementation_identity = recipe_batch_code_identity if recipe_run else batch_code_identity
         fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
         if recipe_run:
@@ -4004,7 +4040,7 @@ class LocalWorkbench:
                         resolution = (library or {}).get("resolution") or {}
                         if (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)
                                 or private_oks.is_private_project(con, state["id"])
-                                or resolution.get("schema_version") == research_library.volume.SCHEMA):
+                                or resolution.get("schema_version") in (research_library.volume.SCHEMA, research_library.fairlearn.SCHEMA)):
                             private_source = research_library.private_source(accepted_start) or (library or {}).get("private_source")
                             if passage_parent_id:
                                 supplement = research_supply._load(con, start_request_id)["intent"]
@@ -4033,6 +4069,7 @@ class LocalWorkbench:
                             if profile and role_parent_id is None:
                                 record["research_plan"]["private_csv_missing"] = list(profile["missing_evidence"])
                             recipe_batch.study_plan.bind_private_recipe(record["research_plan"], private_recipe_receipt, profile)
+                            recipe_batch.observed_record.bind(record["research_plan"], accepted_start)
                     self._seal_batch(record); self._save(con, body["request_id"], record)
                 else:
                     record = old
@@ -4084,7 +4121,8 @@ class LocalWorkbench:
                         if parent["status"] != "completed":
                             return self._finish_batch(record, state, "needs_review", "EXECUTION_UNKNOWN", "Collect the original core result before continuing.", incomplete=True, replayed=old is not None)
                     pending_evidence = recipe_run and record.get("inline_evidence", {}).get("status") == "prepared"
-                    if not pending_evidence and state["snapshot_ref"] != record.get("cursor_snapshot_ref", record["intent"]["snapshot_ref_before"]):
+                    pending_observed = recipe_run and record.get(recipe_batch.observed_record.RECEIPT, {}).get("status") == "prepared"
+                    if not pending_evidence and not pending_observed and state["snapshot_ref"] != record.get("cursor_snapshot_ref", record["intent"]["snapshot_ref_before"]):
                         return self._finish_batch(record, state, "blocked", "STALE_STATE", "Project state changed outside the saved batch feedback.", replayed=old is not None)
                     current_identity = implementation_identity()
                     if (current_identity != record["intent"]["batch_code_identity"]
@@ -4115,11 +4153,27 @@ class LocalWorkbench:
                                                               replayed=old is not None)
                         elif "research_plan" in record:
                             outcome = recipe_batch.study_plan.assessment(state, record, recipe_batch.allowed_sources(record))
+                            if outcome is not None and "observed_record" in record["research_plan"]:
+                                update = recipe_batch.observed_record.advance(self, project, state, record, outcome,
+                                                                              private_followup_launcher or getattr(self, "private_followup_launcher", None))
+                                state, outcome = update.state, update.outcome
+                                if update.stop is not None:
+                                    record["outcome"] = outcome
+                                    return self._finish_batch(record, state, replayed=old is not None, **update.stop)
                             if outcome is not None:
                                 recipe_batch.study_plan.add_catalog_labels(project, state, outcome)
                                 record["outcome"] = outcome
                                 answered = outcome["status"] == "answered"
                                 record["knowledge"] = recipe_batch.lookup(project, state, record)
+                                zero_answer = outcome["findings"].get("zero_threshold", {})
+                                if zero_answer.get("exceeds") and not zero_answer["group_column_present"]:
+                                    reason = "The zero rate exceeds the threshold. Supply the requested grouping column from the original CSV."
+                                    return self._finish_batch(record, state, "waiting", "PRIVATE_GROUP_COLUMN_REQUIRED", reason,
+                                                              missing_evidence=[reason], replayed=old is not None)
+                                if unassigned := zero_answer.get("unassigned_zero_count"):
+                                    reason = f"Zero-valued rows missing a group: {unassigned}. Supply their original grouping values."
+                                    return self._finish_batch(record, state, "waiting", "PRIVATE_GROUP_VALUES_REQUIRED", reason,
+                                                              missing_evidence=[reason], replayed=old is not None)
                                 if gap := record["research_plan"].get("private_gap"):
                                     return self._finish_batch(record, state, "waiting", gap["code"], gap["reason"],
                                                               missing_evidence=[gap["reason"]], replayed=old is not None)

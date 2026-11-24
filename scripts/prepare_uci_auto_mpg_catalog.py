@@ -1,6 +1,5 @@
 """Prepare a fresh local OKS catalog for the reviewed UCI Auto MPG archive."""
 import argparse
-from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 import sys
@@ -8,10 +7,11 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from autoresearch import uci_auto_mpg as uci
 from autoresearch.contracts import canonical
-from autoresearch.oks_source_entry import LocalOKSSourceCatalog, MAX_ARCHIVE_BYTES, MAX_CARD_BYTES, MAX_CATALOG_BYTES, RecipeCard
+from autoresearch.oks_source_entry import LocalOKSSourceCatalog, MAX_ARCHIVE_BYTES, MAX_CARD_BYTES, MAX_CATALOG_BYTES
 from autoresearch.research_project import require, safe_path
 from autoresearch.research_recipe import parse_json
 from autoresearch.source_evidence_adapter import _read_file
+from autoresearch.starter_research_library import uci_metadata as approved_metadata
 
 
 def _safe_relative(value):
@@ -45,19 +45,6 @@ def _base_assets(base, executable, output):
         require(sha256(raw).hexdigest() == digest, "OKS_ASSET_CHANGED", "The approved base catalog asset differs.")
         _store(output, relative, raw)
     return record["entries"]
-
-
-def approved_metadata():
-    assets = {uci.RAW_REFERENCE_PATH: uci.RAW_REFERENCE}
-    cards = []
-    for recipe in uci.RECIPES:
-        contents = uci.card_bytes(recipe)
-        relative = f"wiki/prediction/strategies/{recipe}.md"
-        assets[relative] = contents
-        cards.append(RecipeCard(recipe, relative, sha256(contents).hexdigest()))
-    entry = uci.Entry(uci.ARCHIVE_PATH, uci.ARCHIVE_SHA256, uci.RAW_REFERENCE_PATH,
-                      sha256(uci.RAW_REFERENCE).hexdigest(), tuple(cards))
-    return {uci.ENTRY_ID: {"kind": "uci-auto-mpg", **asdict(entry)}}, assets
 
 
 def prepare(output, executable, archive=None, base=None):

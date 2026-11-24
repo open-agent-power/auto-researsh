@@ -618,6 +618,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
     _require(private_oks_launcher is None or (allow_local_actions and local_workspace is not None),
              "INVALID_REQUEST", "A host-selected private OKS launcher requires enabled local actions.")
     private_oks_launcher = research_catalog if private_oks_launcher is None else private_oks_launcher
+    if local_workspace is not None and allow_local_actions:
+        local_workspace.private_followup_launcher = private_oks_launcher
     if claude_executable is not None:
         claude_executable = str(Path(claude_executable).absolute())
     if local_workspace is None:
@@ -787,6 +789,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     result = _verify_project_source_claim(binding, body)
                 elif command == "start_research_library":
                     result = local_workspace.start_research_library(body, catalog=research_catalog)
+                elif command == "resume_research_start":
+                    result = local_workspace.resume_research_start(body, catalog=research_catalog)
                 elif command in ("start_research", "supply_private_roles") and private_oks_launcher is not None:
                     result = getattr(local_workspace, command)(body, private_oks_launcher=private_oks_launcher)
                 elif command == "preview_matbench_original":
@@ -858,9 +862,11 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     description = local_workspace.describe()
                     if "research_start" in description:
                         library_entries = research_library.discover(research_catalog)
+                        description["research_start"]["private_csv"]["max_private_followup_lookups"] = 1 if allow_local_actions and private_oks_launcher else 0
                         description["research_start"]["private_csv"]["method_notes_enabled"] = allow_local_actions and private_oks_launcher is not None
                         description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions,
                                                              library_entries=library_entries,
+                                                             retain_public_topics=allow_local_actions,
                                                              private_oks_available=private_oks_launcher is not None,
                                                              project_private_documents=({"max_documents": 4, "max_bytes": 16384, "max_passages": 64}
                                                                  if allow_local_actions and any(e.get("project_private_enabled") for e in library_entries) else None),
@@ -1236,5 +1242,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
         from .local_workbench import LocalWorkbench
         if isinstance(local_workspace, LocalWorkbench):
             from .workbench_restart_recovery import start_worker
+            from .workbench_research_topic import start_worker as start_topic_worker
             server.restart_worker = start_worker(local_workspace)
+            server.topic_restart_worker = start_topic_worker(local_workspace, research_catalog, after=server.restart_worker)
     return server

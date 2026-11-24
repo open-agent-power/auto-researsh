@@ -49,6 +49,51 @@ def requested_section(question):
     return matches[0][1]
 
 
+
+_PUBLIC_CONTEXT = re.compile(
+    r"(?:\bin\s+|\bof\s+|\bfrom\s+)?(?:the\s+)?(?:2025\s+)?(?:GovInfo\s+)?"
+    r"(?:(?:CFR\s+)?Title\s+17(?:,?\s+Vol(?:ume)?\.?\s+1)?|17\s+CFR)\b"
+    r"|(?:在|根据|按)?(?:2025年版?)?(?:GovInfo\s*)?(?:CFR\s*)?第\s*17\s*篇第\s*1\s*卷(?:中|里)?", re.I)
+_TITLE_INTENT = re.compile(
+    r"(?:which|what) section (?P<english_intent>has (?:the |a )?(?:original )?(?:heading|title)(?: (?:that )?(?:mentions|contains))?|"
+    r"is (?:titled|headed)|(?:heading|title) (?:mentions|contains)) (?P<english_title>.+)"
+    r"|(?P<chinese_intent>哪一?条(?:的(?:原文)?标题(?:为|是|提到|包含|含有)|题为)|"
+    r"哪个条文的标题(?:为|是|提到|包含|含有))(?P<chinese_title>.+)", re.I)
+_CONTAINS_HEADING = re.compile(r"(?:mentions|contains|提到|包含|含有)$", re.I)
+
+
+def requested_heading(question, *, with_rule=False):
+    """A question asks where wording appears in headings, without knowing any section number."""
+    remaining, count = _PUBLIC_CONTEXT.subn(" ", question)
+    if count != 1 or COORD.search(remaining):
+        return None
+    remaining = " ".join(remaining.strip(" ,，。?.？").split())
+    match = _TITLE_INTENT.fullmatch(remaining.strip(" ,，"))
+    if match is None:
+        return None
+    phrase = (match["english_title"] or match["chinese_title"]).strip().strip('"“”‘’').strip(" .")
+    # Match published English headings. Neither freely generated terms nor private attachments go into public GETs.
+    if not re.fullmatch(r"[A-Za-z][A-Za-z ,’'&/-]{2,149}", phrase) or re.search(r"\b(?:and (?:does|do|what|why|how|who|when|where|which|whether|is|are|can|must|will)|is this|explain)\b", phrase, re.I):
+        return None
+    words = " ".join(re.findall(r"[a-z]+", phrase.lower()))
+    if with_rule:
+        intent = match["english_intent"] or match["chinese_intent"]
+        return words, "contains" if _CONTAINS_HEADING.search(intent) else "exact"
+    return words
+
+
+def _title_words(quote):
+    title = quote.split(" ", 3)[-1]
+    return " ".join(re.findall(r"[a-z]+", title.lower()))
+
+
+def _matches_title(phrase, title, rule):
+    return title == phrase if rule == "exact" else f" {phrase} " in f" {title} "
+
+
+def _matching_headings(phrase, headings, *, rule):
+    return [number for number, raw in headings.items() if _matches_title(phrase, _title_words(raw.decode()), rule)]
+
 def key(section):
     return "cfr17s" + section.replace(".", "p")
 
@@ -109,27 +154,46 @@ def _open_index(catalog, files):
                                  executable_sha256=catalog.executable_sha256, entries={})
 
 
-def resolve(catalog, base, section, request, public_intake):
+def resolve(catalog, base, section, request, public_intake, *, heading=None):
     from .oks_source_entry import Resolution, _hit
     from .tabular_quality_adapter import MAX_PACKET_BYTES
     entry_id = public.ENTRY_ID
     receipt = {**request, "schema_version": SCHEMA, "entry_id": entry_id}
     recall = None
     try:
-        require(requested_section(request["question"]) == section, "OKS_QUESTION_SCOPE_MISMATCH",
+        title_query = requested_heading(request["question"], with_rule=True) if heading is not None else None
+        require((section is not None and requested_section(request["question"]) == section)
+                or (title_query is not None and title_query[0] == heading), "OKS_QUESTION_SCOPE_MISMATCH",
                 "The requested coordinate is outside this volume.")
         if public_intake is not None:
             receipt["public_acquisition"] = public_intake(catalog, entry_id, base)
         archive = catalog._file(base.archive_path, public.ARCHIVE_SHA256, public.ARCHIVE_BYTES)
         headings = projection(archive)
-        if section not in headings:
+        if heading is None and section not in headings:
             return Resolution({**receipt, "status": "waiting", "code": "GOVINFO_SECTION_NOT_FOUND",
                                "missing_evidence": [f"A uniquely numbered heading for § {section} in the 2025 Title 17 volume 1 XML."]})
         cards, files = _cards()
         files.update({path_for(number): raw for number, raw in headings.items()})
         index = _open_index(catalog, files)
         receipt["lookup_count"] = 1
-        recall = index._recall(f"{key(section)} {section} GovInfo")
+        query = f"{heading} GovInfo" if heading is not None else f"{key(section)} {section} GovInfo"
+        recall = index._recall(query)
+        first_uris = []
+        if heading is not None:
+            first_uris = [hit.get("uri") for hit in recall["episodic"] if hit.get("type") == "raw"]
+            matching = _matching_headings(heading, headings, rule=title_query[1])
+            if len(matching) != 1:
+                candidates = [{"section": number, "heading": headings[number].decode().rstrip()} for number in matching[:8]]
+                code = "GOVINFO_HEADING_AMBIGUOUS" if matching else "GOVINFO_HEADING_NOT_FOUND"
+                missing = ("More distinctive heading wording or a section number in the reviewed volume." if matching
+                           else "Wording from an original heading in the reviewed volume.")
+                return Resolution({**receipt, "status": "waiting", "code": code, "matching_count": len(matching),
+                                   "public_heading_candidates": candidates, "missing_evidence": [missing]}, raw_recall=recall)
+            section = matching[0]
+            if "oks://" + path_for(section) not in first_uris:
+                # The reviewed XML has a unique literal match outside the semantic window. Verify it in a second local recall.
+                receipt["lookup_count"] += 1
+                recall = index._recall(f"{key(section)} {section} GovInfo")
         path = path_for(section)
         raw = headings[section]
         quote = raw.decode().rstrip("\n")
@@ -140,6 +204,8 @@ def resolve(catalog, base, section, request, public_intake):
         packet = catalog._file(base.native_packet_path, public.PACKET_SHA256, MAX_PACKET_BYTES)
         entry = replace(base, section=section, raw_path=path, raw_sha256=sha256(raw).hexdigest(), recipe_cards=tuple(cards))
         receipt["heading_collection"] = {"count": COUNT, "section": section, "raw_rank": hits[0]["rank"]}
+        if heading is not None:
+            receipt["heading_collection"].update(unique_heading_words=heading, initial_raw_uris=first_uris, matching_rule=title_query[1])
         return catalog._govinfo_result(entry, receipt, recall, raw, quote, packet, refs, hits[0]["uri"])
     except (OSError, ValueError, ResearchError) as error:
         return Resolution({**receipt, "status": "waiting", "code": getattr(error, "code", "OKS_ENTRY_UNAVAILABLE")}, raw_recall=recall)
@@ -148,17 +214,34 @@ def resolve(catalog, base, section, request, public_intake):
 def valid_selection(receipt):
     source = receipt.get("source")
     selected = receipt.get("heading_collection")
+    coordinate_fields = {"count", "section", "raw_rank"}
+    heading_fields = coordinate_fields | {"unique_heading_words", "initial_raw_uris"}
     if not (isinstance(source, dict) and isinstance(selected, dict)
-            and set(selected) == {"count", "section", "raw_rank"} and selected["count"] == COUNT
+            and set(selected) in (coordinate_fields, heading_fields, heading_fields | {"matching_rule"})
+            and selected["count"] == COUNT
             and type(selected["raw_rank"]) is int and 1 <= selected["raw_rank"] <= 4
             and isinstance(source.get("section"), str) and SECTION.fullmatch(source["section"])):
         return False
     section = source["section"]
+    if "unique_heading_words" in selected:
+        title_query = requested_heading(receipt["question"], with_rule=True)
+        initial = selected["initial_raw_uris"]
+        if not (title_query and isinstance(initial, list) and len(initial) <= 4
+                and all(isinstance(uri, str) and re.fullmatch(r"oks://raw/cfr17s[0-9]{1,4}p[0-9]{1,12}\.md", uri) for uri in initial)):
+            return False
+        phrase, expected_rule = title_query
+        rule = selected.get("matching_rule", "contains")  # Older saved heading receipts predate split title semantics.
+        expected_lookups = 1 if source.get("uri") in initial else 2
+        bound = (receipt.get("lookup_count") == expected_lookups and phrase == selected["unique_heading_words"]
+                 and ("matching_rule" not in selected or rule == expected_rule)
+                 and isinstance(source.get("quote"), str) and _matches_title(phrase, _title_words(source["quote"]), rule))
+    else:
+        bound = requested_section(receipt["question"]) == section
     cards, _ = _cards()
     recipes = receipt.get("reviewed_recipes")
     if not (type(recipes) is list and len(recipes) == len(cards) and all(type(item) is dict for item in recipes)):
         return False
-    return (receipt["entry_id"] == public.ENTRY_ID and selected["section"] == section == requested_section(receipt["question"])
+    return (receipt["entry_id"] == public.ENTRY_ID and selected["section"] == section and bound
             and source["archive_url"] == public.URL and source["archive_sha256"] == public.ARCHIVE_SHA256
             and source["native_packet_sha256"] == public.PACKET_SHA256 and source["uri"] == "oks://" + path_for(section)
             and source["quote"].startswith(f"# § {section} ") and "\n" not in source["quote"]

@@ -57,7 +57,7 @@ class WorkbenchPredictionExperimentTests(unittest.TestCase):
         for check in ("random_cv", "group_cv"):
             action = project_design.action_for_check(state, check)
             self.assertEqual(result["batch"]["outcome"]["checks"][check]["split_provenance"],
-                             action["observations"][0]["protocol"]["split_provenance"])
+                             action["observations"][0]["split_provenance"])
         self.assertEqual(control["observations"][0]["evidence_refs"][0]["generated_prediction_ref"],
                          {"action_id": reference["id"], "result_sha256": reference["result_sha256"]})
         self.assertEqual(result["selection"]["prediction_experiment"]["training"]["feature_columns"], ["x"])

@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import unicodedata
 
+from . import private_zero_objective
+
 from . import numeric_association_adapter as numeric, tabular_quality_adapter as tabular
 from .contracts import canonical, fingerprint, ResearchError
 
@@ -138,6 +140,10 @@ def capture(entry, question, owner_digest):
         raise ResearchError("INVALID_REQUEST", "Provide a bounded research question.")
     header, rows, _ = tabular._records(raw, {"delimiter": ",", "numeric_columns": [], "key_columns": [], "group_columns": []})
     roles, gaps = _roles(question, header)
+    zero_fields = private_zero_objective.fields(question, header)
+    if zero_fields:
+        roles = {"target": None, "features": [], "groups": [zero_fields["group"]] if zero_fields["group"] else []}
+        gaps = []
     names = _pearson_names(question)
     pair = _match_pearson_columns(names, header)
     adaptive_roles = adaptive_association_roles(question, header) if names is None else None

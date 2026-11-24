@@ -1,6 +1,7 @@
 import { el } from "./dom";
 import { createLocalResearchSupply } from "./local-research-supply";
 import { renderResearchDelivery } from "./local-research-delivery";
+import { createLocalResearchTopic } from "./local-research-topic";
 import { readProjectPrivateFiles, readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
@@ -87,7 +88,7 @@ function readMarker(): Marker | null {
 
 export function createLocalResearchStart(host: Host): {
   element: HTMLElement; update(config: Obj, project: Obj, pendingRequests?: Obj[]): void;
-  setLocked(start: boolean, recover: boolean): void; pending(): boolean;
+  setLocked(start: boolean, recover: boolean): void; scopeTopic(active: string): void; pending(): boolean;
 } {
   const section = el("section", "local-panel content-section local-research-start"); section.hidden = true;
   const editor = el("details", "local-advanced"), summary = el("summary", "section-title", "从问题和资料开始研究"); editor.append(summary);
@@ -120,12 +121,17 @@ export function createLocalResearchStart(host: Host): {
     const use = el("button", "action-button research-budget-choice"), detail = el("small"); use.type = "button";
     use.append(el("strong", "", plan.title), detail); presets.append(use); return { plan, use, detail };
   });
+  const followupAllowance = el("input"); followupAllowance.type = "checkbox";
+  const followupField = el("label", "local-checkbox");
+  followupField.append(followupAllowance, el("span", "", "允许根据新结果在本项目原件中再检索一次，读原件与工具调用均计入本次额度。"));
+  const followupPresetNote = el("small", "", "含根据结果再检索本项目原件 1 次，沿用本次读证和工具额度。");
+  followupPresetNote.hidden = true; presetChoices[0].use.append(followupPresetNote);
   const limits = el("div", "local-form-grid");
   limits.append(field("工具调用上限", capTools), field("原件读取上限", capReads), field("连续行动上限", capActions));
   const options = el("details", "local-advanced"), methodList = el("div", "local-batch-methods");
   const restartGrant = el("input"); restartGrant.type = "checkbox";
   const restartField = el("label", "local-checkbox"); restartField.append(restartGrant, el("span", "", "服务重启后按原预算继续本项目"));
-  options.append(el("summary", "", "本次许可的工具与预算归属"), field("预算归属", budget), fitField, restartField, methodList);
+  options.append(el("summary", "", "本次许可的工具与预算归属"), field("预算归属", budget), fitField, followupField, restartField, methodList);
 
   const more = el("details", "local-advanced"), original = el("input"), originalUrl = input(2000);
   original.type = "file"; original.accept = ".txt,.md,.json,.csv,text/plain";
@@ -156,12 +162,15 @@ export function createLocalResearchStart(host: Host): {
   let config: Obj = {}, projectId = "", marker = readMarker(), record: Obj = {}, receipt: Obj = {};
   let busy = false, locked = true, recoverLocked = true, notFound = false, terminal = false, lookedUp = "", optionsKey = "", initialized = false;
   let comparisonRecord: Obj | null = null, comparisonReceipt: Obj = {}, comparisonChecked = false, libraryKey = "";
+  let topicProjectId = "";
   const chosen = new Set<string>();
   let positiveFitBudget = false;
   const originalPending = (): boolean => !!marker && !terminal;
   const comparisonPending = (): boolean => !!marker?.comparisonId && !comparisonReceipt.project_id;
   const pending = (): boolean => originalPending() || comparisonPending() || supply.pending();
   const recoverable = (): boolean => record.resumable === true || ["preparing", "incomplete", "interrupted"].includes(string(record.status));
+  const topicDraft = createLocalResearchTopic({ read: host.read, resume: resumeRetainedTopic, methodTitle: host.methodTitle });
+  section.append(topicDraft.element);
 
   function store(next: Marker | null): void {
     marker = next;
@@ -170,6 +179,7 @@ export function createLocalResearchStart(host: Host): {
   }
 
   function controls(): void {
+    topicDraft.update(topicProjectId, config.retain_public_topics === true, busy || locked || pending());
     const allowOriginalRetry = originalPending() && notFound && !!marker?.bodySha256;
     fields.disabled = busy || locked || pending() && !allowOriginalRetry;
     const csv = entry.value === privateCsvEntry, fromLibrary = !!entry.value && !csv;
@@ -189,6 +199,10 @@ export function createLocalResearchStart(host: Host): {
     const privateCount = privateFile.files?.length ?? 0, hasPrivate = privateCount > 0;
     const collectionLimit = Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1);
     privateFile.multiple = collectionLimit > 1 && privateSupported;
+    const followupEligible = csvNotes && Number(object(config.private_csv).max_private_followup_lookups) === 1 && privateCount >= 3
+      && privateCount <= collectionLimit && Array.from(privateFile.files ?? []).every(file => /\.(?:txt|md)$/i.test(file.name));
+    followupField.hidden = followupAllowance.disabled = followupPresetNote.hidden = !followupEligible;
+    if (!followupEligible) followupAllowance.checked = false;
     const pdfEnabled = config.project_private_pdf_enabled === true && eligibleEntries.some(item => item.project_private_pdf_enabled === true);
     const isPdf = /\.pdf$/i.test(privateFile.files?.[0]?.name ?? ""), autoPassages = csvNotes || config.project_private_auto_passages === true;
     privateFile.accept = pdfEnabled ? ".txt,.md,.pdf" : ".txt,.md";
@@ -300,7 +314,9 @@ export function createLocalResearchStart(host: Host): {
     receipt = next; terminal = true; notFound = false;
     const selection = object(receipt.selection), outcome = string(receipt.status);
     const title = host.methodTitle(string(selection.method_id));
-    const library = object(receipt.library), libraryNote = library.lookup_count === 1 ? "实际查阅资料库 1 次。" : "";
+    const library = object(receipt.library), topicUsage = object(object(receipt.topic_intake).usage);
+    const libraryNote = typeof topicUsage.oks_lookups === "number" ? `累计查阅本机资料库 ${topicUsage.oks_lookups} 次。`
+      : library.lookup_count === 1 ? "实际查阅资料库 1 次。" : "";
     const acquired = object(library.public_acquisition), privateSource = object(receipt.private_source ?? library.private_source);
     const provider = acquired.entry_id === "uci-auto-mpg-ridge" || acquired.schema_version === "uci-auto-mpg-public-acquisition-v1" ? "UCI" : "GovInfo";
     const publicNote = acquired.mode === "official_http" ? "已从 " + provider + " 获取公开原件。" : acquired.mode === "cache" ? "已采用缓存的公开原件。"
@@ -347,6 +363,7 @@ export function createLocalResearchStart(host: Host): {
       return;
     }
     const result = object(saved.result);
+    if (captureRetainedTopic(result)) return;
     if (saved.status === "completed" && result.request_id === marker.id) {
       showReceipt(result);
       const fixedId = string(saved.comparison_request_id);
@@ -373,6 +390,7 @@ export function createLocalResearchStart(host: Host): {
   async function execute(route: "research-start" | "research-start-library" | "research-start-resume", body: Obj): Promise<void> {
     try {
       const result = await host.command(route, body);
+      if (captureRetainedTopic(result)) return;
       if (route === "research-start-library" && result.status === "waiting" && result.project_id === null) {
         const library = object(result.library), code = string(library.code);
         if (marker && publicFailureReason(code)) {
@@ -386,6 +404,16 @@ export function createLocalResearchStart(host: Host): {
             status.textContent = "知识库中没有与课题匹配的已核准条目。可调整课题或上传资料包。"; break;
           case "OKS_ENTRY_AMBIGUOUS":
             status.textContent = "课题匹配多个已核准条目。请缩小问题范围或选择一个具体资料入口。"; break;
+          case "GOVINFO_HEADING_AMBIGUOUS": {
+            const matches = Array.isArray(library.public_heading_candidates) ? library.public_heading_candidates.map(object) : [];
+            const numbers = matches.filter(row => typeof row.section === "string").map(row => "§ " + String(row.section));
+            status.textContent = "这个标题在本卷匹配 " + String(library.matching_count) + " 个独立条目。"
+              + (numbers.length ? "候选包括 " + numbers.join("、") + "。" : "") + "可补充更具体的标题措辞或节号。"; break;
+          }
+          case "GOVINFO_HEADING_NOT_FOUND":
+            status.textContent = "在 2025 年 CFR 第 17 篇第 1 卷的 733 个独立标题中没有找到这段措辞。请补充其他原始标题或对应资料。"; break;
+          case "GOVINFO_SECTION_NOT_FOUND":
+            status.textContent = "在本卷找不到所问节号的独立原文标题。可补充正确的年度、卷或该条的原件。"; break;
           case "OKS_QUESTION_SCOPE_MISMATCH":
             status.textContent = "问题需要与这个资料入口的适用范围一致。"; break;
           default:
@@ -417,18 +445,35 @@ export function createLocalResearchStart(host: Host): {
     }
   }
 
+  function captureRetainedTopic(result: Obj): boolean {
+    if (!topicDraft.accept(result)) return false;
+    store(null); record = {}; receipt = {}; notFound = false;
+    question.value = ""; status.textContent = "";
+    return true;
+  }
+
+  async function resumeRetainedTopic(id: string, revision: number): Promise<void> {
+    if (busy || locked || pending()) return;
+    store({ id, bodySha256: null });
+    terminal = notFound = false; lookedUp = id;
+    busy = true; controls();
+    try { await execute("research-start-resume", { request_id: id, lookup_revision: revision }); }
+    finally { busy = false; controls(); host.changed(); }
+  }
+
   function presetLimits(plan: typeof presetChoices[number]["plan"]) {
     return { tools: Math.min(plan.tools, Number(config.max_tool_calls)), reads: Math.min(plan.reads, Number(config.max_evidence_reads)),
       actions: Math.min(plan.actions, Number(config.max_actions)), fits: Math.min(plan.fits, Number(config.max_fit_attempts) || 0) };
   }
   for (const { plan, use } of presetChoices) use.addEventListener("click", () => {
     const limits = presetLimits(plan);
+    followupAllowance.checked = !followupAllowance.disabled && plan.fits === 0;
     capTools.value = String(limits.tools); capReads.value = String(limits.reads); capActions.value = String(limits.actions);
     fitLimit.value = String(limits.fits); fitLimit.dispatchEvent(new Event("input"));
   });
 
   removePrivate.addEventListener("click", () => { privateFile.value = ""; privateLines.value = ""; controls(); });
-  privateFile.addEventListener("change", () => { privateLines.value = ""; controls(); });
+  privateFile.addEventListener("change", () => { privateLines.value = ""; followupAllowance.checked = false; controls(); });
   fitLimit.addEventListener("input", () => {
     const enabled = fitLimit.valueAsNumber > 0;
     if (enabled !== positiveFitBudget) {
@@ -451,6 +496,7 @@ export function createLocalResearchStart(host: Host): {
     const authorization = { budget_ref: budget.value.trim(), max_tool_calls: capTools.valueAsNumber,
       max_evidence_reads: capReads.valueAsNumber, max_actions: capActions.valueAsNumber, allowed_methods: [...chosen].sort(),
       ...(config.max_fit_attempts && fitLimit.valueAsNumber > 0 ? { max_fit_attempts: fitLimit.valueAsNumber } : {}),
+      ...(!followupAllowance.disabled && followupAllowance.checked ? { max_private_followup_lookups: 1 } : {}),
       ...(!restartGrant.disabled && restartGrant.checked ? { resume_on_restart: true } : {}) };
     const submittedQuestion = question.value.trim(), knowledge = knowledgeHash.value.trim();
     const csvNotes = csv && object(config.private_csv).method_notes_enabled === true;
@@ -463,6 +509,7 @@ export function createLocalResearchStart(host: Host): {
         Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1)) } : {};
       const body: Obj = entryId ? { request_id: id, question: submittedQuestion,
         ...(entryId === topicEntry ? {} : { entry_id: entryId }), authorization, ...privateInput,
+        ...(entryId === topicEntry && !privateAttachments.length && !acquirePublic && config.retain_public_topics === true ? { retain_waiting: true } : {}),
         ...(acquirePublic ? { public_intake: { max_http_gets: 1 } } : {}) }
         : { request_id: id, question: submittedQuestion, source: csv ? await privateCsvPacket(file!) : await packet(file!), authorization, ...privateInput,
           evidence: csv ? null : await attachment(), knowledge_scope: !csv && knowledge ? { source_sha256: knowledge, document_id: null } : null };
@@ -512,8 +559,9 @@ export function createLocalResearchStart(host: Host): {
     } finally { busy = false; controls(); host.changed(); }
   })(); });
 
-  return { element: section, pending, setLocked(start, recover) { locked = start; recoverLocked = recover; controls(); }, update(nextConfig, project, pendingRequests = []) {
-    config = nextConfig; section.hidden = config.enabled !== true; projectId = string(project.id);
+  return { element: section, pending, setLocked(start, recover) { locked = start; recoverLocked = recover; controls(); },
+    scopeTopic(active) { topicProjectId = active; topicDraft.update(active, config.retain_public_topics === true, true); }, update(nextConfig, project, pendingRequests = []) {
+    config = nextConfig; section.hidden = config.enabled !== true; topicProjectId = projectId = string(project.id);
     if (section.hidden) return;
     if (!initialized) {
       editor.open = !projectId;

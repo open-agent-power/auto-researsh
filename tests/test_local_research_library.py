@@ -186,6 +186,58 @@ class LocalResearchLibraryTests(unittest.TestCase):
         self.assertEqual(self.post("research-start-library", body), (200, {**result, "replayed": True}))
         self.assertEqual(self.start()[1]["code"], "IDEMPOTENCY_CONFLICT")
 
+    def test_retained_topic_retries_current_revision_only_with_the_original_grant(self):
+        body = {key: value for key, value in self.body.items() if key != "entry_id"}
+        body["retain_waiting"] = True
+        ready = self.catalog.resolve(entry_id=ENTRY, question=QUESTION)
+        missing = Resolution({**ready.receipt, "status": "waiting", "code": "OKS_SOURCE_MISSING"})
+        route = "/research-start/one-library-start.json"
+        with patch.object(self.catalog, "resolve", side_effect=[missing, ready]) as lookup:
+            status, waiting = self.post("research-start-library", body)
+            self.assertEqual((status, waiting["status"], waiting["project_id"]), (200, "waiting", None))
+            saved = waiting["topic_intake"]
+            self.assertEqual(saved["lookup_revision"], 1)
+            self.assertEqual(saved["usage"], {"oks_lookups": 1, "unconfirmed_searches": 0, "official_http_gets": 0,
+                                             "local_tool_calls": 0, "evidence_reads": 0, "fit_attempts": 0})
+            self.assertEqual(self.post("research-start-library", body), (200, {**waiting, "replayed": True}))
+            self.assertEqual(self.get(route)[1]["result"]["topic_intake"], saved)
+            self.assertNotIn(QUESTION, str(self.manager.describe()))
+            changed = {**body, "authorization": {**body["authorization"], "max_tool_calls": 3}}
+            self.assertEqual(self.post("research-start-library", changed)[1]["code"], "IDEMPOTENCY_CONFLICT")
+            self.assertEqual(self.start()[1]["code"], "IDEMPOTENCY_CONFLICT")
+            self.assertEqual(lookup.call_count, 1)
+            self.manager = LocalWorkbench(self.manager.root)
+            self.use_server(self.catalog)
+            resume = {"request_id": body["request_id"], "lookup_revision": 1}
+            status, completed = self.post("research-start-resume", resume)
+            self.assertEqual((status, completed["status"]), (200, "completed"))
+            self.assertEqual(completed["topic_intake"]["authorization"], body["authorization"])
+            self.assertEqual(completed["topic_intake"]["usage"], {"oks_lookups": 2, "unconfirmed_searches": 0, "official_http_gets": 0,
+                                                "local_tool_calls": 1, "evidence_reads": 1, "fit_attempts": 0})
+            self.assertEqual(self.post("research-start-resume", resume), (200, {**completed, "replayed": True}))
+            self.assertEqual(lookup.call_count, 2)
+        self.use_server(None)
+        self.assertEqual(self.post("research-start-resume", {"request_id": body["request_id"]}),
+                         (200, {**completed, "replayed": True}))
+
+    def test_retained_topic_rejects_network_and_attachment_modes_and_preserves_unconfirmed_lookup(self):
+        body = {key: value for key, value in self.body.items() if key != "entry_id"}
+        body["retain_waiting"] = True
+        route = "/research-start/one-library-start.json"
+        with patch.object(self.catalog, "resolve", side_effect=RuntimeError("interrupted local recall")) as lookup:
+            for extra in ({"public_intake": {"max_http_gets": 1}}, {"project_private": {}}, {"entry_id": ENTRY}):
+                status, error = self.post("research-start-library", {**body, **extra})
+                self.assertEqual((status, error["code"]), (400, "INVALID_REQUEST"))
+            self.assertEqual(self.get(route)[0], 404)
+            self.assertEqual(self.post("research-start-library", body)[0], 500)
+            status, record = self.get(route)
+            self.assertEqual((status, record["status"]), (200, "waiting"))
+            saved = record["result"]["topic_intake"]
+            self.assertEqual((saved["lookup_revision"], saved["usage"]["unconfirmed_searches"], saved["usage"]["oks_lookups"]), (1, 1, 0))
+            self.assertEqual(self.post("research-start-library", body)[1]["topic_intake"], saved)
+            self.assertEqual(self.post("research-start-resume", {"request_id": body["request_id"], "lookup_revision": 0})[1]["topic_intake"], saved)
+            self.assertEqual(lookup.call_count, 1)
+
     def test_fixed_companion_uses_the_frozen_original_without_another_lookup(self):
         grant = {**self.body["authorization"], "max_tool_calls": 2,
                  "allowed_methods": [*self.body["authorization"]["allowed_methods"], "data.grouped-quality-profile"]}
