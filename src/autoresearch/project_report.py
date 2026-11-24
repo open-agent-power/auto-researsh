@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.sax.saxutils import escape
 
 from . import paper_export, project_workbench, project_selection_view, snapshot_viewer, host_model_report, plan_readiness, prediction_summary, feature_comparison, project_design, input_basis, research_design
@@ -1368,7 +1369,7 @@ def _markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def _pdf(report):
+def _pdf(report, *, invariant=None):
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
@@ -1645,11 +1646,11 @@ def _pdf(report):
 
     buffer = BytesIO()
     SimpleDocTemplate(buffer, pagesize=A4, leftMargin=margin, rightMargin=margin, topMargin=37, bottomMargin=40,
-                      title=report["title"], author="Auto Research").build(story, onFirstPage=frame, onLaterPages=frame)
+                      title=report["title"], author="Auto Research", invariant=invariant).build(story, onFirstPage=frame, onLaterPages=frame)
     return buffer.getvalue()
 
 
-def export_report(*, workspace, output, before_publish=None) -> dict:
+def export_report(*, workspace, output, before_publish=None, atomic=False) -> dict:
     project_root = safe_path(Path(workspace).absolute()).resolve()
     target = safe_path(Path(output).absolute())
     resolved = target.resolve()
@@ -1657,7 +1658,7 @@ def export_report(*, workspace, output, before_publish=None) -> dict:
              "OUTPUT_OVERLAP", "Use a fresh report directory separate from registered sources and project assets.")
     report = collect_report(workspace)
     payloads = {"report.json": canonical(report).encode("utf-8"), "report.md": _markdown(report).encode("utf-8"),
-                "report.pdf": _pdf(report), "input.json": canonical(report["input"]).encode("utf-8")}
+                "report.pdf": _pdf(report, invariant=1 if atomic else None), "input.json": canonical(report["input"]).encode("utf-8")}
     _require(ResearchProject(project_root).status()["snapshot_ref"] == report["project_snapshot_ref"]
              and host_model_report.host_model_snapshot_sha256(project_root) == report["host_models"]["snapshot_sha256"],
              "PROJECT_CHANGED", "Project or host model evidence changed before report publication.")
@@ -1666,13 +1667,28 @@ def export_report(*, workspace, output, before_publish=None) -> dict:
                 "project_snapshot_ref": report["project_snapshot_ref"], "files": {name: _digest(raw) for name, raw in payloads.items()},
                 "source_manifest": report["source_manifest"], "scientific_validation": False}
     manifest_bytes = canonical(manifest).encode("utf-8")
-    if before_publish is not None:
-        before_publish(copy.deepcopy(manifest), copy.deepcopy(report))
-    _require(canonical(manifest).encode("utf-8") == manifest_bytes, "EVIDENCE_CHANGED", "Prepared report manifest changed.")
-    target.mkdir(parents=True, exist_ok=False)
-    for name, raw in {**payloads, "manifest.json": manifest_bytes}.items():
-        with (target / name).open("xb") as stream:
-            stream.write(raw)
+
+    def check_publication():
+        if before_publish is not None:
+            before_publish(copy.deepcopy(manifest), copy.deepcopy(report))
+        _require(canonical(manifest).encode("utf-8") == manifest_bytes, "EVIDENCE_CHANGED", "Prepared report manifest changed.")
+
+    def write_bundle(directory):
+        directory.mkdir(parents=True, exist_ok=False)
+        for name, raw in {**payloads, "manifest.json": manifest_bytes}.items():
+            with (directory / name).open("xb") as stream:
+                stream.write(raw)
+
+    if atomic:
+        with TemporaryDirectory(prefix=".pending-report-", dir=target.parent) as scratch:
+            staged = Path(scratch) / "report"
+            write_bundle(staged)
+            check_publication()
+            _require(not safe_path(target).exists(), "OUTPUT_OVERLAP", "The original report location was occupied before publication.")
+            staged.rename(target)
+    else:
+        check_publication()
+        write_bundle(target)
     return manifest
 
 

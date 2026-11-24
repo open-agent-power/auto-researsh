@@ -192,6 +192,48 @@ class LocalResearchStartTests(unittest.TestCase):
         self.post("research-start", {**body, "request_id": confirm["request_id"]}, code=409, error="IDEMPOTENCY_CONFLICT")
         self.assertEqual(len(self.manager.describe()["projects"]), 2)
 
+    def test_extended_study_responds_to_actual_profile_and_preserves_the_source_goal(self):
+        for label, csv, expected in [
+            ("zeros", "id,batch,x,y\na,G,0,1\nb,G,2,0\n", ["data.tabular-quality-audit", "data.grouped-quality-profile", "research.source-selection"]),
+            ("clean", "id,batch,x,y\na,G,1,1\nb,G,2,3\n", ["data.tabular-quality-audit", "research.source-selection"]),
+        ]:
+            with self.subTest(label):
+                packet, _ = self.capture(csv)
+                body = self.body("observe-" + label, raw=canonical(packet).encode())
+                body["question"] = "Where do the zeros concentrate by batch, and what does the original record say?"
+                body["authorization"].update(max_actions=5, max_tool_calls=3)
+                body["authorization"]["allowed_methods"].append("data.grouped-quality-profile")
+                result = self.post("research-start", body)
+                batch = result["batch"]
+                self.assertEqual([s["method_id"] for s in batch["steps"]], expected)
+                self.assertEqual(batch["stop"]["code"], "RESEARCH_CHECKS_COMPLETE")
+                self.assertEqual(batch["outcome"]["status"], "checkpoint")
+                self.assertEqual(batch["usage"]["evidence_reads"], 1)
+                for prior, step in zip(batch["steps"], batch["steps"][1:]):
+                    self.assertEqual(step["plan_update"]["based_on_action_id"], prior["response"]["result"]["child"]["id"])
+                replay = self.post("research-start-resume", {"request_id": body["request_id"]})
+                self.assertEqual(replay, {**result, "replayed": True})
+
+    def test_study_checks_only_the_metric_and_scope_asked_about(self):
+        from autoresearch import workbench_study_plan as planner
+
+        source = {"section": "19.01", "archive_url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-17/CFR-2025-title17-vol1.xml"}
+        for question, expected in (
+                ("Is § 19.01 marked Reserved?", True),
+                ("In the 2025 GovInfo CFR Title 17 Volume 1, what heading does § 19.01 show and in which group are zero direct paragraph counts concentrated?", True),
+                ("在2025年GovInfo CFR第17篇第1卷中，第19.01条是否标为保留？", True),
+                ("第19.01条是否标为保留，并且直接段落计数为零的条目集中在哪些组别？", True),
+                ("How many sections are marked reserved, including § 19.01?", False),
+                ("Is § 19.01 marked Reserved, and how many other sections are reserved?", False),
+                ("第19.01条是否标为保留，并且全卷还有多少个保留条目？", False)):
+            with self.subTest(question=question):
+                self.assertEqual(planner._structural_scope(question, source), expected)
+        audit = {"profile": {"numeric_columns": [{"name": "paragraph_count", "counts": {"zero": 0, "empty": 2}},
+                                                  {"name": "table_count", "counts": {"zero": 6}}]}}
+        self.assertFalse(planner._has_group_event(audit, "Where do direct paragraph-count zeros concentrate?"))
+        self.assertFalse(planner._has_group_event(audit, "直接段落计数为零的条目集中在哪些组别？"))
+        self.assertTrue(planner._has_group_event(audit, "Where do table-count zeros concentrate?"))
+
     def test_unscoped_grouped_feedback_executes_and_preserves_open_questions(self):
         body = self.body("group-zeros", with_evidence=False)
         body["knowledge_scope"] = None

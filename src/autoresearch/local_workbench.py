@@ -26,7 +26,9 @@ from .research_project import ResearchProject, safe_path, write_bytes_once, code
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
 from . import workbench_research_library as research_library
+from . import project_private_oks as private_oks
 from . import workbench_research_supply as research_supply
+from . import workbench_research_delivery as research_delivery
 from . import m4_transport, matbench_citrine, matbench_original_locator, matbench_steels_adapter
 
 MAX_PROJECTS = 32
@@ -81,7 +83,7 @@ def recipe_batch_code_identity():
     return fingerprint({"workbench": batch_code_identity(),
                         "recipe_policy": hashlib.sha256(Path(recipe_batch.__file__).read_bytes()).hexdigest(),
                         "material_locator": {Path(module.__file__).name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
-                                             for module in (matbench_citrine, matbench_original_locator, research_library)},
+                                             for module in (matbench_citrine, matbench_original_locator, research_library, private_oks, recipe_batch.study_plan, recipe_batch.experiment)},
                         "controller": project_controller.code_identity()})
 
 
@@ -615,6 +617,8 @@ class LocalWorkbench:
                 if any(item["request_id"] == row["id"] for item in pending):
                     continue
                 record = tabular._parse(row["record"].encode("utf-8"))
+                if row["command"] == "export" and record.get("intent", {}).get("delivery_parent") is not None:
+                    continue
                 quality_terminal = row["command"] in ("advance_tabular_quality_feedback", "advance_tabular_quality_feedback_v2") and record["status"] in ("completed", "failed", "waiting", "needs_review", "rejected")
                 if not quality_terminal and record["status"] != "completed" and (row["command"] == "save_plan" or record["status"] != "rejected"):
                     item = {"request_id": row["id"], "command": row["command"], "status": record["status"],
@@ -3190,6 +3194,8 @@ class LocalWorkbench:
         with self._writer():
             with self._connect(readonly=True) as con:
                 _, project = self._project(con, body["project_id"], active=True)
+                _require(not private_oks.is_private_project(con, body["project_id"]), "PROJECT_PRIVATE_SCOPE",
+                         "Hosted model prompts are unavailable for a project containing a private original.")
                 self._no_pending_batch(con, body["project_id"], evidence=True)
                 _require(not self._linked_continuation_plan(con, body["project_id"], body["request_id"]),
                          "OPERATION_INCOMPLETE", "A continuation owns this Host request.")
@@ -3363,6 +3369,8 @@ class LocalWorkbench:
         with self._writer():
             with self._connect(readonly=True) as con:
                 _, project = self._project(con, body["project_id"], active=True)
+                _require(not private_oks.is_private_project(con, body["project_id"]), "PROJECT_PRIVATE_SCOPE",
+                         "Hosted model commands are unavailable for a project containing a private original.")
                 linked = self._linked_continuation_plan(con, body["project_id"], body["request_id"]) if resume else False
                 self._no_pending_batch(con, body["project_id"], evidence=True,
                                        plan_request_id=body["request_id"] if resume else None)
@@ -3548,6 +3556,15 @@ class LocalWorkbench:
             batch.update(comparison_sha256=record["intent"]["comparison_sha256"], knowledge=copy.deepcopy(record.get("knowledge")),
                          usage=recipe_batch.usage(record["steps"], state),
                          remaining_questions=recipe_batch.evidence_requirements(state))
+            if "research_plan" in record:
+                batch["research_plan"] = copy.deepcopy(record["research_plan"])
+                if "outcome" in record:
+                    batch["outcome"] = copy.deepcopy(record["outcome"])
+                for action in state["actions"]:
+                    decision = action.get("next_decision") or {}
+                    for item in decision.get("next_action", {}).get("required_evidence", []):
+                        if item not in batch["remaining_questions"]:
+                            batch["remaining_questions"].append(item)
             if "original_resolution" in record:
                 batch["original_resolution"] = copy.deepcopy(record["original_resolution"])
             if missing_evidence:
@@ -3566,6 +3583,7 @@ class LocalWorkbench:
             record = tabular._parse(row["record"].encode("utf-8"))
             self._check_batch_record(record, row["digest"])
             _require(("mode" in record["body"]) == expect_recipe, "EVIDENCE_CHANGED", "Saved batch type changed.")
+            private_oks.require_active_project(con, record["body"]["project_id"])
             _, project = self._project(con, record["body"]["project_id"])
         state = project.status()
         for step in record["steps"]:
@@ -3635,7 +3653,8 @@ class LocalWorkbench:
             _require(template is not None, "EVIDENCE_CHANGED", "The saved original selection is unresolved.")
             assets = self._deferred_matbench_assets(record)
             source = {**template["source"], "bytes_base64": base64.b64encode(assets.original).decode("ascii")}
-            body = {"evidence": {"sources": [source], "selections": template["selections"],
+            attached = body.get("evidence") or {"sources": [], "selections": []}
+            body = {"evidence": {"sources": [source, *attached["sources"]], "selections": [*template["selections"], *attached["selections"]],
                                  "remaining_questions": template["remaining_questions"]}}
         saved = record.get("inline_evidence")
         if saved is None:
@@ -3737,12 +3756,13 @@ class LocalWorkbench:
         return inline
 
     def start_research(self, body):
-        return self._start_research(body)
+        return research_delivery.finish(self, self._start_research(body))
 
     def start_research_library(self, body, *, catalog):
-        return research_library.start(self, body, catalog=catalog)
+        return research_delivery.finish(self, research_library.start(self, body, catalog=catalog))
 
-    def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False, matbench_assets=None):
+    def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False, matbench_assets=None,
+                        private_assets=None):
         try:
             digest = _body(body, research_start.FIELDS)
             entry = body["source"]
@@ -3758,7 +3778,7 @@ class LocalWorkbench:
         return research_start.start(self, body, digest, raw, prepared,
                                     identity=research_start_boot_identity, max_projects=MAX_PROJECTS,
                                     adaptive_request_id=adaptive_request_id, library=library, writer_held=writer_held,
-                                    matbench_assets=matbench_assets)
+                                    matbench_assets=matbench_assets, private_assets=private_assets)
 
     def research_start_record(self, request_id):
         return research_supply.add_link(self, research_start.read_record(self, request_id))
@@ -3768,7 +3788,7 @@ class LocalWorkbench:
             digest = _body(body, research_supply.FIELDS)
         except ResearchError as error:
             raise research_start.PreflightRejected(error.code, str(error)) from error
-        return research_supply.submit(self, body, digest, identity=research_supply_code_identity)
+        return research_delivery.finish(self, research_supply.submit(self, body, digest, identity=research_supply_code_identity))
 
     def research_supply_record(self, request_id):
         return research_supply.read_record(self, request_id)
@@ -3782,14 +3802,18 @@ class LocalWorkbench:
         adaptive_id = identifier(body["adaptive_request_id"], "adaptive_request_id")
         _require(body["request_id"] != adaptive_id, "INVALID_REQUEST", "The fixed companion needs its own newly confirmed request ID.")
         record = research_start.read_record(self, adaptive_id)
+        _require(research_library.private_source(record["intent"]) is None, "PROJECT_PRIVATE_SCOPE",
+                 "A project-private original cannot be copied into a fixed companion project.")
         original = research_start.original_body(self, record)
-        return self._start_research({**original, "request_id": body["request_id"]}, adaptive_request_id=adaptive_id)
+        result = self._start_research({**original, "request_id": body["request_id"]}, adaptive_request_id=adaptive_id)
+        return research_delivery.finish(self, result)
 
     def resume_research_start(self, body):
         _body(body, ("request_id",))
         record = research_start.read_record(self, body["request_id"])
-        return self._start_research(research_start.original_body(self, record), library=record["intent"].get("library"),
-                                    adaptive_request_id=record["intent"].get("adaptive_request_id"))
+        result = self._start_research(research_start.original_body(self, record), library=record["intent"].get("library"),
+                                      adaptive_request_id=record["intent"].get("adaptive_request_id"))
+        return research_delivery.finish(self, result)
 
     def recipe_batch(self, body):
         return self._run_batch(body, recipe_run=True)
@@ -3809,7 +3833,7 @@ class LocalWorkbench:
         digest = _body(body, fields)
         inline = self._recipe_batch_inputs(body) if recipe_run else None
         _require(type(body["expected_state_version"]) is int and body["expected_state_version"] >= 0
-                 and type(body["max_actions"]) is int and 1 <= body["max_actions"] <= (2 if recipe_run else 8)
+                 and type(body["max_actions"]) is int and 1 <= body["max_actions"] <= (2 if recipe_run and start_request_id is None else 8)
                  and (recipe_run or _text(body["reason"], 4000))
                  and type(body["allowed_methods"]) is list and bool(body["allowed_methods"])
                  and all(type(item) is str for item in body["allowed_methods"])
@@ -3832,15 +3856,22 @@ class LocalWorkbench:
                     _require(old["intent"].get("deferred_matbench") == deferred_matbench, "OPERATION_INCOMPLETE",
                              "Resume this batch with the original study start and its approved source entry.")
                 if deferred_matbench is not None:
-                    _require(recipe_run and start_request_id is not None and body.get("evidence") is None
-                             and body["knowledge_scope"] == {"source_sha256": matbench_citrine.CITRINE_SHA, "document_id": None},
+                    _require(recipe_run and start_request_id is not None,
                              "EVIDENCE_CHANGED", "The approved Matbench archive requires its original study start and source scope.")
-                    _, start_intent = research_start._load(con, start_request_id, linked=True)
+                    start_record, start_intent = research_start._load(con, start_request_id, linked=True)
                     _require(start_intent["project_id"] == body["project_id"] and start_intent["batch_request_id"] == body["request_id"]
                              and start_intent["selection"]["method_id"] == matbench_steels_adapter.TOOL_ID
                              and start_intent.get("deferred_matbench") == deferred_matbench
                              and start_intent["request_sha256"] == deferred_matbench["intake_sha256"],
                              "EVIDENCE_CHANGED", "The approved material sources differ from the original study start.")
+                    if research_library.private_source(start_intent) is not None:
+                        original = research_start.original_body(self, start_record)
+                        _require(body == research_start.batch_body(original, start_intent), "EVIDENCE_CHANGED",
+                                 "The private source or original material scope differs from the sealed study.")
+                    else:
+                        _require(body.get("evidence") is None and body["knowledge_scope"] == {
+                            "source_sha256": matbench_citrine.CITRINE_SHA, "document_id": None}, "EVIDENCE_CHANGED",
+                            "Use the exact approved Matbench original source scope.")
                 self._no_pending_batch(con, body["project_id"], body["request_id"], evidence=True, start_request_id=start_request_id)
                 state = project.status()
                 if old is None:
@@ -3871,12 +3902,19 @@ class LocalWorkbench:
                         runtime = {key: intent[key] for key in ("project_code_identity", "controller_code_identity", "batch_code_identity")}
                         if deferred_matbench is not None:
                             intent["deferred_matbench"] = copy.deepcopy(deferred_matbench)
-                        intent["comparison_sha256"] = recipe_batch.comparison(project, state, body, inline, runtime=runtime,
-                                                                              deferred_matbench=deferred_matbench)
+                        intent["comparison_sha256"] = None if private_oks.is_private_project(con, state["id"]) else recipe_batch.comparison(
+                            project, state, body, inline, runtime=runtime, deferred_matbench=deferred_matbench)
                         _require(expected_comparison_sha256 is None or intent["comparison_sha256"] == expected_comparison_sha256,
                                  "COMPARISON_INPUT_MISMATCH", "The fixed project has different inputs or starting limits from the adaptive study.")
                     record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent, batch_owner=start_request_id)
                     record.update(schema_version="local-workbench-batch-v1", body=copy.deepcopy(body), steps=[])
+                    if recipe_run and start_request_id is not None and (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)):
+                        _, accepted_start = research_start._load(con, start_request_id, linked=True)
+                        library = accepted_start.get("library")
+                        if library is None and accepted_start.get("adaptive_request_id"):
+                            _, original_start = research_start._load(con, accepted_start["adaptive_request_id"], linked=True)
+                            library = original_start.get("library")
+                        record["research_plan"] = recipe_batch.study_plan.create(body, state, (library or {}).get("resolution"))
                     self._seal_batch(record); self._save(con, body["request_id"], record)
                 else:
                     record = old
@@ -3939,11 +3977,33 @@ class LocalWorkbench:
                     if recipe_run:
                         if pending_evidence:
                             state = self._register_recipe_batch_evidence(project, state, record)
+                        if "research_plan" in record and recipe_batch.experiment.is_active(state) and body["mode"] == "adaptive":
+                            record["outcome"] = recipe_batch.experiment.outcome(state)
+                            if record["outcome"]["status"] == "checks_complete":
+                                decision = recipe_batch.experiment.choose_step(state, record, {"conditions": []})
+                                if isinstance(decision, dict) and decision["status"] == "completed":
+                                    record["knowledge"] = recipe_batch.lookup(project, state, record)
+                                    return self._finish_batch(record, state, decision["status"], decision["code"],
+                                                              decision["reason"], replayed=old is not None)
+                        elif "research_plan" in record:
+                            outcome = recipe_batch.study_plan.assessment(state, record, recipe_batch.allowed_sources(record))
+                            if outcome is not None:
+                                recipe_batch.study_plan.add_catalog_labels(project, state, outcome)
+                                record["outcome"] = outcome
+                                answered = outcome["status"] == "answered"
+                                record["knowledge"] = recipe_batch.lookup(project, state, record)
+                                return self._finish_batch(record, state, "completed",
+                                    "RESEARCH_OBJECTIVE_MET" if answered else "RESEARCH_CHECKS_COMPLETE",
+                                    "The registered structural question is answered by the original records." if answered
+                                    else "The supported checks are complete. Review the outstanding research questions.",
+                                    replayed=old is not None)
                         if len(record["steps"]) >= body["max_actions"]:
                             record["knowledge"] = recipe_batch.lookup(project, state, record)
                             return self._finish_batch(record, state, "completed", "ACTION_LIMIT", "The authorized actions completed.", replayed=old is not None)
                         plan, state, stop = self._plan_recipe_batch(project, controller, state, record)
                         if stop is not None:
+                            if "outcome" in stop:
+                                record["outcome"] = stop.pop("outcome")
                             return self._finish_batch(record, state, replayed=old is not None, **stop)
                     else:
                         plan = controller.next()
@@ -3975,6 +4035,10 @@ class LocalWorkbench:
                         if recipe_run:
                             record["steps"][-1].update(reason=plan["reason"], knowledge=copy.deepcopy(record["knowledge"]),
                                                       based_on_action_id=plan["based_on_action_id"])
+                            if "research_plan" in record:
+                                record["steps"][-1]["plan_update"] = {"ordinal": ordinal, "method_id": method,
+                                    "reason": plan["reason"], "based_on_action_id": plan["based_on_action_id"],
+                                    "snapshot_ref": plan["snapshot_ref"]}
                         else:
                             record["steps"][-1]["effective_recipe_revision"] = plan["decision"]["policy_ref"]["revision"]
                     self._save_batch(record)
@@ -4000,6 +4064,7 @@ class LocalWorkbench:
             _require(row is not None, "ARTIFACT_NOT_FOUND", "No saved research continuation matches this request ID.")
             record = tabular._parse(row["record"].encode("utf-8"))
             self._check_continuation(record, row["digest"])
+            private_oks.require_active_project(con, record["intent"]["project_id"])
             self._project(con, record["intent"]["project_id"])
         return copy.deepcopy(record["result"])
 
@@ -4326,6 +4391,10 @@ class LocalWorkbench:
             with self._connect() as con:
                 old = self._old(con, body, digest)
                 _, project = self._project(con, body["project_id"], active=old is None or old["status"] != "completed")
+                private_oks.require_active_project(con, body["project_id"])
+                _require((body["plan_mode"] == "reuse" and body["execution_mode"] == "rules")
+                         or not private_oks.is_private_project(con, body["project_id"]), "PROJECT_PRIVATE_SCOPE",
+                         "Private projects can reuse local plans with rule-based execution.")
                 if old is not None:
                     self._check_continuation(old, digest)
                     if old["status"] == "completed":
@@ -4433,6 +4502,7 @@ class LocalWorkbench:
             _require(row is not None, "ARTIFACT_NOT_FOUND", "No saved staged continuation matches this ID.")
             record = tabular._parse(row["record"].encode("utf-8"))
             self._check_staged_continuation(record, row["digest"])
+            private_oks.require_active_project(con, record["body"]["project_id"])
         return copy.deepcopy(record)
 
     def _save_staged_continuation(self, record):
@@ -4911,24 +4981,34 @@ class LocalWorkbench:
                 "manager_source_identity": _EXPORT_BOOT_IDENTITY}
 
     @staticmethod
-    def _pending_export(con, project_id, own_id):
+    def _pending_export(con, project_id, own_id, *, delivery_snapshot=None):
         for row in con.execute("SELECT id,record FROM requests WHERE command='export'"):
             previous = tabular._parse(row["record"].encode("utf-8"))
+            intent = previous.get("intent", {})
             _require(row["id"] == own_id or previous.get("status") == "completed"
-                     or previous.get("intent", {}).get("project_id") != project_id,
+                     or intent.get("project_id") != project_id
+                     or (delivery_snapshot is not None and intent.get("delivery_parent") is not None
+                         and intent.get("snapshot_ref") != delivery_snapshot),
                      "OPERATION_INCOMPLETE", "Reconcile the original report request before submitting another export.")
 
-    def _recover_export(self, con, body, digest, record, project, staged_parent):
+    def _recover_export(self, con, body, digest, record, project, staged_parent, *, delivery_parent=None):
         intent = record.get("intent") or {}
+        fields = {"project_id", "snapshot_ref", "state_version", "report_slot", "request_sha256", "recovery_version",
+                  "run_id", "project_code_identity", "source_sha256", "source_snapshot_sha256", "host_model_snapshot_sha256",
+                  "staged_parent", "generator_source_identity", "exporter_code_identity", "manager_source_identity"}
+        prepared = intent.get("prepared_manifest_sha256")
+        if delivery_parent is not None:
+            fields.add("delivery_parent")
+        if delivery_parent is None or prepared is not None:
+            fields.add("prepared_manifest_sha256")
         _require(record.get("status") in {"preparing", "incomplete"}
-                 and type(intent) is dict and set(intent) == {"project_id", "snapshot_ref", "state_version", "report_slot", "request_sha256",
-                     "recovery_version", "run_id", "project_code_identity", "source_sha256", "source_snapshot_sha256", "host_model_snapshot_sha256",
-                     "staged_parent", "generator_source_identity", "exporter_code_identity", "manager_source_identity", "prepared_manifest_sha256"}
+                 and type(intent) is dict and set(intent) == fields
                  and intent.get("recovery_version") == "local-export-recovery-v1"
                  and intent.get("request_sha256") == digest and intent.get("report_slot") == digest
                  and intent.get("project_id") == body["project_id"] and intent.get("state_version") == body["expected_state_version"]
-                 and intent.get("staged_parent") == staged_parent and type(intent.get("prepared_manifest_sha256")) is str
-                 and re.fullmatch(r"[a-f0-9]{64}", intent["prepared_manifest_sha256"]) is not None,
+                 and intent.get("staged_parent") == staged_parent and intent.get("delivery_parent") == delivery_parent
+                 and (delivery_parent is not None and prepared is None
+                      or type(prepared) is str and re.fullmatch(r"[a-f0-9]{64}", prepared) is not None),
                  "OPERATION_INCOMPLETE", "The original report has no recoverable prepublication identity.")
         state = project.status()
         source_identity = self._export_source_identity(state)
@@ -4941,6 +5021,10 @@ class LocalWorkbench:
                  and host_model_snapshot_sha256(project.root) == intent["host_model_snapshot_sha256"],
                  "EVIDENCE_CHANGED", "The original report source, project or Host snapshot changed.")
         root = safe_path(self.root / "reports" / digest)
+        if delivery_parent is not None and not root.exists():
+            # Native delivery publishes the entire directory atomically. Before
+            # publication only its exact frozen input may prepare it again.
+            return None
         try:
             _require(root.is_dir() and {path.name for path in root.iterdir()} == {"manifest.json", "report.json", "report.md", "report.pdf", "input.json"},
                      "EVIDENCE_CHANGED", "The original report directory is incomplete or contains extra entries.")
@@ -4991,13 +5075,31 @@ class LocalWorkbench:
         con.execute("UPDATE projects SET report=? WHERE id=?", (digest, body["project_id"]))
         return dict(response, replayed=True)
 
-    def _export(self, body, *, staged_parent=None):
+    def _accept_report(self, con, project, state, body, digest, *, staged_parent=None, delivery_parent=None):
+        identity = self._export_source_identity(state)
+        host_identity = host_model_snapshot_sha256(project.root)
+        _require(project.status()["snapshot_ref"] == state["snapshot_ref"], "STALE_STATE", "Project changed before report intent was accepted.")
+        intent = {"project_id": state["id"], "snapshot_ref": state["snapshot_ref"],
+                  "state_version": state["state_version"], "report_slot": digest, "request_sha256": digest,
+                  "recovery_version": "local-export-recovery-v1", "run_id": state["run_id"],
+                  "project_code_identity": state["code_identity"], "source_sha256": state["registration"]["source_sha256"],
+                  "source_snapshot_sha256": state["source_snapshot_sha256"], "host_model_snapshot_sha256": host_identity,
+                  "staged_parent": staged_parent, **identity}
+        if delivery_parent is not None:
+            intent["delivery_parent"] = delivery_parent
+        return self._accept(con, body, digest, "export", intent)
+
+    def _export(self, body, *, staged_parent=None, delivery_parent=None):
         digest = _body(body, ("request_id", "project_id", "expected_state_version"))
         _require(type(body["expected_state_version"]) is int and body["expected_state_version"] >= 0,
                  "INVALID_REQUEST", "An exact saved state version is required.")
         with self._writer():
             with self._connect() as con:
                 _, project = self._project(con, body["project_id"], active=True)
+                delivery = None
+                if delivery_parent is not None:
+                    state = project.status()
+                    delivery = research_delivery.authorize_export(con, delivery_parent, body, state)
                 if staged_parent is not None:
                     row = con.execute("SELECT digest,record FROM requests WHERE id=? AND command='continue_staged'", (staged_parent,)).fetchone()
                     _require(row is not None, "EVIDENCE_CHANGED", "The original staged authorization is unavailable.")
@@ -5014,26 +5116,25 @@ class LocalWorkbench:
                              "EVIDENCE_CHANGED", "Report request differs from the frozen staged authorization.")
                 self._no_pending_batch(con, body["project_id"], staged_parent, evidence=True)
                 old = self._old(con, body, digest)
+                _require((old or {}).get("intent", {}).get("delivery_parent") == delivery_parent,
+                         "IDEMPOTENCY_CONFLICT", "Use the original owner to resume this research delivery report.")
                 if old is not None and old["status"] == "completed":
                     response = self._completed(old)
                     self._verify_report(digest, response["manifest"])
                     return response
-                self._pending_export(con, body["project_id"], body["request_id"])
+                self._pending_export(con, body["project_id"], body["request_id"],
+                                     delivery_snapshot=delivery["snapshot_ref"] if delivery else None)
                 if old is not None:
                     row = con.execute("SELECT command FROM requests WHERE id=?", (body["request_id"],)).fetchone()
                     _require(row is not None and row["command"] == "export", "EVIDENCE_CHANGED", "The original manager command changed.")
-                    return self._recover_export(con, body, digest, old, project, staged_parent)
+                    recovered = self._recover_export(con, body, digest, old, project, staged_parent, delivery_parent=delivery_parent)
+                    if recovered is not None:
+                        return recovered
                 state = project.status()
                 _require(state["state_version"] == body["expected_state_version"], "STALE_STATE", "Reload the current project before exporting.")
                 identity = self._export_source_identity(state)
-                host_identity = host_model_snapshot_sha256(project.root)
-                _require(project.status()["snapshot_ref"] == state["snapshot_ref"], "STALE_STATE", "Project changed before report intent was accepted.")
-                record = self._accept(con, body, digest, "export", {"project_id": state["id"], "snapshot_ref": state["snapshot_ref"],
-                    "state_version": state["state_version"], "report_slot": digest, "request_sha256": digest,
-                    "recovery_version": "local-export-recovery-v1", "run_id": state["run_id"],
-                    "project_code_identity": state["code_identity"], "source_sha256": state["registration"]["source_sha256"],
-                    "source_snapshot_sha256": state["source_snapshot_sha256"], "host_model_snapshot_sha256": host_identity,
-                    "staged_parent": staged_parent, **identity})
+                record = old if old is not None else self._accept_report(con, project, state, body, digest, staged_parent=staged_parent)
+                host_identity = record["intent"]["host_model_snapshot_sha256"]
             try:
                 # Lazy import avoids the read-only report/workbench module dependency cycle.
                 from .project_report import export_report
@@ -5057,12 +5158,16 @@ class LocalWorkbench:
                         _require(original["phase"] == "report" and original["steps"]["report"]["body"] == body,
                                  "EVIDENCE_CHANGED", "The original staged report authorization changed.")
                     original_record = copy.deepcopy(record)
-                    record["intent"]["prepared_manifest_sha256"] = hashlib.sha256(canonical(manifest).encode("utf-8")).hexdigest()
+                    prepared_sha = hashlib.sha256(canonical(manifest).encode("utf-8")).hexdigest()
+                    _require(record["intent"].get("prepared_manifest_sha256", prepared_sha) == prepared_sha,
+                             "EVIDENCE_CHANGED", "The original prepared report bytes differ.")
+                    record["intent"]["prepared_manifest_sha256"] = prepared_sha
                     with self._connect() as publish_con:
                         updated = publish_con.execute("UPDATE requests SET record=? WHERE id=? AND digest=? AND record=?",
                             (canonical(record), body["request_id"], digest, canonical(original_record)))
                         _require(updated.rowcount == 1, "EVIDENCE_CHANGED", "The original report intent changed before publication.")
-                manifest = export_report(workspace=project.root, output=output, before_publish=before_publish)
+                options = {"atomic": True} if delivery_parent is not None else {}
+                manifest = export_report(workspace=project.root, output=output, before_publish=before_publish, **options)
                 _require(manifest["project_id"] == state["id"] and manifest["project_snapshot_ref"] == state["snapshot_ref"],
                          "STALE_STATE", "Project changed while exporting; the output was retained.")
                 _require(hashlib.sha256(canonical(manifest).encode("utf-8")).hexdigest() == record["intent"].get("prepared_manifest_sha256"),
@@ -5074,6 +5179,7 @@ class LocalWorkbench:
                          "STALE_STATE", "Project or host-model requests changed before report publication; output was retained.")
                 response = self._response("export", body["request_id"], state["id"], status="exported", manifest=manifest)
                 record.update(status="completed", result=response)
+                record.pop("failure", None)
                 with self._connect() as con:
                     con.execute("UPDATE projects SET report=? WHERE id=?", (digest, state["id"]))
                     self._save(con, body["request_id"], record)

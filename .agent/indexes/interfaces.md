@@ -232,3 +232,5 @@ S039新增`advance-delegated-batch`：最多2selection及可选1个原Host plan 
 - 同源工作台 `POST /api/local-workbench/research-start` 核验一个密封资料包并选择获准的首个配方。原请求 GET 与按 ID 恢复沿原合作式项目锁、配方批次和额度。 [开始研究接口](../../docs/local-workbench.md#从已核验资料包启动研究)
 
 - `POST /api/local-workbench/research-start-compare` 单独确认固定伴随项目，从原受理请求复用输入和额度并核起始摘要。自主臂 GET 通过 `comparison_request_id` 回接唯一伴随记录。 [固定对照入口](../../docs/local-workbench.md#同原件和额度的固定对照)
+
+- 原生起研和补证在稳定停点以 `result.delivery` 回读原项目报告状态。固定文件名的 `GET /api/local-workbench/research-delivery/<原请求 ID>/<文件名>` 只向所属活动项目提供已封存阶段。 [自动交付接口](../../docs/local-workbench.md#自动交付已保存的研究阶段)

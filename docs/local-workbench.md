@@ -1,5 +1,17 @@
 # 本地研究工作台
 
+## 从一个课题运行到报告
+
+在已有本机 OKS 0.6.23 的机器上，下面两条 Linux 命令从空目录建立公开资料索引并启动工作台。环境需安装本仓库的 `sources,reports` 依赖。将 `OKS_EXE` 指向现有启动器。首次安装 OKS 可在独立虚拟环境运行 `python -m pip install 'git+https://github.com/open-agent-power/open-knowledge-studio.git@300f507b6e5594f1a2d30d1307f23a249dca0d35#subdirectory=cli'`。清单绑定本机启动器和配方卡哈希。
+
+```bash
+python scripts/prepare_govinfo_public_catalog.py --output runs/research-library --oks "$OKS_EXE"
+python scripts/serve_local_workbench.py --root runs/my-research-workbench --port 18791 --enable-local-actions --research-catalog runs/research-library/catalog.json --oks-executable "$OKS_EXE"
+```
+
+打开总览中的「从问题和资料开始研究」，选按课题检索。可直接输入「第19.01条是否标为保留，并且直接段落计数为零的条目集中在哪些组别？」。只有清单和卡片的新目录需要勾选摄取官方原件一次。可附一份本机 UTF-8 私密说明并指定相关行。允许表格质量检查、分组和原件读取，设三次工具、两次原件读取及最多五项行动。提交后即可看到每个实际行动、所依据的前序结果、原文出处以及交付的五个文件。含私密材料的报告和复现输入应按项目私密资料处理。重启时保留同一工作台目录和请求 ID。 [完整实测](project/workbuddy/research-loop-20261124.md)
+
+
 研究页“模型建议与原请求”内可展开[当前方法的额度消耗](method-budget-costs.md)，模型CLI关闭仍可读。表中需求与剩余额度分别保存，0为不消耗，未知拟合需先绑定可用设计；历史请求显示自己的封存值，未捕获成本时明确保留缺失，不用当前值回填。
 
 知识空间的[历史方法案例](project-experience.md)可显式导入另一项目的受控快照，并在本项目撤回或恢复。页首“阅读或导入历史方法案例”直达该节；方法条件、原协议及本地历史先以可读摘要展示，完整JSON另行展开。它不启动模型、执行研究或增加额度。
@@ -510,3 +522,11 @@ Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py pro
 原等待授权可受理一次补交。原 `research-start/<request_id>.json` 会带 `supply_request_id`，保存的运行结果继续按原快照读取。`GET /api/local-workbench/research-start-supply/<request_id>.json` 返回补交状态；`POST /api/local-workbench/research-start-supply-resume` 只需原补交 `request_id`。项目已变化、SHA 不符或没有剩余原件读取授权时，提交不会产生补交意图。有运行结果待核时，原请求停在 `EXECUTION_UNKNOWN`，使用原记录对账。
 
 Matbench 原项目处于上述等待状态时，可以先调用 `POST /api/local-workbench/research-start-supply-preview`。输入只含 `adaptive_request_id`、`original_base64` 和 `companion_base64`，分别对应完整 Citrine v3 与 Figshare companion。服务从活跃项目的封存首轮工件定位最大误差的原件。`selection_ready` 提供 `evidence_template`，其中 `source` 带来源字段，`selections` 带唯一选区，`remaining_questions` 保留待证点。将原件字节合入 `source.bytes_base64` 后，组成普通补交格式。多重或缺失匹配维持 `waiting`。预览只读原回执、工件与输入，实际原件读取继续走原授权的补交流程。 [定位及实测](project/workbuddy/p3-matbench-original-locator-20261123.md)
+
+### 自动交付已保存的研究阶段
+
+新启动或补交的原生研究在已提交实际行动后到达稳定停点，工作台自动在原项目快照生成报告。原授权的工具、原件和拟合用量保持一致。已执行到行动上限、待证、阶段核对和有明确目标达成记录的停点分别显示。导出可用状态另行保存。
+
+`result.delivery` 提供保存的研究停点、项目和快照、原导出请求 ID、可下载文件及其字节数和 SHA-256。`research-result.json` 保存停止原因、已做行动、原件出处、尚待处理的问题及当次计划与结论字段。报告发布后，成果页可直接下载既有 PDF、Markdown、报告 JSON 和复现输入。原请求的阶段文件可用 `GET /api/local-workbench/research-delivery/<原请求 ID>/<固定文件名>` 在所属活动项目中读取。补证后仍可回看原阶段，两阶段各自绑定原快照。
+
+报告中断可用同一 `research-start-resume` 或 `research-start-supply-resume` 请求核对并继续。已发布的报告按原字节恢复。仍在准备阶段的原导出使用封存快照与原 ID，研究行动不重新执行。已有未登记交付的研究记录继续按原方式读取。

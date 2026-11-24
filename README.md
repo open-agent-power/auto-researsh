@@ -4,6 +4,10 @@
 
 本机已用同一份资料库分别完成 GovInfo 和 Matbench 两轮研究。Matbench 从公开预测计算最大误差，再定位 Citrine 原始归档。两臂同预算对照得到相同字段。AgentArts 中国站已有 GovInfo 两轮实跑，材料案例的平台调用和回流待验。 [双领域回执](docs/project/workbuddy/p4-multidomain-handoff-20261123.md) · [平台记录](docs/project/workbuddy/agentarts-title17-20261122.md) · [核心计划](docs/project/workbuddy/continuous-plan.md)
 
+公开法规课题已从一次提交直接完成公开摄取、项目私密原文读取、按数据结果分组追查和自动交付。一个独立的 UCI 预测实验实际训练了模型，并根据首轮结果按年份重新验证。 [实测及项目回执](docs/project/workbuddy/research-loop-20261124.md)
+
+想直接运行「课题和预算 → 公开与私密资料 → 实验 → 报告」，从[冷目录启动与实跑示例](docs/local-workbench.md#从一个课题运行到报告)进入。
+
 ## 第一次打开工作台
 
 在已克隆的仓库根目录，用 Python 3.11 或更高版本。以下为 Linux 命令。工作台启动时会加载 HDF5 来源依赖，首次安装选择 `sources`。若还需生成 PDF 或解析 PDF，安装 `.[sources,reports]`。

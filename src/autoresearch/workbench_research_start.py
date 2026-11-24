@@ -8,6 +8,8 @@ import tempfile
 
 from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import method_registry as registry, grouped_quality_adapter as grouped
+from . import workbench_prediction_experiment as prediction_experiment
+from . import project_private_oks as private_oks
 from . import m4_hourly_adapter as m4, m4_transport
 from . import workbench_recipe_batch as recipe_batch, workbench_research_library as library_start
 from .contracts import ResearchError, canonical, fingerprint, identifier
@@ -24,7 +26,7 @@ MAX_START_BYTES = 12 * 1024 * 1024
 M4_SCHEMA = "m4-hourly-source-v1"
 ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench, hmda.SOURCE_SCHEMA: hmda,
           M4_SCHEMA: m4}
-TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, m4.TOOL_ID, grouped.TOOL_ID, registry.SOURCE}
+TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, m4.TOOL_ID, grouped.TOOL_ID, registry.NUMERIC, *registry.RIDGE, "data.prediction-negative-control", registry.SOURCE}
 READ_LIMIT = 8
 
 
@@ -34,7 +36,7 @@ class PreflightRejected(ResearchError):
 
 def discovery():
     return {"enabled": True, "compare_enabled": True, "max_packet_bytes": MAX_PACKET_BYTES, "max_request_bytes": MAX_START_BYTES,
-            "max_question_chars": 512, "max_tool_calls": 8, "max_evidence_reads": READ_LIMIT, "max_actions": 2,
+            "max_question_chars": 512, "max_tool_calls": 8, "max_evidence_reads": READ_LIMIT, "max_actions": 8, "max_fit_attempts": 40,
             "allowed_methods": sorted(TOOLS), "source_schemas": sorted(ROUTES),
             "source_encodings": {M4_SCHEMA: m4_transport.ENCODING}}
 
@@ -73,11 +75,11 @@ def select_source(raw, expected_sha256, *, encoding=None):
 
 def validate_grant(grant):
     fields = {"budget_ref", "max_tool_calls", "max_evidence_reads", "max_actions", "allowed_methods"}
-    require(type(grant) is dict and set(grant) == fields, "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
+    require(type(grant) is dict and fields <= set(grant) <= fields | {"max_fit_attempts"}, "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
     lineage, allowed = grant["budget_ref"], grant["allowed_methods"]
     require(type(lineage) is str and 1 <= len(lineage) <= 500 and lineage.strip() and "\x00" not in lineage
             and _int(grant["max_tool_calls"], 1, 8) and _int(grant["max_evidence_reads"], 0, READ_LIMIT)
-            and _int(grant["max_actions"], 1, 2) and type(allowed) is list and 1 <= len(allowed) <= len(TOOLS)
+            and _int(grant["max_actions"], 1, 8) and _int(grant.get("max_fit_attempts", 0), 0, 40) and type(allowed) is list and 1 <= len(allowed) <= len(TOOLS)
             and all(type(item) is str for item in allowed) and len(allowed) == len(set(allowed)),
             "INVALID_REQUEST", "Provide one bounded tool pool and cumulative budget for the fresh project.")
     require(set(allowed) <= TOOLS, "METHOD_NOT_SUPPORTED", "Use only reviewed fresh-start tools.")
@@ -274,6 +276,10 @@ def _project_for_intent(manager, intent, body):
                 staged.limit_evidence_budget(request_id="research-start-budget-" + digest[:32],
                     expected_limit=READ_LIMIT, new_limit=grant["max_evidence_reads"], expected_state_version=state["state_version"],
                     reason="Apply the source-read allowance supplied with the original fresh-project authorization.")
+            if "prediction_experiment" in selected:
+                prediction_experiment.bind(staged, selected["prediction_experiment"], digest)
+            if library_start.private_source(intent) is not None:
+                staged.root.chmod(0o700)
             staged.root.rename(target)
     project = ResearchProject(target)
     _read_source(safe_path(project.root / "source.json"), selected)
@@ -294,7 +300,8 @@ def _check_completed(manager, record, intent):
             and result.get("selection") == intent["selection"] and result.get("authorization") == intent["authorization"]
             and result.get("batch_request_id") == intent["batch_request_id"]
             and result.get("adaptive_request_id") == intent.get("adaptive_request_id")
-            and result.get("library") == (intent.get("library") or {}).get("resolution"),
+            and result.get("library") == (intent.get("library") or {}).get("resolution")
+            and result.get("private_source") == library_start.private_source(intent),
             "EVIDENCE_CHANGED", "The saved study receipt differs from its start authorization.")
     try:
         with manager._connect(readonly=True) as con:
@@ -317,6 +324,10 @@ def _check_completed(manager, record, intent):
 def prepare(manager, body, digest, raw):
     selected, verified = select_source(raw, body["source"]["sha256"], encoding=body["source"].get("encoding"))
     grant = authorize(body, selected)
+    if selected["method_id"] == tabular.TOOL_ID:
+        design = prediction_experiment.plan(body["question"], grant, verified)
+        if design is not None:
+            selected["prediction_experiment"] = design
     steel_folds = verified["steel_folds"] if selected["method_id"] == matbench.TOOL_ID else None
     resolved = _hmda_followup(body, verified, grant) if selected["method_id"] == hmda.TOOL_ID else body
     batch_id = "research-start-batch-" + digest[:32]
@@ -331,6 +342,8 @@ def prepare(manager, body, digest, raw):
 
 def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, grant):
     parent, intent = _load(con, adaptive_request_id)
+    require(library_start.private_source(intent) is None, "PROJECT_PRIVATE_SCOPE",
+            "A project-private original cannot be copied into a fixed companion project.")
     result = parent.get("result") or {}
     batch = result.get("batch") or {}
     expected = batch.get("comparison_sha256")
@@ -350,7 +363,7 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
 
 
 def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None,
-          library=None, writer_held=False, matbench_assets=None):
+          library=None, writer_held=False, matbench_assets=None, private_assets=None):
     selected, grant, original, steel_folds, resolved = prepared
     request_id = body["request_id"]
     batch_id = "research-start-batch-" + digest[:32]
@@ -360,12 +373,16 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
         library_start.validate_metadata(library, request_id=request_id, question=body["question"], selected=selected)
         library_start.check_original(body, library)
     matbench_library = library_start.matbench_library(library)
+    private = (library or {}).get("private_source")
+    require(private_assets is None or (private is not None and private_assets.receipt == private),
+            "EVIDENCE_CHANGED", "The private capture must bind the reviewed library attachment.")
     require(matbench_assets is None or matbench_library, "INVALID_REQUEST", "Only an approved Matbench library may attach these archives.")
     with nullcontext() if writer_held else manager._writer():
         with manager._connect() as con:
             old = manager._old(con, body, digest)
             if old is not None:
                 intent = _validate(old, request_id, digest)
+                private_oks.require_active_project(con, intent["project_id"])
                 require(intent.get("mode", "adaptive") == mode and intent.get("adaptive_request_id") == adaptive_request_id
                         and intent.get("library") == library,
                         "IDEMPOTENCY_CONFLICT", "Use the original adaptive or fixed authorization for this ID.")
@@ -399,9 +416,13 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                     reserve_batch(con, request_id, batch_id)
                 except ResearchError as error:
                     raise PreflightRejected(error.code, str(error)) from error
-                folder.mkdir(parents=True, exist_ok=True)
+                folder.mkdir(mode=0o700 if private is not None else 0o777, parents=True, exist_ok=True)
                 write_bytes_once(safe_path(folder / "source.json"), raw)
                 write_bytes_once(safe_path(folder / "start-request.json"), original)
+                if private is not None:
+                    require(private_assets is not None, "EVIDENCE_CHANGED", "The reviewed private original is unavailable.")
+                    private = private_oks.persist(folder, private_assets)
+                    library = {**library, "private_source": private}
                 if deferred is not None:
                     library_start.persist_matbench_assets(folder, deferred, admitted)
                 intent = {"request_id": request_id, "request_sha256": digest, "question": body["question"],
@@ -422,6 +443,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
             else:
                 record = old
                 _load_deferred_matbench(manager, intent)
+                if private is not None:
+                    private_oks.verify_saved(folder, private)
                 deferred = intent.get("deferred_matbench")
                 require(intent["runtime"] == runtime, "CODE_CHANGED", "An unfinished start requires its original implementation.")
                 require(intent["selection"] == selected and intent["authorization"] == grant
@@ -437,6 +460,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 require(con.execute("SELECT 1 FROM projects WHERE id=? OR slot=?", (state["id"], digest)).fetchone() is None,
                         "WORKBENCH_CHANGED", "The start project's managed slot is already occupied.")
                 con.execute("INSERT INTO projects VALUES(?,?,?,NULL)", (state["id"], body["question"], digest))
+                if private is not None:
+                    private_oks.mark_private_project(con, state["id"], request_id)
                 intent.update(project_id=state["id"], state_version=state["state_version"])
                 record["status"] = "incomplete"
                 _save(manager, con, record)
@@ -455,8 +480,12 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
             result["adaptive_request_id"] = adaptive_request_id
         if library is not None:
             result["library"] = library["resolution"]
+        if private is not None:
+            result["private_source"] = private
         record.update(status="completed" if saved["status"] == "completed" else "incomplete", result=result)
         with manager._connect() as con:
+            from .workbench_research_delivery import enroll
+            enroll(manager, con, record)
             _save(manager, con, record)
         return dict(result, replayed=old is not None)
 
@@ -465,6 +494,7 @@ def read_record(manager, request_id):
     identifier(request_id)
     with manager._connect(readonly=True) as con:
         record, intent = _load(con, request_id)
+        private_oks.require_active_project(con, intent["project_id"])
         _check_links(con, record, intent)
     if "library" in intent:
         original_body(manager, record)
@@ -484,4 +514,7 @@ def original_body(manager, record):
             "EVIDENCE_CHANGED", "The original study intake changed.")
     if "library" in intent:
         library_start.check_original(body, intent["library"])
+        private = library_start.private_source(intent)
+        if private is not None:
+            private_oks.verify_saved(_input_folder(manager, digest), private)
     return body

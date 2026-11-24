@@ -1,4 +1,5 @@
 import { el } from "./dom";
+import { renderResearchDelivery } from "./local-research-delivery";
 import { readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
@@ -54,9 +55,10 @@ export function createLocalResearchSupply(host: Host): {
   switchProject.type = check.type = resume.type = "button";
   const status = el("p", "detail-note"); status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   const open = el("a", "text-button", "查看同项目补证结果和原件 →"); open.href = "#/research?focus=recipe-batch";
-  const actions = el("div", "local-actions"); actions.append(switchProject, check, resume, open); section.append(status, actions);
+  const actions = el("div", "local-actions"), deliveryView = el("div", "research-delivery"); actions.append(switchProject, check, resume, open); section.append(status, deliveryView, actions);
   let binding: Binding = { adaptiveId: "", projectId: "", activeProjectId: "", sourceSha256: "", enabled: false, autoLocate: false };
   let marker = readMarker(), record: Obj | null = null, complete = false, busy = false, checked = false, locked = true, recoverLocked = true, lookedUp = "";
+  let completedReceipt: Obj = {};
   const active = (): boolean => binding.projectId === binding.activeProjectId;
   const forStudy = (): boolean => !!marker && marker.parent === binding.adaptiveId;
   const pending = (): boolean => !!marker && !complete && (!binding.adaptiveId || forStudy());
@@ -80,8 +82,10 @@ export function createLocalResearchSupply(host: Host): {
     switchProject.hidden = active() || pendingHere || complete;
     switchProject.disabled = busy || locked;
     check.hidden = !pendingHere; check.disabled = busy;
-    resume.hidden = !pendingHere || !record || !["preparing", "incomplete"].includes(String(record.status));
+    const retryReport = renderResearchDelivery(deliveryView, completedReceipt, binding.activeProjectId);
+    resume.hidden = !retryReport && (!pendingHere || !record || !["preparing", "incomplete"].includes(String(record.status)));
     resume.disabled = busy || recoverLocked || !active();
+    resume.textContent = retryReport ? "继续生成补证报告" : "继续原补证请求";
     open.hidden = !complete || !active();
     expected.textContent = "使用本项目剩余的一次原件读取。原件 SHA-256 为 " + binding.sourceSha256;
   }
@@ -89,7 +93,7 @@ export function createLocalResearchSupply(host: Host): {
   function accept(receipt: Obj): void {
     if (receipt.request_id !== marker?.id || receipt.adaptive_request_id !== binding.adaptiveId || receipt.project_id !== binding.projectId)
       throw Error("补证回执身份待核对。");
-    complete = true; form.reset(); editor.open = false;
+    completedReceipt = receipt; complete = true; form.reset(); editor.open = false;
     const reads = obj(obj(receipt.batch).usage).evidence_reads;
     status.textContent = receipt.status === "completed" && reads === 1 ? "已在原项目读取补交的原件。"
       : "已保存补证回执，请查看原项目的结果或停点。";
@@ -185,7 +189,7 @@ export function createLocalResearchSupply(host: Host): {
   })(); };
 
   return { element: section, pending, parentId: () => marker?.parent ?? "", update(next, lock, recoverLock) {
-    if (binding.adaptiveId !== next.adaptiveId) { complete = checked = false; record = null; lookedUp = ""; form.reset(); status.textContent = ""; }
+    if (binding.adaptiveId !== next.adaptiveId) { complete = checked = false; completedReceipt = {}; record = null; lookedUp = ""; form.reset(); status.textContent = ""; }
     binding = next; locked = lock; recoverLocked = recoverLock;
     if (isId(next.requestId) && (marker?.parent !== next.adaptiveId || marker.id !== next.requestId)) {
       setMarker({ parent: next.adaptiveId, id: next.requestId, bodySha256: null }); complete = false;

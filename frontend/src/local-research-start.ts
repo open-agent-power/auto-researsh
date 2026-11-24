@@ -1,9 +1,10 @@
 import { el } from "./dom";
 import { createLocalResearchSupply } from "./local-research-supply";
-import { readResearchOriginal, ResearchStartError } from "./research-original";
+import { renderResearchDelivery } from "./local-research-delivery";
+import { readProjectPrivate, readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
-type Marker = { id: string; bodySha256: string | null; comparisonId?: string };
+type Marker = { id: string; bodySha256: string | null; comparisonId?: string; publicFailure?: string };
 export type StartRoute = "research-start" | "research-start-library" | "research-start-resume" | "research-start-compare" | "research-start-supply" | "research-start-supply-resume";
 type Host = {
   command(route: StartRoute, body: Obj): Promise<Obj>;
@@ -26,6 +27,18 @@ const statuses: Record<string, string> = {
   completed: "已保存结果", waiting: "等待所需原件", limit_reached: "达到授权上限", blocked: "当前条件阻断",
   failed: "执行失败", needs_review: "原请求待核查", interrupted: "原运行中断", incomplete: "原运行待接续", preparing: "原请求已登记",
 };
+const publicFailures: Record<string, string> = {
+  GOVINFO_PUBLIC_HTTP_ERROR: "官方归档未返回所需原件。",
+  GOVINFO_PUBLIC_FETCH_UNKNOWN: "未能确认公开原件已完整接收。",
+  GOVINFO_PUBLIC_ARCHIVE_MISMATCH: "官方归档与核准的文件指纹不符。",
+  GOVINFO_PUBLIC_EGRESS_INVALID: "当前网络配置无法访问核准的官方归档。",
+  GOVINFO_PUBLIC_ASSET_CHANGED: "本机公开资料与核准的指纹不符。",
+  GOVINFO_PUBLIC_UNSAFE_CACHE: "当前缓存目录无法保存已核准的公开原件。",
+  GOVINFO_PUBLIC_ENTRY_UNSUPPORTED: "此资料入口不支持公开摄取。",
+};
+function publicFailureMessage(id: string, code: string): string {
+  return (publicFailures[code] ?? "公开资料摄取待核对。") + " 原请求 " + id + "。可用原资料核对同一次摄取。";
+}
 const sourceNames: Record<string, string> = {
   "matbench-steels-published-source-v1": "Matbench 钢材评分包",
   "fairlearn-hmda-saved-source-v1": "Fairlearn HMDA 留出预测包",
@@ -36,8 +49,9 @@ const m4Encoding = "m4-hourly-gzip-base64-v1";
 const matbenchMethod = "materials.matbench-steels-published-score";
 const sourceMethod = "research.source-selection";
 const topicEntry = "@topic";
+const fitMethods = new Set(["data.ridge-random-validation", "data.ridge-group-validation", "data.prediction-negative-control"]);
 const topicHint = "工作台按课题检索已核准的原件和配方。请授权本次研究需要的工具和原件读取。";
-const matbenchHint = "先复算 Matbench 钢材公开预测，再核查 Citrine v3 原件。工具调用和原件读取各至少 1 次，连续行动设为 2。保留五折评分和来源读取两项工具。";
+const matbenchHint = "先复算 Matbench 钢材公开预测，再核查 Citrine v3 原件。工具调用和原件读取各至少 1 次，至少允许 2 次行动。保留五折评分和来源读取两项工具。";
 
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
   const wrapper = el("label", "local-field"); wrapper.append(el("span", "local-label", label), control);
@@ -60,7 +74,9 @@ function readMarker(): Marker | null {
     const id = string(value.id), bodySha256 = value.bodySha256 === null ? null : string(value.bodySha256);
     if (!requestPattern.test(id) || bodySha256 !== null && !hashPattern.test(bodySha256)) return null;
     const comparisonId = string(value.comparisonId);
-    return { id, bodySha256, ...(requestPattern.test(comparisonId) ? { comparisonId } : {}) };
+    const publicFailure = string(value.publicFailure);
+    return { id, bodySha256, ...(requestPattern.test(comparisonId) ? { comparisonId } : {}),
+      ...(Object.hasOwn(publicFailures, publicFailure) ? { publicFailure } : {}) };
   } catch { return null; }
 }
 
@@ -78,12 +94,22 @@ export function createLocalResearchStart(host: Host): {
   const libraryHint = el("p");
   libraryHint.id = "research-start-library-scope"; libraryHint.hidden = true;
   const sourceHint = el("p", "detail-note");
-  const capTools = amount(2, 1), capReads = amount(1, 0), capActions = amount(2, 1);
+  const capTools = amount(2, 1), capReads = amount(1, 0), capActions = amount(2, 1), fitLimit = amount(0, 0);
+  const fitField = field("本地拟合次数上限", fitLimit, "验证的每折各使用一次标准化拟合和一次 Ridge 拟合。");
+  const privateFile = el("input"); privateFile.type = "file"; privateFile.accept = ".txt,.md";
+  const privateField = field("项目私密资料（可选）", privateFile, "仅在本机原项目内使用。支持 16 KiB 内的 UTF-8 文本或 Markdown。");
+  const privateLines = input(32); privateLines.pattern = "[1-9][0-9]*(?:-[1-9][0-9]*)?"; privateLines.placeholder = "留空读取全文，或填 2-4";
+  const privateRange = field("私密资料读取范围", privateLines, "从第 1 行起，可选择最多 256 行。");
+  const removePrivate = el("button", "text-button", "移除私密资料"); removePrivate.type = "button";
+  const privateOptions = el("div", "local-fieldset"); privateOptions.append(privateRange, removePrivate);
+  const publicGrant = el("input"); publicGrant.type = "checkbox";
+  const publicField = el("label", "local-checkbox");
+  publicField.append(publicGrant, el("span", "", "允许从 GovInfo 官方归档摄取缺少的公开原件（最多一次网络请求）"));
   const budget = input(500); budget.required = true; budget.defaultValue = "local-research:cpu-only";
   const limits = el("div", "local-form-grid");
   limits.append(field("工具调用上限", capTools), field("原件读取上限", capReads), field("连续行动上限", capActions));
   const options = el("details", "local-advanced"), methodList = el("div", "local-batch-methods");
-  options.append(el("summary", "", "本次许可的工具与预算归属"), field("预算归属", budget), methodList);
+  options.append(el("summary", "", "本次许可的工具与预算归属"), field("预算归属", budget), fitField, methodList);
 
   const more = el("details", "local-advanced"), original = el("input"), originalUrl = input(2000);
   original.type = "file"; original.accept = ".txt,.md,.json,.csv,text/plain";
@@ -94,18 +120,19 @@ export function createLocalResearchStart(host: Host): {
   more.append(el("summary", "", "限定本次可读取的原件（可选）"), field("资料库原件 SHA-256", knowledgeHash),
     field("也可随请求附原件", original, "UTF-8 文本，最大 2.5 MiB。"), field("原件出处 URL 或本地标识", originalUrl), field("使用许可或访问说明", license),
     field("允许读取的行号范围", lines), field("希望用原件核对什么", purpose));
-  fields.append(field("研究问题", question), libraryField, libraryHint, fileField, sourceHint, limits, options, more);
+  fields.append(field("研究问题", question), libraryField, libraryHint, fileField, sourceHint, privateField, privateOptions, publicField, limits, options, more);
   const note = el("p", "detail-note"), submit = el("button", "action-button primary", "授权并开始研究"); submit.type = "submit";
   form.append(fields, note, submit); editor.append(form); section.append(editor);
   const resultView = el("div", "research-start-receipt"), status = el("p", "detail-note");
   status.setAttribute("role", "status"); status.setAttribute("aria-live", "polite");
   const actions = el("div", "local-actions"), check = el("button", "text-button", "核对原运行"), resume = el("button", "action-button", "继续原运行");
   check.type = resume.type = "button";
-  const openResult = el("a", "text-button", "查看两轮结果和原件 →"); openResult.href = "#/research?focus=recipe-batch";
+  const newAfterPublicFailure = el("button", "text-button", "另起一项研究"); newAfterPublicFailure.type = "button";
+  const openResult = el("a", "text-button", "查看研究行动和原件 →"); openResult.href = "#/research?focus=recipe-batch";
   const compare = el("button", "action-button", "按同等预算运行固定对照"), checkComparison = el("button", "text-button", "核对固定对照");
-  const comparisonNote = el("p", "detail-note"); comparisonNote.setAttribute("role", "status");
+  const deliveryView = el("div", "research-delivery"), comparisonNote = el("p", "detail-note"); comparisonNote.setAttribute("role", "status");
   compare.type = checkComparison.type = "button";
-  actions.append(check, resume, compare, checkComparison, openResult); resultView.append(status, actions, comparisonNote); resultView.hidden = true; section.append(resultView);
+  actions.append(check, resume, compare, checkComparison, openResult, newAfterPublicFailure); resultView.append(status, deliveryView, actions, comparisonNote); resultView.hidden = true; section.append(resultView);
   const supply = createLocalResearchSupply({ submit: host.command, read: id => host.read(id, "research-start-supply"),
     locate: host.locate, activate: host.activate, changed: host.changed, encode: host.encode, sha256: host.sha256, requestId: host.requestId });
   section.append(supply.element);
@@ -114,6 +141,7 @@ export function createLocalResearchStart(host: Host): {
   let busy = false, locked = true, recoverLocked = true, notFound = false, terminal = false, lookedUp = "", optionsKey = "", initialized = false;
   let comparisonRecord: Obj | null = null, comparisonReceipt: Obj = {}, comparisonChecked = false, libraryKey = "";
   const chosen = new Set<string>();
+  let positiveFitBudget = false;
   const originalPending = (): boolean => !!marker && !terminal;
   const comparisonPending = (): boolean => !!marker?.comparisonId && !comparisonReceipt.project_id;
   const pending = (): boolean => originalPending() || comparisonPending() || supply.pending();
@@ -130,22 +158,38 @@ export function createLocalResearchStart(host: Host): {
     fields.disabled = busy || locked || pending() && !allowOriginalRetry;
     const fromLibrary = !!entry.value;
     const byTopic = entry.value === topicEntry;
-    const matbenchLibrary = fromLibrary && !byTopic && Array.isArray(config.library_entries) && config.library_entries.map(object)
-      .some(item => item.entry_id === entry.value && object(item.scope).dataset === "matbench_steels");
+    const entries = Array.isArray(config.library_entries) ? config.library_entries.map(object) : [];
+    const selected = entries.find(item => item.entry_id === entry.value), matbenchLibrary = object(selected?.scope).dataset === "matbench_steels";
+    const eligibleEntries = byTopic ? entries : selected ? [selected] : [];
+    const supports = (item: Obj, key: string) => typeof item[key] === "boolean" ? item[key] === true : typeof object(item.scope).section === "string";
+    const privateSupported = config.project_private_enabled === true && eligibleEntries.some(item => supports(item, "project_private_enabled"));
+    const publicSupported = config.public_intake_enabled === true && eligibleEntries.some(item => supports(item, "public_intake_enabled"));
+    const hasPrivate = !!privateFile.files?.length;
+    privateField.hidden = !privateSupported && !hasPrivate; privateFile.disabled = !privateSupported;
+    privateOptions.hidden = !hasPrivate; privateLines.disabled = !hasPrivate || !privateSupported;
+    publicField.hidden = publicGrant.disabled = !publicSupported;
+    for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) {
+      if (fitMethods.has(checkbox.value)) checkbox.disabled = fitLimit.disabled || !(fitLimit.valueAsNumber > 0);
+    }
     const incompatibleGrant = matbenchLibrary && (!(capTools.valueAsNumber >= 1) || !(capReads.valueAsNumber >= 1)
-      || capActions.valueAsNumber !== 2 || !chosen.has(matbenchMethod) || !chosen.has(sourceMethod));
-    libraryHint.hidden = !byTopic && !matbenchLibrary;
-    libraryHint.textContent = matbenchLibrary ? matbenchHint : topicHint;
+      || capActions.valueAsNumber < 2 || !chosen.has(matbenchMethod) || !chosen.has(sourceMethod));
+    libraryHint.hidden = !byTopic && !matbenchLibrary && !hasPrivate;
+    libraryHint.textContent = hasPrivate && !privateSupported ? "此入口暂不支持私密资料。可更换资料入口，或移除附件后提交。"
+      : matbenchLibrary ? matbenchHint : topicHint;
     if (!libraryHint.hidden) entry.setAttribute("aria-describedby", libraryHint.id);
     else entry.removeAttribute("aria-describedby");
     source.required = !fromLibrary; fileField.hidden = sourceHint.hidden = more.hidden = fromLibrary;
     source.disabled = original.disabled = knowledgeHash.disabled = fromLibrary;
     const attached = !fromLibrary && !!original.files?.length;
     for (const control of originalFields) { control.disabled = !attached; control.required = attached; }
-    submit.disabled = fields.disabled || incompatibleGrant || !chosen.size || !question.value.trim() || !fromLibrary && !source.files?.length;
+    submit.disabled = fields.disabled || incompatibleGrant || hasPrivate && !privateSupported || !chosen.size || !question.value.trim() || !fromLibrary && !source.files?.length;
     submit.textContent = allowOriginalRetry ? "用原资料重试同一请求" : "授权并开始研究";
     check.hidden = !marker || terminal; check.disabled = busy || config.enabled !== true;
-    resume.hidden = !originalPending() || !recoverable(); resume.disabled = busy || recoverLocked;
+    newAfterPublicFailure.hidden = !marker?.publicFailure || terminal; newAfterPublicFailure.disabled = busy || locked;
+    const onFixed = !!projectId && projectId === comparisonReceipt.project_id;
+    const retryReport = renderResearchDelivery(deliveryView, onFixed ? comparisonReceipt : receipt, projectId);
+    resume.hidden = !(retryReport && !onFixed) && (!originalPending() || !recoverable()); resume.disabled = busy || recoverLocked;
+    resume.textContent = retryReport && !onFixed ? "继续生成原成果" : "继续原运行";
     const batch = object(receipt.batch), steps = Array.isArray(batch.steps) ? batch.steps.map(object) : [];
     const stoppedForMissing = receipt.status === "waiting" && object(batch.stop).code === "MISSING_EVIDENCE"
       && steps.length > 0 && steps.every(step => step.status === "completed");
@@ -156,14 +200,14 @@ export function createLocalResearchStart(host: Host): {
       sourceSha256: string(sourceScope.source_sha256), requestId: string(record.supply_request_id),
       autoLocate: config.matbench_locator_enabled === true && object(receipt.selection).method_id === matbenchMethod,
       enabled: terminal && config.supply_enabled === true && (canSupply || requestPattern.test(string(record.supply_request_id))) }, locked || busy, recoverLocked || busy);
-    const comparable = config.compare_enabled === true && terminal && (receipt.status === "completed" || stoppedForMissing)
+    const comparable = config.compare_enabled === true && !receipt.private_source && !object(receipt.library).private_source && terminal && (receipt.status === "completed" || stoppedForMissing)
       && hashPattern.test(string(batch.comparison_sha256));
-    compare.hidden = !comparable || !!comparisonReceipt.project_id;
-    compare.disabled = busy || (comparisonPending() ? recoverLocked || !comparisonChecked : locked);
-    compare.textContent = comparisonPending() ? "按原 ID 继续固定对照" : "按同等预算运行固定对照";
+    compare.hidden = !(onFixed && retryReport) && (!comparable || !!comparisonReceipt.project_id);
+    compare.disabled = busy || (onFixed && retryReport ? recoverLocked : comparisonPending() ? recoverLocked || !comparisonChecked : locked);
+    compare.textContent = onFixed && retryReport ? "继续生成固定对照报告" : comparisonPending() ? "按原 ID 继续固定对照" : "按同等预算运行固定对照";
     checkComparison.hidden = !comparisonPending(); checkComparison.disabled = busy;
     openResult.hidden = !projectId || ![receipt.project_id, comparisonReceipt.project_id].includes(projectId);
-    openResult.textContent = comparisonReceipt.project_id ? "查看固定与接续对照 →" : "查看两轮结果和原件 →";
+    openResult.textContent = comparisonReceipt.project_id ? "查看固定与接续对照 →" : "查看研究行动和原件 →";
     resultView.hidden = !status.textContent;
   }
 
@@ -194,7 +238,11 @@ export function createLocalResearchStart(host: Host): {
     const selection = object(receipt.selection), outcome = string(receipt.status);
     const title = host.methodTitle(string(selection.method_id));
     const library = object(receipt.library), libraryNote = library.lookup_count === 1 ? "实际查阅资料库 1 次。" : "";
-    status.textContent = `${statuses[outcome] ?? outcome} · 已选${title ? "「" + title + "」" : "配方"}。${libraryNote}`;
+    const acquired = object(library.public_acquisition), privateSource = object(receipt.private_source ?? library.private_source);
+    const publicNote = acquired.mode === "official_http" ? "已从 GovInfo 获取公开原件。" : acquired.mode === "cache" ? "已采用缓存的公开原件。"
+      : acquired.mode === "catalog" ? "已采用目录中的公开原件。" : "";
+    const privateNote = privateSource.lookup_count === 1 ? "已运行本项目的私密资料检索。" : "";
+    status.textContent = `${statuses[outcome] ?? outcome} · 已选${title ? "「" + title + "」" : "配方"}。${libraryNote}${publicNote}${privateNote}`;
   }
 
   function showComparison(next: Obj): void {
@@ -220,7 +268,7 @@ export function createLocalResearchStart(host: Host): {
     const saved = await host.read(marker.id);
     record = saved ?? {}; notFound = !saved;
     if (!saved) {
-      status.textContent = marker.bodySha256 ? "尚未读到原运行。可再次核对，或重新选择相同资料并用原 ID 重试。" : "尚未读到原运行。可按原 ID 再次核对。";
+      status.textContent = marker.publicFailure ? publicFailureMessage(marker.id, marker.publicFailure) : marker.bodySha256 ? "尚未读到原运行。可再次核对，或重新选择相同资料并用原 ID 重试。" : "尚未读到原运行。可按原 ID 再次核对。";
       if (marker.bodySha256) editor.open = true;
       return;
     }
@@ -261,8 +309,13 @@ export function createLocalResearchStart(host: Host): {
     try {
       const result = await host.command(route, body);
       if (route === "research-start-library" && result.status === "waiting" && result.project_id === null) {
+        const library = object(result.library), code = string(library.code);
+        if (marker && Object.hasOwn(publicFailures, code)) {
+          store({ ...marker, publicFailure: code }); notFound = true;
+          status.textContent = publicFailureMessage(string(body.request_id), code);
+          return;
+        }
         store(null); notFound = false;
-        const library = object(result.library);
         switch (library.code) {
           case "OKS_NO_MATCH":
             status.textContent = "知识库中没有与课题匹配的已核准条目。可调整课题或上传资料包。"; break;
@@ -280,7 +333,8 @@ export function createLocalResearchStart(host: Host): {
       else showReceipt(result);
       if (terminal) {
         form.reset(); editor.open = false;
-        for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) chosen.add(checkbox.value);
+        positiveFitBudget = false; chosen.clear();
+        for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) if (checkbox.checked) chosen.add(checkbox.value);
       }
     } catch (error) {
       try { await reconcile(); }
@@ -298,6 +352,20 @@ export function createLocalResearchStart(host: Host): {
     }
   }
 
+  removePrivate.addEventListener("click", () => { privateFile.value = ""; privateLines.value = ""; controls(); });
+  privateFile.addEventListener("change", () => { privateLines.value = ""; controls(); });
+  fitLimit.addEventListener("input", () => {
+    const enabled = fitLimit.valueAsNumber > 0;
+    if (enabled !== positiveFitBudget) {
+      for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) {
+        if (!fitMethods.has(checkbox.value)) continue;
+        checkbox.checked = enabled;
+        if (enabled) chosen.add(checkbox.value); else chosen.delete(checkbox.value);
+      }
+      positiveFitBudget = enabled;
+    }
+    controls();
+  });
   form.addEventListener("input", controls);
   form.addEventListener("submit", event => { event.preventDefault(); void (async () => {
     const file = source.files?.[0], entryId = entry.value;
@@ -305,12 +373,17 @@ export function createLocalResearchStart(host: Host): {
     const retrying = originalPending() && notFound;
     const id = retrying && marker ? marker.id : host.requestId();
     const authorization = { budget_ref: budget.value.trim(), max_tool_calls: capTools.valueAsNumber,
-      max_evidence_reads: capReads.valueAsNumber, max_actions: capActions.valueAsNumber, allowed_methods: [...chosen].sort() };
+      max_evidence_reads: capReads.valueAsNumber, max_actions: capActions.valueAsNumber, allowed_methods: [...chosen].sort(),
+      ...(config.max_fit_attempts && fitLimit.valueAsNumber > 0 ? { max_fit_attempts: fitLimit.valueAsNumber } : {}) };
     const submittedQuestion = question.value.trim(), knowledge = knowledgeHash.value.trim();
+    const privateAttachment = entryId && !privateFile.disabled ? privateFile.files?.[0] : null;
+    const privateSelection = privateLines.value, acquirePublic = !publicGrant.disabled && publicGrant.checked;
     busy = true; controls();
     try {
       const body: Obj = entryId ? { request_id: id, question: submittedQuestion,
-        ...(entryId === topicEntry ? {} : { entry_id: entryId }), authorization }
+        ...(entryId === topicEntry ? {} : { entry_id: entryId }), authorization,
+        ...(privateAttachment ? { project_private: await readProjectPrivate(privateAttachment, privateSelection, host.encode) } : {}),
+        ...(acquirePublic ? { public_intake: { max_http_gets: 1 } } : {}) }
         : { request_id: id, question: submittedQuestion, source: await packet(file!), authorization, evidence: await attachment(),
           knowledge_scope: knowledge ? { source_sha256: knowledge, document_id: null } : null };
       const encoded = new TextEncoder().encode(JSON.stringify(body));
@@ -318,7 +391,7 @@ export function createLocalResearchStart(host: Host): {
       const bodySha256 = await host.sha256(encoded);
       if (retrying && bodySha256 !== marker?.bodySha256) throw Error("所选资料、问题或授权与原请求不同，需恢复原内容。");
       if (locked) throw Error("工作台状态已变化，请先核对已有请求。");
-      store({ id, bodySha256 }); receipt = {}; record = {}; terminal = notFound = false; lookedUp = id;
+      store({ id, bodySha256, ...(retrying && marker?.publicFailure ? { publicFailure: marker.publicFailure } : {}) }); receipt = {}; record = {}; terminal = notFound = false; lookedUp = id;
       comparisonRecord = null; comparisonReceipt = {}; comparisonChecked = false; comparisonNote.textContent = "";
       status.textContent = "已提交本次授权，等待真实运行回执。"; controls(); host.changed();
       await execute(entryId ? "research-start-library" : "research-start", body);
@@ -326,6 +399,12 @@ export function createLocalResearchStart(host: Host): {
     finally { busy = false; controls(); host.changed(); }
   })(); });
 
+  newAfterPublicFailure.addEventListener("click", () => {
+    if (newAfterPublicFailure.disabled || !marker?.publicFailure) return;
+    const priorId = marker.id; store(null); notFound = false; publicGrant.checked = false;
+    status.textContent = "上次公开摄取的记录保存在原请求 " + priorId + "。请填写新课题并确认新授权。";
+    controls(); host.changed(); editor.open = true; question.focus();
+  });
   check.addEventListener("click", () => { void checkOriginal(); });
   checkComparison.addEventListener("click", () => { void checkOriginal(); });
   resume.addEventListener("click", () => { void (async () => {
@@ -342,7 +421,7 @@ export function createLocalResearchStart(host: Host): {
     busy = true; controls(); host.changed();
     comparisonNote.textContent = "已授权固定流程，等待对照回执。";
     try {
-      const result = comparisonRecord ? await host.command("research-start-resume", { request_id: fixedId })
+      const result = comparisonRecord || comparisonReceipt.project_id ? await host.command("research-start-resume", { request_id: fixedId })
         : await host.command("research-start-compare", { request_id: fixedId, adaptive_request_id: adaptiveId });
       if (["preparing", "incomplete", "interrupted", "needs_review"].includes(string(result.status))) await reconcileComparison();
       else showComparison(result);
@@ -356,7 +435,13 @@ export function createLocalResearchStart(host: Host): {
   return { element: section, pending, setLocked(start, recover) { locked = start; recoverLocked = recover; controls(); }, update(nextConfig, project, pendingRequests = []) {
     config = nextConfig; section.hidden = config.enabled !== true; projectId = string(project.id);
     if (section.hidden) return;
-    if (!initialized) { editor.open = !projectId; initialized = true; }
+    if (!initialized) {
+      editor.open = !projectId;
+      capActions.defaultValue = String(Math.min(3, Number(config.max_actions)));
+      initialized = true;
+    }
+    fitField.hidden = !(Number(config.max_fit_attempts) > 0); fitLimit.disabled = fitField.hidden;
+    fitLimit.max = String(Number(config.max_fit_attempts) || 0);
     question.maxLength = Number(config.max_question_chars); capTools.max = String(config.max_tool_calls);
     capReads.max = String(config.max_evidence_reads); capActions.max = String(config.max_actions);
     const schemas = Array.isArray(config.source_schemas) ? config.source_schemas.map(string) : [];
@@ -380,8 +465,8 @@ export function createLocalResearchStart(host: Host): {
     if (optionsKey !== JSON.stringify(methods)) {
       optionsKey = JSON.stringify(methods); chosen.clear(); methodList.replaceChildren();
       for (const id of methods) {
-        const row = el("label", "local-checkbox"), checkbox = el("input"); checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = checkbox.defaultChecked = true;
-        chosen.add(id);
+        const row = el("label", "local-checkbox"), checkbox = el("input"); checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = checkbox.defaultChecked = !fitMethods.has(id);
+        if (checkbox.checked) chosen.add(id);
         checkbox.addEventListener("change", () => { if (checkbox.checked) chosen.add(id); else chosen.delete(id); controls(); });
         row.append(checkbox, el("span", "", host.methodTitle(id))); methodList.append(row);
       }

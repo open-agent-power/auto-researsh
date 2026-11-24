@@ -1,0 +1,105 @@
+{
+  "schema_version": "research-loop-evidence-v1",
+  "govinfo": {
+    "request_id": "independent-govinfo-continuous-20261124-a",
+    "project_id": "project-af5d967e285449b0b3486f6ea5cfa546",
+    "methods": [
+      "data.tabular-quality-audit",
+      "data.grouped-quality-profile",
+      "research.source-selection"
+    ],
+    "usage": {
+      "local_tool_calls_used": 2,
+      "evidence_reads_used": 1,
+      "fit_attempts_used": 0,
+      "new_model_requests": 0
+    },
+    "files": [
+      {
+        "name": "research-result.json",
+        "sha256": "98c412a3dc13c11ca4d4dde221959965efc80e412fc5b93cb4f3294ba3aab92c",
+        "bytes": 10985
+      },
+      {
+        "name": "report.json",
+        "sha256": "7afacdd8947ed40a44906bbe624e058c0f070d713684da414ad045d97a30d408",
+        "bytes": 352369
+      },
+      {
+        "name": "report.md",
+        "sha256": "8dcd86c3a9ed2717887049c2bb0b09c46f63cf0ede6dbecceb9aac62673d324d",
+        "bytes": 13977
+      },
+      {
+        "name": "report.pdf",
+        "sha256": "a4c11d33bf2c3d8b25676c0a35761c546f40f0951ed0d2974a3a3d516c299e33",
+        "bytes": 20044
+      },
+      {
+        "name": "input.json",
+        "sha256": "687a0d64b2ddb8b491d607cbc3821c22a833d845974041ca5c688020e3f60c1e",
+        "bytes": 73196
+      }
+    ],
+    "unchanged_managed_files_on_replay": 39,
+    "official_archive_sha256": "21fee0a14def642be08efa12d6a35dc3fb36bd606c73379b9b2600f5fda3e897",
+    "rows": 757,
+    "zero_direct_paragraph_count": 44,
+    "affected_recorded_groups": 23
+  },
+  "uci_auto_mpg": {
+    "project_id": "project-bd64fb915a344c5db3521f8f8920a053",
+    "original_zip_sha256": "5fc1507522b73b8050d3aa45df51eefe1b666ae5f428a5f1347b6483339f1003",
+    "verified_rows": 398,
+    "measurements": {
+      "random_cv": {
+        "mae": 3.289008981737856,
+        "train_mean_mae": 6.545890633942977,
+        "max_saved_prediction_delta": 7.105427357601002e-15,
+        "held_out_year_disjoint": false,
+        "folds": 5
+      },
+      "group_cv": {
+        "mae": 3.467494445380568,
+        "train_mean_mae": 6.830821266673525,
+        "max_saved_prediction_delta": 7.105427357601002e-15,
+        "held_out_year_disjoint": true,
+        "folds": 5
+      }
+    },
+    "permutations": 199,
+    "max_permutation_delta": 1.7763568394002505e-15,
+    "conditional_rank": 0.005,
+    "source_lines": "24-26",
+    "source_text": "   \"The data concerns city-cycle fuel consumption in miles per gallon,\n    to be predicted in terms of 3 multivalued discrete and 5 continuous\n    attributes.\" (Quinlan, 1993)\n",
+    "steps": [
+      [
+        "data.tabular-quality-audit",
+        null
+      ],
+      [
+        "data.ridge-random-validation",
+        "action-8992d1241dbbafafb0f5f455b0580dab"
+      ],
+      [
+        "data.ridge-group-validation",
+        "action-ff6333ff39be145d4ed50bbe5034ce03"
+      ],
+      [
+        "data.prediction-negative-control",
+        "action-443718e8a02c57c0e8f813c6e3d995d8"
+      ],
+      [
+        "research.source-selection",
+        "action-6e3362c270c8210f077ae1e258588d20"
+      ]
+    ],
+    "original_ledger_usage": [
+      20,
+      4,
+      1,
+      0
+    ],
+    "new_fits_or_dispatched_actions": 0
+  }
+}

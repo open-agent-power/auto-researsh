@@ -187,6 +187,8 @@ def submit(manager, body, digest, *, identity):
             batch_request_id=intent["batch_request_id"], batch=continued["batch"])
         record.update(status="completed" if batch["status"] == "completed" else "incomplete", result=result)
         with manager._connect() as con:
+            from .workbench_research_delivery import enroll
+            enroll(manager, con, record)
             _save(manager, con, record)
         return dict(result, replayed=old is not None)
 

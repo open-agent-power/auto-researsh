@@ -5,8 +5,9 @@ from binascii import Error as Base64Error
 from hashlib import sha256
 import re
 
-from . import method_registry as registry
+from . import govinfo_public_ingest as public, method_registry as registry
 from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
+from . import project_private_oks as private_oks
 from .contracts import ResearchError, canonical, fingerprint, identifier
 from .oks_source_entry import MATBENCH_PACKET_LIMIT, MATBENCH_SCHEMA, MatbenchEntry, MatbenchOriginalAssets
 from .research_project import require, safe_path, write_bytes_once
@@ -15,8 +16,10 @@ from .source_evidence_adapter import _read_file
 
 COMMAND = "research_start_library"
 SCHEMA = "local-workbench-research-start-library-v1"
-MAX_REQUEST_BYTES = 8192
+MAX_REQUEST_BYTES = 32 * 1024
 FIELDS = {"request_id", "question", "entry_id", "authorization"}
+PUBLIC_INTAKE = "public_intake"
+PUBLIC_ACQUISITION = "public_acquisition"
 MATBENCH_ORIGINAL_FILE = "matbench-original-v3.json"
 MATBENCH_COMPANION_FILE = "matbench-steel-strength.json.gz"
 _SHA256 = re.compile(r"[a-f0-9]{64}\Z")
@@ -36,15 +39,22 @@ def discover(catalog):
         else:
             descriptor = {"label": f"GovInfo CFR {item.edition}, Title {item.title}, § {item.section}",
                           "scope": {"edition": item.edition, "title": item.title, "volume": item.volume, "section": item.section}}
-        entries.append({"entry_id": key, **descriptor})
+            if public.supported(key, item):
+                descriptor["public_intake_enabled"] = True
+        entries.append({"entry_id": key, "project_private_enabled": True, **descriptor})
     return entries
 
 
 def _request(body):
-    require(type(body) is dict and set(body) in (FIELDS, FIELDS - {"entry_id"}), "INVALID_REQUEST", "Use the exact research library request fields.")
+    require(type(body) is dict and FIELDS - {"entry_id"} <= set(body) <= FIELDS | {"project_private", PUBLIC_INTAKE},
+            "INVALID_REQUEST", "Use the exact research library request fields.")
     identifier(body["request_id"])
     if "entry_id" in body:
         identifier(body["entry_id"], "entry_id")
+    if PUBLIC_INTAKE in body:
+        grant = body[PUBLIC_INTAKE]
+        require(type(grant) is dict and set(grant) == {"max_http_gets"} and type(grant["max_http_gets"]) is int
+                and grant["max_http_gets"] == 1, "INVALID_REQUEST", "Public acquisition accepts one explicit HTTPS GET authorization.")
     question = body["question"]
     require(type(question) is str and 1 <= len(question) <= 512 and question.strip() == question
             and not any(ord(c) < 32 for c in question), "INVALID_REQUEST", "Provide one bounded research question.")
@@ -52,7 +62,8 @@ def _request(body):
         raw = canonical(body).encode("utf-8")
     except (TypeError, ValueError, RecursionError):
         raise ResearchError("INVALID_REQUEST", "A finite JSON command is required.") from None
-    require(len(raw) <= MAX_REQUEST_BYTES, "INPUT_TOO_LARGE", "The library request exceeds its bounded input size.")
+    limit = MAX_REQUEST_BYTES if "project_private" in body else 8192
+    require(len(raw) <= limit, "INPUT_TOO_LARGE", "The library request exceeds its bounded input size.")
     return sha256(raw).hexdigest()
 
 
@@ -62,19 +73,25 @@ def _metadata_error(condition):
 
 def validate_metadata(value, *, request_id, question, selected):
     """Check the public intake and normalized provenance stored in native intent."""
-    _metadata_error(type(value) is dict and set(value) == {"request", "request_sha256", "resolution"}
+    _metadata_error(type(value) is dict and set(value) in ({"request", "request_sha256", "resolution"},
+                    {"request", "request_sha256", "resolution", "private_source"})
                     and _sha(value["request_sha256"]))
     request = value["request"]
+    private = value.get("private_source")
     try:
         digest = _request(request)
     except ResearchError:
         _metadata_error(False)
-    _metadata_error(request["request_id"] == request_id and request["question"] == question
-                    and digest == value["request_sha256"])
+    _metadata_error("project_private" not in request and request["request_id"] == request_id and request["question"] == question
+                    and (digest == value["request_sha256"] if private is None else private_oks.valid_receipt(private)))
     receipt = value["resolution"]
     _metadata_error(type(receipt) is dict)
     is_matbench = receipt.get("schema_version") == MATBENCH_SCHEMA
     source_fields = {"raw_reference", "native_packet", "original", "companion"} if is_matbench else {"source"}
+    acquired = PUBLIC_ACQUISITION in receipt
+    if acquired:
+        _metadata_error(not is_matbench and PUBLIC_INTAKE in request)
+        source_fields.add(PUBLIC_ACQUISITION)
     _metadata_error(set(receipt) == {"schema_version", "entry_id", "question", "oks_version", "lookup_limit_per_channel",
                     "lookup_count", "status", "reviewed_recipes", "resolution_sha256"} | source_fields)
     _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA}
@@ -88,6 +105,13 @@ def validate_metadata(value, *, request_id, question, selected):
         _validate_matbench_resolution(receipt, selected)
     else:
         _validate_govinfo_resolution(receipt["source"], selected)
+        source = receipt["source"]
+        opted_in = (PUBLIC_INTAKE in request and receipt["entry_id"] == public.ENTRY_ID and source["archive_url"] == public.URL
+                    and source["archive_sha256"] == public.ARCHIVE_SHA256 and source["source_sha256"] == public.EXCERPT_SHA256
+                    and source["native_packet_sha256"] == public.PACKET_SHA256 and source["uri"] == "oks://" + public.FILES["raw_path"])
+        _metadata_error(acquired == opted_in)
+        if acquired:
+            public.validate_receipt(receipt[PUBLIC_ACQUISITION], receipt)
     recipes = receipt["reviewed_recipes"]
     _metadata_error(type(recipes) is list and len(recipes) == 2
                     and all(type(item) is dict and set(item) == {"recipe_id", "uri", "card_sha256", "rank"}
@@ -120,6 +144,10 @@ def _validate_matbench_resolution(receipt, selected):
 
 def matbench_library(metadata):
     return metadata is not None and metadata["resolution"]["schema_version"] == MATBENCH_SCHEMA
+
+
+def private_source(intent):
+    return (intent.get("library") or {}).get("private_source")
 
 
 def deferred_binding(intake_sha256):
@@ -157,18 +185,24 @@ def load_matbench_assets(input_folder, descriptor):
 def check_original(body, metadata):
     """Tie the recorded library resolution to the exact sealed native input."""
     request, resolution = metadata["request"], metadata["resolution"]
+    private = metadata.get("private_source")
     _metadata_error(body["request_id"] == request["request_id"] and body["question"] == request["question"]
                     and body["authorization"] == request["authorization"])
     if matbench_library(metadata):
-        _metadata_error(body["source"]["sha256"] == resolution["native_packet"]["sha256"] and body["evidence"] is None
-                        and body["knowledge_scope"] == {"document_id": None, "source_sha256": citrine.CITRINE_SHA})
+        _metadata_error(body["source"]["sha256"] == resolution["native_packet"]["sha256"])
+        if private is None:
+            _metadata_error(body["evidence"] is None and body["knowledge_scope"] == {"document_id": None, "source_sha256": citrine.CITRINE_SHA})
+        else:
+            _metadata_error(body["knowledge_scope"] is None)
+            _check_private(body["evidence"], metadata, public_count=0)
         return
     original = resolution["source"]
-    _metadata_error(body["source"]["sha256"] == original["native_packet_sha256"]
-                    and body["knowledge_scope"] == {"document_id": None, "source_sha256": original["source_sha256"]})
+    scope = None if private is not None else {"document_id": None, "source_sha256": original["source_sha256"]}
+    _metadata_error(body["source"]["sha256"] == original["native_packet_sha256"] and body["knowledge_scope"] == scope)
     evidence = body["evidence"]
-    _metadata_error(type(evidence) is dict and type(evidence.get("sources")) is list and len(evidence["sources"]) == 1
-                    and type(evidence.get("selections")) is list and len(evidence["selections"]) == 1)
+    count = 2 if private is not None else 1
+    _metadata_error(type(evidence) is dict and type(evidence.get("sources")) is list and len(evidence["sources"]) == count
+                    and type(evidence.get("selections")) is list and len(evidence["selections"]) == count)
     source, selection = evidence["sources"][0], evidence["selections"][0]
     _metadata_error(source.get("id") == selection.get("source_id") == resolution["entry_id"]
                     and source.get("url") == original["archive_url"] and selection.get("locator") == original["locator"])
@@ -179,12 +213,30 @@ def check_original(body, metadata):
     except (Base64Error, ValueError):
         _metadata_error(False)
     _metadata_error(raw == (original["quote"] + "\n").encode("utf-8") and sha256(raw).hexdigest() == original["source_sha256"])
+    if private is not None:
+        _check_private(evidence, metadata, public_count=1)
+
+
+def _check_private(evidence, metadata, *, public_count):
+    private = metadata["private_source"]
+    _metadata_error(type(evidence) is dict and type(evidence.get("sources")) is list
+                    and type(evidence.get("selections")) is list and len(evidence["sources"]) == len(evidence["selections"]) == public_count + 1)
+    source = evidence["sources"][public_count]
+    selection = evidence["selections"][public_count]
+    try:
+        attachment = private_oks.parse_attachment({"file_name": source["file_name"], "bytes_base64": source["bytes_base64"],
+                                                   "locator": selection["locator"]})
+    except (KeyError, TypeError, ResearchError):
+        _metadata_error(False)
+    _metadata_error(attachment.evidence() == (source, selection)
+                    and all(private.get(key) == value for key, value in attachment.summary().items())
+                    and _request({**metadata["request"], "project_private": attachment.wire()}) == metadata["request_sha256"])
 
 
 def _entry_authorized(entry, grant):
     is_matbench = isinstance(entry, MatbenchEntry)
     method = matbench.TOOL_ID if is_matbench else tabular.TOOL_ID
-    return method in grant["allowed_methods"] and (not is_matbench or grant["max_actions"] == 2)
+    return method in grant["allowed_methods"] and (not is_matbench or grant["max_actions"] >= 2)
 
 
 def start(manager, body, *, catalog):
@@ -193,6 +245,8 @@ def start(manager, body, *, catalog):
 
     try:
         digest = _request(body)
+        public_request = {key: value for key, value in body.items() if key != "project_private"}
+        attachment = private_oks.parse_attachment(body["project_private"]) if "project_private" in body else None
     except ResearchError as error:
         raise native.PreflightRejected(error.code, str(error)) from error
     request_id = body["request_id"]
@@ -205,7 +259,7 @@ def start(manager, body, *, catalog):
             require(row["command"] == native.COMMAND, "IDEMPOTENCY_CONFLICT", "The original ID belongs to another local command.")
             record = native.read_record(manager, request_id)
             saved = record["intent"].get("library")
-            require(saved is not None and saved["request_sha256"] == digest and saved["request"] == body,
+            require(saved is not None and saved["request_sha256"] == digest and saved["request"] == public_request,
                     "IDEMPOTENCY_CONFLICT", "Use the original library question, entry, and grant for this ID.")
             if record["status"] == "completed":
                 return manager._completed(record)
@@ -213,28 +267,50 @@ def start(manager, body, *, catalog):
         if catalog is None:
             raise native.PreflightRejected("RESEARCH_LIBRARY_DISABLED", "The host has not enabled a research library catalog.")
         try:
+            public_intake = public.GovInfoPublicIntake(manager.root, request_id=request_id, request_sha256=digest)
+            public_intake.check_request_binding()
+            resolution_options = {PUBLIC_INTAKE: public_intake} if PUBLIC_INTAKE in body else {}
             grant = body["authorization"]
             native.validate_grant(grant)
             allowed = grant["allowed_methods"]
             require(grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed
                     and (tabular.TOOL_ID in allowed or matbench.TOOL_ID in allowed), "METHOD_NOT_AUTHORIZED",
                     "A library study requires an authorized primary method and source read.")
+            require(attachment is None or grant["max_actions"] >= 2, "METHOD_NOT_AUTHORIZED",
+                    "A private attachment requires the source read after the analysis.")
 
             requested = body.get("entry_id")
             if requested is None:
                 eligible = {key for key, entry in catalog.entries.items() if _entry_authorized(entry, grant)}
-                resolved = catalog.resolve(question=body["question"], allowed_entry_ids=eligible)
+                resolved = catalog.resolve(question=body["question"], allowed_entry_ids=eligible, **resolution_options)
                 authorized = resolved.receipt.get("code") != "METHOD_NOT_AUTHORIZED"
             else:
                 authorized = _entry_authorized(catalog.entries.get(requested), grant)
             require(authorized, "METHOD_NOT_AUTHORIZED", "The matching entry needs its primary method and sufficient actions.")
             if requested is not None:
-                resolved = catalog.resolve(entry_id=requested, question=body["question"])
+                resolved = catalog.resolve(entry_id=requested, question=body["question"], **resolution_options)
         except ResearchError as error:
             raise native.PreflightRejected(error.code, str(error)) from error
         if resolved.materials is None:
             return {"schema_version": SCHEMA, "command": COMMAND, "request_id": request_id, "project_id": None,
                     "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolved.receipt}
-        metadata = {"request": body, "request_sha256": digest, "resolution": resolved.receipt}
-        return manager._start_research(resolved.start_body(request_id, body["authorization"]), library=metadata,
+        metadata = {"request": public_request, "request_sha256": digest, "resolution": resolved.receipt}
+        native_body = resolved.start_body(request_id, body["authorization"])
+        private_options = {}
+        if attachment is not None:
+            try:
+                require(resolved.receipt["entry_id"] != private_oks.SOURCE_ID, "INVALID_PROJECT_PRIVATE", "Conflicting source identity.")
+                capture = private_oks.capture(catalog, attachment, body["question"])
+            except (OSError, ResearchError) as error:
+                return {"schema_version": SCHEMA, "command": COMMAND, "request_id": request_id, "project_id": None,
+                        "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolved.receipt,
+                        "private_source": {"scope": "project_private", "status": "waiting",
+                                           "code": getattr(error, "code", "PROJECT_PRIVATE_CAPTURE_FAILED")}}
+            source, selection = attachment.evidence()
+            original = native_body["evidence"] or {"sources": [], "selections": [], "remaining_questions": []}
+            native_body = {**native_body, "knowledge_scope": None, "evidence": {**original,
+                          "sources": [*original["sources"], source], "selections": [*original["selections"], selection]}}
+            metadata["private_source"] = capture.receipt
+            private_options["private_assets"] = capture
+        return manager._start_research(native_body, library=metadata, **private_options,
                                        writer_held=True, matbench_assets=resolved.matbench_assets)

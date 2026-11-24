@@ -1,6 +1,6 @@
 """Select a bounded local study recipe from the live, sealed project candidates."""
 
-from . import method_registry as registry, project_knowledge
+from . import method_registry as registry, project_knowledge, workbench_study_plan as study_plan, workbench_prediction_experiment as experiment
 from . import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular
 from . import fairlearn_hmda_adapter, jobshop_adapter, m4_hourly_adapter, matbench_steels_adapter
 from .contracts import fingerprint
@@ -95,11 +95,20 @@ def step_choice(state, record, context):
                             and {s["sha256"] for s in sources[digest]["source_metadata"]} == {scope["source_sha256"]}}
     first_analysis = next((action for action in state["actions"] if action["command"] == primary
                            and action["status"] == "completed"), None)
+    following = None
+    if first_analysis is not None and "research_plan" in record and body["mode"] == "adaptive":
+        following = (experiment.choose_step(state, record, context) if experiment.is_active(state)
+                     else study_plan.next_check(state, record, context, allowed_receipts))
     if first_analysis is None:
         wanted = primary
         recipe_id = PRIMARY_RECIPES[primary]
         reason = "The source packet and project's registered evaluation identify the initial analysis."
-    elif body["mode"] == "fixed" and primary == tabular.TOOL_ID:
+    elif following is not None:
+        if isinstance(following, dict):
+            return None, following
+        wanted, recipe_id, reason = following
+    elif body["mode"] == "fixed" and primary == tabular.TOOL_ID and not any(
+            a["command"] == grouped.TOOL_ID and a["status"] == "completed" for a in state["actions"]):
         wanted = grouped.TOOL_ID
         recipe_id = "tabular-group-first"
         reason = "The fixed workflow requests the predefined grouped review after its initial audit."

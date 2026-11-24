@@ -847,8 +847,13 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     _require(not parsed.query, "INVALID_QUERY", "Workspace metadata does not accept a query.")
                     description = local_workspace.describe()
                     if "research_start" in description:
+                        library_entries = research_library.discover(research_catalog)
                         description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions,
-                                                             library_entries=research_library.discover(research_catalog))
+                                                             library_entries=library_entries,
+                                                             project_private_enabled=allow_local_actions and any(
+                                                                 entry.get("project_private_enabled") is True for entry in library_entries),
+                                                             public_intake_enabled=allow_local_actions and any(
+                                                                 entry.get("public_intake_enabled") is True for entry in library_entries))
                     return self.send_json(200, {**description, "enabled": allow_local_actions, "csrf_token": csrf_token,
                                                 "read_only": getattr(local_workspace, "read_only", False)})
                 if getattr(local_workspace, "read_only", False) and parsed.path not in {"/api/local-workbench/saved-study-reference", "/api/local-workbench/project-summary", "/api/local-workbench/study-capsule", "/api/local-workbench/study-capsule.zip", "/api/local-workbench/unknown-controller-requests.json"}:
@@ -940,6 +945,19 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         raise ResearchError("INVALID_REQUEST", "Invalid batch identifier encoding.") from None
                     identifier(request_id)
                     return self.send_json(200, local_workspace.batch_record(request_id), request_id + ".json")
+                if parsed.path.startswith("/api/local-workbench/research-delivery/") and local_workspace is not None:
+                    from . import workbench_research_delivery
+                    _require(not parsed.query, "INVALID_QUERY", "Use one saved research report path.")
+                    encoded, separator, filename = parsed.path.removeprefix("/api/local-workbench/research-delivery/").partition("/")
+                    _require(bool(separator), "ARTIFACT_NOT_FOUND", "Choose an allowed saved report file.")
+                    try:
+                        request_id = unquote(encoded, encoding="utf-8", errors="strict")
+                    except UnicodeError:
+                        raise ResearchError("INVALID_REQUEST", "Invalid research request identifier encoding.") from None
+                    raw = workbench_research_delivery.download(local_workspace, request_id, filename, read_file=_report_bytes)
+                    mime = ("application/pdf" if filename.endswith(".pdf") else "text/markdown; charset=utf-8"
+                            if filename.endswith(".md") else "application/json; charset=utf-8")
+                    return self.send_data(200, raw, mime, filename)
                 if parsed.path.startswith(("/api/local-workbench/research-start/", "/api/local-workbench/research-start-supply/")) and local_workspace is not None:
                     _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved research start identifier.")
                     route, _, encoded = parsed.path.removeprefix("/api/local-workbench/").partition("/")
@@ -1152,7 +1170,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 status = (409 if error.code in {"REPORT_STALE", "STALE_STATE", "TASK_NOT_AVAILABLE", "WORKBENCH_RESTART_REQUIRED"}
                           or (parsed.path == "/api/project/plan-context.json" and error.code in {"EVIDENCE_CHANGED", "CODE_CHANGED", "STALE_SELECTION_CONTEXT"})
                           or (error.code == "EVIDENCE_CHANGED" and parsed.path.startswith(
-                              ("/api/local-workbench/research-start/", "/api/local-workbench/research-start-supply/")))
+                              ("/api/local-workbench/research-start/", "/api/local-workbench/research-start-supply/",
+                               "/api/local-workbench/research-delivery/")))
                           else 400 if error.code in {"INVALID_QUERY", "INVALID_REQUEST", "INVALID_SAVED_MATERIALS", "INVALID_PLAN_CONTEXT",
                                                    "INVALID_SOURCE_SELECTION"}
                           else 404 if error.code in {"ARTIFACT_NOT_FOUND", "ARTIFACT_NOT_AVAILABLE", "PROJECT_NOT_FOUND"} else 500)

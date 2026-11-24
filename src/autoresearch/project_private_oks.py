@@ -1,0 +1,230 @@
+"""Capture and recall one exact project-private UTF-8 selection with local OKS."""
+
+from base64 import b64decode, b64encode
+from binascii import Error as Base64Error
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from hashlib import sha256
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+
+from . import oks_source_entry as oks
+from .contracts import ResearchError, canonical, fingerprint
+from .research_project import require, safe_path, write_bytes_once
+from .research_recipe import parse_json
+from .source_evidence_adapter import _read_file
+from .tabular_quality_adapter import _filename
+
+
+MAX_BYTES = 16 * 1024
+MAX_LINES = 256
+SOURCE_ID = "project-private-note"
+SOURCE_URI = "urn:autoresearch:project-private:"
+FOLDER = "private-oks"
+ORIGINAL = "bundle/source/original.txt"
+BUNDLE = "bundle/bundle.json"
+EXCERPT = "raw/selection.md"
+_FIELDS = {"file_name", "bytes_base64", "locator"}
+_SHA = re.compile(r"[a-f0-9]{64}\Z")
+_LINE = re.compile(r"([1-9][0-9]{0,4})(?:-([1-9][0-9]{0,4}))?\Z")
+_RUNTIME = {"runtime": "autoresearch-local-workbench"}
+_FILES = {BUNDLE, EXCERPT, ORIGINAL, "bundle/content.md", "bundle/derived/fragments/private-lines.json",
+          "bundle/evidence-manifest.json", "bundle/evidence.jsonl", "bundle/processing-runs.jsonl",
+          "bundle/quality-report.json", "bundle/raw.md", "bundle/source-envelope.json"}
+
+
+def _sha(raw):
+    return sha256(raw).hexdigest()
+
+
+@dataclass(frozen=True)
+class Attachment:
+    file_name: str
+    raw: bytes
+    locator: dict
+    excerpt: bytes
+
+    def summary(self):
+        return {"file_name": self.file_name, "sha256": _sha(self.raw), "bytes": len(self.raw),
+                "locator": self.locator, "selection_sha256": _sha(self.excerpt)}
+
+    def wire(self):
+        return {"file_name": self.file_name, "bytes_base64": b64encode(self.raw).decode("ascii"), "locator": self.locator}
+
+    def evidence(self):
+        source = {"id": SOURCE_ID, **{key: value for key, value in self.wire().items() if key != "locator"},
+                  "url": SOURCE_URI + _sha(self.raw), "media_type": "text/plain",
+                  "license_note": "Project-private user-supplied source; rights and scientific claims unverified."}
+        selection = {"id": SOURCE_ID, "source_id": SOURCE_ID, "locator": self.locator,
+                     "claim": "Read the exact user-authorized project-private passage as separate context."}
+        return source, selection
+
+
+def parse_attachment(value):
+    require(type(value) is dict and set(value) == _FIELDS, "INVALID_PROJECT_PRIVATE", "Submit one private text file and exact lines.")
+    name = _filename(value["file_name"])
+    require(len(name) <= 100 and Path(name).suffix.lower() in {".txt", ".md"}, "INVALID_PROJECT_PRIVATE",
+            "Use one UTF-8 .txt or .md original with a bounded file name.")
+    encoded = value["bytes_base64"]
+    require(type(encoded) is str and 0 < len(encoded) <= 4 * ((MAX_BYTES + 2) // 3), "SOURCE_TOO_LARGE",
+            "The project-private original is limited to 16 KiB.")
+    try:
+        raw = b64decode(encoded, validate=True)
+        original = raw.decode("utf-8")
+    except (Base64Error, ValueError, UnicodeError):
+        raise ResearchError("INVALID_PROJECT_PRIVATE", "Use standard Base64 and UTF-8 text for the private original.") from None
+    require(0 < len(raw) <= MAX_BYTES and b64encode(raw).decode("ascii") == encoded
+            and not any(char < " " and char not in "\t\r\n" for char in original), "INVALID_PROJECT_PRIVATE",
+            "Use bounded text without binary controls or altered Base64.")
+    locator = value["locator"]
+    require(type(locator) is dict and set(locator) == {"kind", "value"} and locator["kind"] == "text_lines"
+            and type(locator["value"]) is str and (lines := _LINE.fullmatch(locator["value"])) is not None,
+            "INVALID_LOCATOR", "Use exact one-based physical lines for the private source.")
+    start = int(lines[1])
+    end = int(lines[2] or lines[1])
+    physical = original.splitlines(keepends=True)
+    require(start <= end <= len(physical) and end - start < MAX_LINES, "INVALID_LOCATOR",
+            "The private selection must fit the original and at most 256 physical lines.")
+    excerpt = "".join(physical[start - 1:end])
+    require(bool(excerpt.strip()), "INVALID_LOCATOR", "The private selection does not contain any source text.")
+    return Attachment(name, raw, dict(locator), excerpt.encode("utf-8"))
+
+
+def _write_json(path, value):
+    path.write_text(canonical(value), encoding="utf-8")
+
+
+def _stage_manifest(root, attachment):
+    manifest = root / "manifest"
+    (manifest / "artifacts").mkdir(parents=True)
+    (manifest / "fragments").mkdir()
+    (manifest / "artifacts/original.txt").write_bytes(attachment.raw)
+    digest = _sha(attachment.raw)
+    artifact = {"artifact_id": "original.txt", "kind": "primary_text", "path": "original.txt", "sha256": digest,
+                "media_type": "text/plain"}
+    source = {"schema_version": "oks-source-envelope/v0.1", "source_id": SOURCE_ID, "source_uri": SOURCE_URI + digest,
+              "source_modality": "text", "access_mode": "local_file", "captured_at": datetime.now(timezone.utc).isoformat(),
+              "captured_by": _RUNTIME, "content_hash": digest, "evidence_manifest_ref": "workbench-private"}
+    selection = {"evidence_id": "project-private-lines", "artifact_id": "original.txt", "kind": "text", "method": "read",
+                 "locator": {"kind": "custom", "custom_label": "text_lines:" + attachment.locator["value"]}}
+    modalities = {"text": {"modality": "text", "status": "succeeded", "evidence_count": 1}}
+    evidence = {"schema_version": "oks-evidence-manifest/v0.1", "manifest_id": "workbench-private", "source_id": SOURCE_ID,
+                "status": "complete", "fragment_refs": ["private-lines"], "primary_artifact": artifact,
+                "supplementary_artifacts": [], "evidence_records": [selection], "modalities": modalities,
+                "provenance": {"agent": _RUNTIME}, "failure_disposition": "none",
+                "steps": [{"capability": "document.text.extract", "provider": "agent-runtime", "status": "succeeded", "reason": None}]}
+    fragment = {"schema_version": "oks-evidence-fragment/v0.1", "fragment_id": "private-lines", "source_id": SOURCE_ID,
+                "producer": {**_RUNTIME, "provider": "agent-runtime", "tool": "python-utf8-text-lines"}, "status": "succeeded",
+                "artifacts": [artifact], "evidence": [selection], "modalities": modalities}
+    _write_json(manifest / "source-envelope.json", source)
+    _write_json(manifest / "evidence-manifest.json", evidence)
+    _write_json(manifest / "fragments/private-lines.json", fragment)
+    return manifest
+
+
+@dataclass(frozen=True)
+class Capture:
+    receipt: dict
+    files: dict
+
+
+def capture(catalog, attachment, question):
+    """Keep full original in the Raw Bundle and recall only the authorized excerpt."""
+    catalog._check_executable()
+    launcher = str(catalog.executable)
+    with TemporaryDirectory(prefix="autoresearch-private-oks-") as temporary:
+        root = Path(temporary)
+        manifest = _stage_manifest(root, attachment)
+        output = root / "bundle"
+        commit = parse_json(oks._bounded_command([launcher, "raw-commit", str(manifest), "--output", str(output)], root,
+                                                byte_limit=8192), maximum=8192, code="PROJECT_PRIVATE_CAPTURE_FAILED")
+        require(commit.get("status") == "committed" and commit.get("source_id") == SOURCE_ID
+                and commit.get("content_hash") == _sha(attachment.raw) and commit.get("evidence_count") == 1
+                and _read_file(safe_path(root / ORIGINAL), MAX_BYTES) == attachment.raw,
+                "PROJECT_PRIVATE_CAPTURE_FAILED", "OKS did not preserve the private original.")
+        (root / "raw").mkdir()
+        (root / EXCERPT).write_bytes(attachment.excerpt)
+        command = [launcher, "recall", "--search-backend", "native", "--goal", "none", "--limit", str(oks.RECALL_LIMIT),
+                   "--format", "json", "--", question]
+        recall = parse_json(oks._bounded_command(command, root, byte_limit=oks.MAX_RECALL_BYTES), maximum=oks.MAX_RECALL_BYTES,
+                            code="PROJECT_PRIVATE_RECALL_FAILED")
+        rows = recall.get("episodic")
+        require(recall.get("schema_version") == "recall-response/v1" and recall.get("query") == question
+                and recall.get("limit") == oks.RECALL_LIMIT and type(recall.get("goal")) is dict and recall["goal"].get("mode") == "none"
+                and recall.get("knowledge") == [] and type(rows) is list and len(rows) <= oks.RECALL_LIMIT
+                and all(type(item) is dict for item in rows), "PROJECT_PRIVATE_RECALL_FAILED", "Unexpected private OKS response.")
+        indexed_text = attachment.excerpt.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").lower()
+        hits = [item for item in rows if oks._hit("episodic", item, EXCERPT) and item.get("type") == "raw"
+                and item.get("source_path") == EXCERPT and type(item.get("snippet")) is str and bool(item["snippet"])
+                and item["snippet"] in indexed_text]
+        require(len(hits) == 1, "PROJECT_PRIVATE_NO_MATCH", "The approved private selection has no verified OKS hit for this question.")
+        files = {name: _read_file(safe_path(root / name), 2 * MAX_BYTES) for name in sorted(_FILES)}
+        require(sum(map(len, files.values())) <= 96 * 1024,
+                "PROJECT_PRIVATE_CAPTURE_FAILED", "Unexpected private OKS bundle footprint.")
+        receipt = {**attachment.summary(), "scope": "project_private", "source_id": SOURCE_ID, "oks_version": oks.OKS_VERSION,
+                   "uri": hits[0]["uri"], "lookup_count": 1, "bundle_sha256": _sha(files[BUNDLE]),
+                   "file_sha256s": {key: _sha(raw) for key, raw in files.items()}}
+        return Capture({**receipt, "receipt_sha256": fingerprint(receipt)}, files)
+
+
+def valid_receipt(receipt):
+    signature = {"scope", "source_id", "oks_version", "uri", "lookup_count", "bundle_sha256", "file_sha256s", "receipt_sha256",
+                 "file_name", "sha256", "bytes", "locator", "selection_sha256"}
+    return (type(receipt) is dict and set(receipt) == signature and receipt["scope"] == "project_private"
+            and receipt["source_id"] == SOURCE_ID and receipt["oks_version"] == oks.OKS_VERSION
+            and receipt["uri"] == "oks://" + EXCERPT and receipt["lookup_count"] == 1
+            and type(receipt["file_sha256s"]) is dict and set(receipt["file_sha256s"]) == _FILES
+            and all(type(value) is str and _SHA.fullmatch(value) for value in receipt["file_sha256s"].values())
+            and receipt["file_sha256s"].get(ORIGINAL) == receipt["sha256"]
+            and receipt["file_sha256s"].get(EXCERPT) == receipt["selection_sha256"]
+            and receipt["file_sha256s"].get(BUNDLE) == receipt["bundle_sha256"]
+            and receipt["receipt_sha256"] == fingerprint({k: v for k, v in receipt.items() if k != "receipt_sha256"}))
+
+
+def persist(folder, capture_result):
+    require(isinstance(capture_result, Capture) and valid_receipt(capture_result.receipt)
+            and {key: _sha(raw) for key, raw in capture_result.files.items()} == capture_result.receipt["file_sha256s"],
+            "EVIDENCE_CHANGED", "Private OKS capture differs from its receipt.")
+    root = safe_path(folder / FOLDER)
+    if root.exists():
+        # The filesystem can be durable before the native acceptance transaction commits.
+        receipt = parse_json(_read_file(safe_path(root / "receipt.json"), 8192), maximum=8192, code="EVIDENCE_CHANGED")
+        verify_saved(folder, receipt)
+        require(all(receipt[key] == capture_result.receipt[key] for key in ("file_name", "sha256", "locator", "selection_sha256")),
+                "EVIDENCE_CHANGED", "The staged private capture belongs to a different original.")
+        return receipt
+    with TemporaryDirectory(prefix=".private-oks-", dir=folder) as staging:
+        pending = Path(staging) / FOLDER
+        pending.mkdir(mode=0o700)
+        for name, raw in capture_result.files.items():
+            path = safe_path(pending / name)
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            write_bytes_once(path, raw)
+        write_bytes_once(pending / "receipt.json", canonical(capture_result.receipt).encode("utf-8"))
+        pending.rename(root)
+    return capture_result.receipt
+
+
+def verify_saved(folder, receipt):
+    require(valid_receipt(receipt), "EVIDENCE_CHANGED", "Invalid saved private OKS receipt.")
+    for name, digest in receipt["file_sha256s"].items():
+        try:
+            raw = _read_file(safe_path(folder / FOLDER / name), 2 * MAX_BYTES)
+        except (OSError, ResearchError):
+            raise ResearchError("EVIDENCE_CHANGED", "Saved private OKS asset is unavailable.") from None
+        require(_sha(raw) == digest, "EVIDENCE_CHANGED", "Saved private OKS asset differs from the captured original.")
+
+
+def is_private_project(con, project_id):
+    return con.execute("SELECT 1 FROM metadata WHERE key=?", ("private-project:" + project_id,)).fetchone() is not None
+
+
+def mark_private_project(con, project_id, request_id):
+    con.execute("INSERT INTO metadata VALUES(?,?)", ("private-project:" + project_id, request_id))
+
+
+def require_active_project(con, project_id):
+    if project_id is not None and is_private_project(con, project_id):
+        active = con.execute("SELECT value FROM metadata WHERE key='active_project_id'").fetchone()
+        require(active is not None and active[0] == project_id, "ARTIFACT_NOT_FOUND", "The saved project artifact is unavailable.")

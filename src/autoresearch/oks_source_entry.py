@@ -13,6 +13,7 @@ from xml.etree import ElementTree
 
 from . import matbench_citrine as citrine, matbench_original_locator as locator, matbench_steels_adapter as matbench
 from . import tabular_quality_adapter as tabular, workbench_recipe_batch as recipes
+from . import govinfo_public_ingest as govinfo_public
 from .contracts import ResearchError, fingerprint, identifier
 from .research_project import require
 from .research_recipe import parse_json
@@ -253,7 +254,7 @@ class LocalOKSSourceCatalog:
                 and quote.casefold() in raw_hit["snippet"].casefold(), "OKS_WRONG_SOURCE", "OKS Raw differs from the exact original heading.")
         return raw, quote
 
-    def resolve(self, *, question, entry_id=None, allowed_entry_ids=None):
+    def resolve(self, *, question, entry_id=None, allowed_entry_ids=None, public_intake=None):
         if entry_id is not None:
             identifier(entry_id, "entry_id")
         require(type(question) is str and 1 <= len(question) <= 512 and question.strip() == question
@@ -283,6 +284,16 @@ class LocalOKSSourceCatalog:
             receipt["schema_version"] = MATBENCH_SCHEMA
         recall = None
         try:
+            if public_intake is not None and len(scoped) == 1:
+                key, candidate = next(iter(scoped.items()))
+                if isinstance(candidate, GovInfoEntry) and govinfo_public.supported(key, candidate):
+                    self._check_executable()
+                    require(tuple(card.recipe_id for card in candidate.recipe_cards) ==
+                            (recipes.PRIMARY_RECIPES[tabular.TOOL_ID], recipes.SOURCE_REVIEW),
+                            "OKS_RECIPE_UNREVIEWED", "Only the two reviewed native dispatch references may be used.")
+                    for card in candidate.recipe_cards:
+                        self._file(card.wiki_path, card.sha256, MAX_CARD_BYTES, "wiki")
+                    receipt["public_acquisition"] = public_intake(self, key, candidate)
             receipt["lookup_count"] = 1
             recall = self._recall(question)
             if entry_id is None:

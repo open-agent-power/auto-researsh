@@ -2,8 +2,10 @@
 
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import copy
 from hashlib import sha256
+from http.client import HTTPConnection
 from pathlib import Path
 import tempfile
 from threading import Event
@@ -12,7 +14,8 @@ from unittest.mock import patch
 
 import test_local_research_start as start_fixtures
 from autoresearch import workbench_research_start as native
-from autoresearch.contracts import fingerprint
+from autoresearch import project_private_oks as private
+from autoresearch.contracts import ResearchError, fingerprint
 from autoresearch.local_workbench import LocalWorkbench
 from autoresearch.oks_source_entry import GovInfoEntry, Resolution
 
@@ -79,6 +82,70 @@ class LocalResearchLibraryTests(unittest.TestCase):
 
     def start(self, **changes):
         return self.post("research-start-library", {**self.body, **changes})
+
+    def test_private_attachment_reuses_public_read_and_stays_in_the_original_project(self):
+        original = b"AwayFromTheSelectedLines\r\nReserved sect. 19.01 operator note.\r\n"
+        wire = {"file_name": "private.txt", "bytes_base64": b64encode(original).decode(),
+                "locator": {"kind": "text_lines", "value": "2"}}
+        attachment = private.parse_attachment(wire)
+        files = {name: b"test fixture" for name in private._FILES}
+        files.update({private.ORIGINAL: original, private.EXCERPT: attachment.excerpt})
+        hashes = {name: sha256(raw).hexdigest() for name, raw in files.items()}
+        receipt = {**attachment.summary(), "scope": "project_private", "source_id": private.SOURCE_ID,
+                   "oks_version": "oks 0.6.23", "lookup_count": 1, "uri": "oks://" + private.EXCERPT,
+                   "bundle_sha256": hashes[private.BUNDLE], "file_sha256s": hashes}
+        capture = private.Capture({**receipt, "receipt_sha256": fingerprint(receipt)}, files)
+        with patch.object(private, "capture", return_value=capture) as lookup:
+            status, result = self.start(project_private=wire)
+            self.assertEqual((status, result["status"]), (200, "completed"))
+            self.assertEqual(result["batch"]["usage"], {"local_tool_calls": 1, "evidence_reads": 1})
+            self.assertIsNone(result["batch"]["comparison_sha256"])
+            self.assertEqual(result["private_source"], capture.receipt)
+            self.assertEqual(self.start(project_private=wire), (200, {**result, "replayed": True}))
+            status, changed = self.start(project_private={**wire, "locator": {"kind": "text_lines", "value": "1"}})
+            self.assertEqual((status, changed["code"]), (409, "IDEMPOTENCY_CONFLICT"))
+            lookup.assert_called_once_with(self.catalog, attachment, QUESTION)
+        self.use_server(None)
+        self.assertEqual(self.post("research-start-resume", {"request_id": self.body["request_id"]}),
+                         (200, {**result, "replayed": True}))
+        project, _ = self.manager.binding()
+        state = project.status()
+        batch = result["batch_request_id"]
+        action = result["batch"]["steps"][1]["parent"]["result"]["child"]["id"]
+        paths = ["/research-start/one-library-start.json", f"/recipe-batch/{batch}.json", f"/recipe-batch/{batch}/artifacts/{action}.json"]
+        _, start = self.get(paths[0])
+        self.assertEqual(start["intent"]["library"]["request"], self.body)
+        self.assertNotIn(wire["bytes_base64"], str(start))
+        _, artifact = self.get(paths[2])
+        selections = artifact["tool_result"]["result"]["selections"]
+        self.assertEqual([(item["source"]["id"], item["extraction"]["text"]) for item in selections],
+                         [(ENTRY, QUOTE + "\n"), (private.SOURCE_ID, attachment.excerpt.decode())])
+        status, refused = self.post("research-start-compare", {"request_id": "private-companion", "adaptive_request_id": self.body["request_id"]})
+        self.assertEqual((status, refused["code"]), (400, "PROJECT_PRIVATE_SCOPE"))
+        original_path = f"/api/local-workbench/recipe-batch/{batch}/originals/{action}/{private.SOURCE_ID}"
+        with closing(HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)) as client:
+            client.request("GET", original_path)
+            response = client.getresponse()
+            self.assertEqual((response.status, response.read()), (200, original))
+        create = start_fixtures.fixtures.LocalWorkbenchHTTPTests.input_body(self)
+        self.assertEqual(self.post("create", create)[0], 200)
+        for path in paths:
+            with self.subTest(path=path):
+                status, unavailable = self.get(path)
+                self.assertEqual((status, unavailable["code"]), (404, "ARTIFACT_NOT_FOUND"))
+        self.assertEqual(self.request(self.server, original_path)[0], 404)
+        self.assertEqual(self.post("research-start-resume", {"request_id": self.body["request_id"]})[1]["code"], "ARTIFACT_NOT_FOUND")
+        self.assertEqual(self.post("select", {"request_id": "select-private-again", "project_id": result["project_id"]})[0], 200)
+        self.assertEqual(project.status(), state)
+
+    def test_private_no_match_waits_before_project_acceptance(self):
+        wire = {"file_name": "private.txt", "bytes_base64": b64encode(b"Unrelated source before any action.\n").decode(), "locator": LOCATOR}
+        before = self.manager.describe()
+        with patch.object(private, "capture", side_effect=ResearchError("PROJECT_PRIVATE_NO_MATCH", "No exact private hit")):
+            status, result = self.start(project_private=wire)
+        self.assertEqual((status, result["status"], result["project_id"], result["preflight_rejected"]), (200, "waiting", None, True))
+        self.assertEqual(result["private_source"], {"scope": "project_private", "status": "waiting", "code": "PROJECT_PRIVATE_NO_MATCH"})
+        self.assertEqual(self.manager.describe(), before)
 
     def test_library_metadata_and_accepted_replay(self):
         description = self.get("")[1]["research_start"]["library_entries"]
