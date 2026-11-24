@@ -1384,9 +1384,9 @@
     "schema_version": "project-progress-report-v2",
     "timezone": "Asia/Shanghai",
     "start_time": "2026-11-24T12:28:00+08:00",
-    "checkpoint_time": "2026-11-24T15:28:00+08:00",
+    "checkpoint_time": "2026-11-24T16:08:14+08:00",
     "next_alignment": "2026-11-24T18:28:00+08:00",
-    "live_candidate_at_checkpoint": "d9323040d40013e4d6bf953e54e597bb89943a0b",
+    "live_candidate_at_checkpoint": "50360137d90aaace30003aaaa28a93bba99ecbe3",
     "previous_full_reference": {
       "commit": "e36d0dfb8214e1dfe2318f91f0395a3185cce9a2",
       "passed": 2406,
@@ -1421,8 +1421,10 @@
     "delivery": {
       "report": "workbuddy/evidence/uci-energy-efficiency-research-report.pdf",
       "compare": "workbuddy/evidence/uci-horsepower-fixed-adaptive.png",
-      "judge_sample_sha256": "36c95bcbba622712b8fd4f333d01af633682ee4c3b243c3726acaa0ac5fffbd5",
-      "judge_sample_independent_download": true
+      "judge_sample_sha256": "c0843ef86df211550c9ee044d5e52a59edc1fda02e29139ad353b58d12790467",
+      "judge_sample_independent_download": true,
+      "worked_commit": "5036013",
+      "wheel_sha256": "ed0ea832e5337db0b9c1ca7649f9bc7198c1d5da68ffc0770b335c303967953a"
     },
     "platform_boundary": "Five curated Workbench entries on cloud computer loopback. AgentArts China online trace, identity and settlement are unconfirmed. Open-domain scientific completion and a matched mature harness comparison are pending.",
     "natural_question": {
@@ -1487,18 +1489,128 @@
     "alignment_time": "2026-11-24T15:28:00+08:00",
     "subagent_model": "gpt-6.2-sol",
     "latest_complete_full_reference": {
-      "commit": "518809f",
-      "passed": 2435,
+      "commit": "73eea10119b54d74e0f0e167fac972606486c928",
+      "status": "completed",
+      "passed": 2449,
       "failed": 0,
-      "skipped": 32,
+      "skipped": 33,
       "warnings": 1,
-      "subtests_passed": 2322
+      "subtests_passed": 2363,
+      "duration": "1745.50s (0:29:05)",
+      "recorded_at": "2026-11-24T16:23:53+08:00",
+      "log_sha256": "0801041f6ea2ccaa83b2028f1f93e4fd872c2a6003c4eee23d15f7f716308196"
     },
     "running_source_full_regression": {
-      "commit": "d932304",
-      "status": "running_at_alignment"
+      "commit": "73eea10119b54d74e0f0e167fac972606486c928",
+      "status": "completed",
+      "passed": 2449,
+      "failed": 0,
+      "skipped": 33,
+      "warnings": 1,
+      "subtests_passed": 2363,
+      "duration": "1745.50s (0:29:05)",
+      "recorded_at": "2026-11-24T16:23:53+08:00",
+      "log_sha256": "0801041f6ea2ccaa83b2028f1f93e4fd872c2a6003c4eee23d15f7f716308196"
     },
     "new_billed_model_calls": 0,
-    "next_external_action": "Execute 101 for two rounds in an authenticated, quota-verified cn-southwest-2 workspace. Retrieve original trace, node outputs and usage, then verify same-project ingestion."
+    "next_external_action": "Execute 101 for two rounds in an authenticated, quota-verified cn-southwest-2 workspace. Retrieve original trace, node outputs and usage, then verify same-project ingestion.",
+    "observation_flip": {
+      "two_steps": true,
+      "total_tools_each": 2,
+      "evidence_reads_each": 0,
+      "model_requests_each": 0,
+      "fits_each": 0,
+      "no_missing_1975_79": {
+        "pairs": 157,
+        "pearson_r": -0.7650858333085941
+      },
+      "four_missing_1980_82": {
+        "rows": 89,
+        "counts_by_year": [
+          2,
+          1,
+          1
+        ]
+      },
+      "native_archive_sha256": "4169e5d0d1f0e8f603fe30b13b277a10d8394aaaa6ad9a8c9aa8b755ea5f4499",
+      "desktop_and_mobile": true,
+      "refresh_posts": 0
+    },
+    "mature_harness_pilot": {
+      "codex_subagent_model": "gpt-6.2-sol",
+      "same_tools": true,
+      "same_provider_configuration": false,
+      "legitimate_choices_at_second_step": [
+        "grouped-quality-profile",
+        "numeric-association"
+      ],
+      "completion_parity": true,
+      "paid_provider_calls": 0,
+      "openhands_sdk_scripted_smoke_only": true
+    },
+    "arm64_emulated": {
+      "archive_sha256": "51c08b32310db640b80b127bfd446b115119f028454f0d07ea466d28afd8bc93",
+      "commit": "73eea10",
+      "sdk_restart_replay": true,
+      "native_hardware": false,
+      "platform": false
+    },
+    "automation_model_recorded": true,
+    "live_release_verification": {
+      "works_on_cloud_loopback": true,
+      "library_entries": 5,
+      "targeted_passed": 38,
+      "targeted_subtests_passed": 19,
+      "frontend_passed": 5,
+      "offline_wheel_install": true,
+      "ordinary_form_replays": 2,
+      "ordinary_form_refresh_posts": 0,
+      "exact_commit_full_suite_run": false
+    },
+    "exact_mixed_intake": {
+      "commit": "73eea10",
+      "pairs": 768,
+      "pearson_r": 0.42711699766713346,
+      "actions": 3,
+      "tools": 2,
+      "evidence_reads": 1,
+      "public_gets": 0,
+      "fits": 0,
+      "project_model_requests": 0,
+      "outputs": 5,
+      "public_catalog_candidates": 11,
+      "private_candidates": 1,
+      "distinct_english_note_status": "PROJECT_PRIVATE_NO_MATCH",
+      "receipt_archive_sha256": "e49a2b3385c38ca1f35f6f153bbc70c5c6cf408cfe8c447fb960bc67ed1e8c2e"
+    },
+    "automation_next_run": "2026-11-24T18:42:13+08:00",
+    "exact_current_restart_after_audit": {
+      "commit": "5036013",
+      "archive_sha256": "6f996282a6e8c465db752edf2197d59092b3076bc0756b0b21360569dea32253",
+      "previous_receipt_unchanged": true,
+      "final_tools": 2,
+      "final_reads": 0,
+      "appended_grouped_actions": 1,
+      "objective_met": true
+    },
+    "exact_current_two_domains": {
+      "commit": "5036013",
+      "archive_sha256": "8830cd28ddc29e0c6cb42d2da88180bf1b27bf862559f04b856c0441c3832945",
+      "each_tools": 1,
+      "each_evidence_reads": 1,
+      "each_deliverables": 5,
+      "matbench_row_id": "mb-steels-101",
+      "jobshop_available_optimum": 12,
+      "new_models": 0
+    },
+    "completed_at": "2026-11-24T16:23:53+08:00",
+    "prior_conditional_core_snapshot": {
+      "git_base": "eaa576d",
+      "source_patch_sha256": "ccefc728d301881ba8d6146f6ab73f2cba638bdb2f73604b5c2f104f147fcc0b",
+      "passed": 2447,
+      "skipped": 33,
+      "failed": 0,
+      "subtests_passed": 2363
+    }
   }
 }
