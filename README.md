@@ -1,33 +1,22 @@
 # AgentArts Auto Research
 
-研究者提供课题、材料与约束，系统按条件选择已有方法、执行工具，读取反馈后继续或等待，保存可追溯的结果和报告。当前本地工作台支持CSV项目、质量与分组检查、来源登记与读取、两份确定性配方，以及显式启用后的Claude CLI选择；医疗、材料和软件案例共用项目记录，保留各自的数据与评价含义。
+研究者提供问题、资料入口和额度。工作台在已接入的资料和配方范围内执行分析，根据结果读取原件或做后续检查，将工具结果、出处、待补证据和用量留在同一项目。
 
-**[本地工作台用法](docs/local-workbench.md)** · [队友当前任务](docs/teammate-recipe-task.md) · [配方接入](docs/recipe-research/integration.md) · [Agent 开发导航](.agent/README.md) · [正式文档](docs/README.md) · [统一 UI](DESIGN.md)
+本机已用同一份资料库分别完成 GovInfo 和 Matbench 两轮研究。Matbench 从公开预测计算最大误差，再定位 Citrine 原始归档。两臂同预算对照得到相同字段。AgentArts 中国站已有 GovInfo 两轮实跑，材料案例的平台调用和回流待验。 [双领域回执](docs/project/workbuddy/p4-multidomain-handoff-20261123.md) · [平台记录](docs/project/workbuddy/agentarts-title17-20261122.md) · [核心计划](docs/project/workbuddy/continuous-plan.md)
 
-工程链路已有实际运行记录；作者实际导出映射、ALP身份、独立领域与使用价值仍待核对。旧失败、未知请求和累计费用保留，产品接入AgentArts继续暂缓。主开发本机的`docs/plan.md`、`docs/current-progress.md`等计划与进度文档不随Git分发。
+## 第一次打开工作台
 
-## 打开当前工作台
+在已克隆的仓库根目录，用 Python 3.11 或更高版本。以下为 Linux 命令。工作台启动时会加载 HDF5 来源依赖，首次安装选择 `sources`。若还需生成 PDF 或解析 PDF，安装 `.[sources,reports]`。
 
-在产品根目录、已安装项目依赖的环境中执行：
-
-```powershell
-.venv/Scripts/python.exe scripts/serve_local_workbench.py --root runs/my-local-workbench --enable-local-actions --port 18791
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[sources]'
+.venv/bin/python scripts/serve_local_workbench.py --root runs/my-local-workbench --enable-local-actions --port 18791
 ```
 
-打开[项目总览](http://127.0.0.1:18791/#/overview)。五页为总览、研究推进、实验、知识和成果；研究页保留X6画布。新root从空工作台开始，先创建课题并提交CSV，再按当前候选明确推进。已有工作台沿用原root；root不能指向一个既有研究项目。端口占用时选择空闲端口，不停止别人的服务。停止本次服务按Ctrl+C。
+打开 <http://127.0.0.1:18791/#/overview>。首次启动得到空工作台。在项目总览创建课题并提交自己的 CSV，或在「从问题和资料开始研究」提交已核验资料包。这个本地入口默认关闭模型。重启时使用同一工作台目录，原请求、项目与额度随目录保存。前端资源随源码分发。 [本地工作台用法](docs/local-workbench.md) · [从资料包启动](docs/local-workbench.md#从已核验资料包启动研究)
 
-此命令只启用显式本地操作，模型保持关闭；查看页面不会自动执行研究。Claude CLI的单独启用方式、累计费用与原ID恢复见[模型入口](docs/host-model-selection.md)。普通克隆不包含主开发的项目账本、作者原件或运行报告，需要另行交接，不能通过换root重置既有预算。
-
-首次安装使用项目已有依赖定义：
-
-```powershell
-python -m venv .venv
-.venv/Scripts/python.exe -m pip install -e .
-# 需要PDF导出或PDF来源解析时，安装项目已有的reports可选依赖。
-.venv/Scripts/python.exe -m pip install -e ".[reports]"
-```
-
-源码已包含构建后的网页资源，运行工作台无需先安装前端工具。修改UI时再在`frontend/`使用现有`package-lock.json`安装和构建，遵循[开发约定](docs/development.md)。
+要复核材料案例，请准备固定评分环境和原档目录，再从总览选择已核准的 OKS 资料入口。普通源码克隆不含材料目录、过去的项目账本或运行回执。只读报告包用于阅览，继续研究需移交原工作台及其授权状态。 [运行环境](docs/project/workbuddy/p4-unified-local-runtime-20261123.md) · [材料目录准备](docs/project/workbuddy/p3-oks-matbench-library-probe-20261123.md#在主机准备目录) · [同项目接续](docs/human-use-runbook.md)
 
 ## 阅读已有只读交付包
 
@@ -50,9 +39,11 @@ python -m venv .venv
 
 ## 分工与开发入口
 
+[队友任务](docs/teammate-recipe-task.md) · [配方接入](docs/recipe-research/integration.md) · [Agent 开发导航](.agent/README.md) · [正式文档](docs/README.md) · [统一 UI](DESIGN.md)
+
 最终目标是可继续的研究项目、带依据的论文式 PDF 和复现附件。现阶段没有确认 ALP 生物终点、没有独立生物实验或 LLM 参数训练，也未证明策略自主改进。当前报告对应既有数值实验，新的取证与中断进度单独提供。
 
-参考仓库与作者原件在工作区 `references/`；代码在本目录；分发包在 `ICT/outputs/auto-research/`。凭据、私有数据、运行数据库和浏览器状态不提交 Git。现有免费模型条件、项目新增现金 5 元上限，以及 Codex 剩余 5% 停止保存的规则继续有效。
+参考仓库与作者原件在工作区 `references/`；代码在本目录；分发包在 `ICT/outputs/auto-research/`。凭据、私有数据、运行数据库和浏览器状态不提交 Git。当前授权范围、已用额度和待核平台账单见[持续计划](docs/project/workbuddy/continuous-plan.md)。
 
 <details>
 <summary>历史 C01、钢材原型与早期运行命令</summary>

@@ -103,6 +103,13 @@ def step_choice(state, record, context):
         wanted = grouped.TOOL_ID
         recipe_id = "tabular-group-first"
         reason = "The fixed workflow requests the predefined grouped review after its initial audit."
+    elif (body["mode"] == "adaptive" and primary == tabular.TOOL_ID
+          and scope is None and body.get("evidence") is None and not allowed_receipts
+          and grouped.TOOL_ID in body["allowed_methods"]
+          and context["baseline_decision"]["next_action"].get("method_id") == grouped.TOOL_ID):
+        wanted = grouped.TOOL_ID
+        recipe_id = "tabular-group-first"
+        reason = context["baseline_decision"]["reason"]
     elif body["mode"] == "adaptive" and primary == jobshop_adapter.TOOL_ID and any(
             candidate["method_id"] == registry.JOBSHOP_FOLLOWUP for candidate in context["candidates"]):
         wanted = registry.JOBSHOP_FOLLOWUP

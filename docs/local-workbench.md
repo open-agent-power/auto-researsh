@@ -474,6 +474,8 @@ unknown Controller 查询要求 `project_id` 和 `snapshot_ref` 各恰好一次�
 
 项目总览的「从问题和资料开始研究」使用本机可写工作台的 `POST /api/local-workbench/research-start`，接收一个研究问题、一个资料包及一次累计工具和来源授权。入口逐字核对包的 SHA-256，再用原生资料验证器校验全部字段。`tabular-quality-source-v1` 选择表格质量审计，`matbench-steels-published-source-v1` 选择 Matbench 官方五折公开预测评分，`fairlearn-hmda-saved-source-v1` 选择原生 HMDA 留出评分。项目保留资料包身份、实际规则和派发回执。
 
+通用表格首轮审计后，如有已声明的分组列、观测到零值或缺失等异常、控制器选中分组且额度允许，自适应批次可直接执行分组检查并保留待证问题。显式指定的来源范围、附件或已授权原件仍走来源核对。 [批次决定](../src/autoresearch/workbench_recipe_batch.py)
+
 HMDA 在授权包含两轮与来源读取时，可从同一封存包提取已核验的 `validation.json`。工作台固定到该划分的档案 SHA-256，读回验证口径与选臂位置。声明其他资料库 SHA 会在启动前拒绝。 [原生评分与原件](project/workbuddy/p3-fairlearn-hmda-native-20261123.md)
 
 | 字段 | 约束 |

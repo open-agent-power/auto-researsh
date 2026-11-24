@@ -192,6 +192,22 @@ class LocalResearchStartTests(unittest.TestCase):
         self.post("research-start", {**body, "request_id": confirm["request_id"]}, code=409, error="IDEMPOTENCY_CONFLICT")
         self.assertEqual(len(self.manager.describe()["projects"]), 2)
 
+    def test_unscoped_grouped_feedback_executes_and_preserves_open_questions(self):
+        body = self.body("group-zeros", with_evidence=False)
+        body["knowledge_scope"] = None
+        body["question"] = "Which batches contain the observed zero values?"
+        body["authorization"]["max_tool_calls"] = 2
+        body["authorization"]["allowed_methods"].append("data.grouped-quality-profile")
+        result = self.post("research-start", body)
+        self.assertEqual(result["status"], "completed", result["batch"]["stop"])
+        first, second = result["batch"]["steps"]
+        self.assertEqual(second["method_id"], "data.grouped-quality-profile")
+        self.assertEqual(second["based_on_action_id"], first["response"]["result"]["child"]["id"])
+        self.assertEqual(result["batch"]["usage"], {"local_tool_calls": 2, "evidence_reads": 0})
+        self.assertTrue(result["batch"]["remaining_questions"])
+        replay = self.post("research-start-resume", {"request_id": body["request_id"]})
+        self.assertEqual(replay, {**result, "replayed": True})
+
     def test_missing_evidence_stop_can_be_compared_with_one_fixed_companion(self):
         body = self.body("missing", with_evidence=False)
         body["authorization"]["max_tool_calls"] = 2
