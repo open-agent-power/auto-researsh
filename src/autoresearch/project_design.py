@@ -53,17 +53,36 @@ def validate_resource(resource):
     return copy.deepcopy(resource)
 
 
-def _training(payload, training):
+def effective_private_roles(payload, spec, header, roles):
+    if roles is None:
+        return spec
+    from . import tabular_quality_adapter as tabular
+    valid = (type(roles) is dict and set(roles) == {"target", "features", "groups", "source_sha256"}
+             and spec["source_url"].startswith("urn:autoresearch:project-private-csv:")
+             and roles["source_sha256"] == payload["source"]["sha256"] and type(roles["target"]) is str
+             and type(roles["features"]) is list and 1 <= len(roles["features"]) <= 16
+             and type(roles["groups"]) is list and len(roles["groups"]) <= 8)
+    tabular._require(valid, "INVALID_PRIVATE_CSV_ROLES", "Bind one target and explicit features/groups to the original private CSV.")
+    columns = [roles["target"], *roles["features"], *roles["groups"]]
+    tabular._require(all(isinstance(column, str) and column in header for column in columns)
+                     and len(set(columns)) == len(columns), "INVALID_PRIVATE_CSV_ROLES",
+                     "Target, features and groups must be distinct exact headers of the original CSV.")
+    return {**spec, "target_column": roles["target"], "numeric_columns": [*roles["features"], roles["target"]],
+            "group_columns": roles["groups"], "target_unit": "unspecified source units"}
+
+
+def _training(payload, training, *, require_groups=True, private_roles=None):
     from . import tabular_quality_adapter as tabular, numeric_association_adapter as numeric
     require = tabular._require
     fields = {"feature_columns", "split_group_columns", "fit_limit"}
     require(type(training) is dict and fields <= set(training) <= fields | {"input_basis", "input_transforms"},
             "INVALID_TRAINING", "Declare features, split groups and the cumulative fit limit.")
     spec, _, (column_names, rows, _) = tabular._checked(payload)
+    spec = effective_private_roles(payload, spec, column_names, private_roles)
     features, groups = training["feature_columns"], training["split_group_columns"]
     require(type(features) is list and 1 <= len(features) <= 16 and all(type(name) is str for name in features)
             and len(set(features)) == len(features) and set(features) <= set(spec["numeric_columns"])
-            and type(groups) is list and bool(groups) and all(type(name) is str for name in groups)
+            and type(groups) is list and (bool(groups) or not require_groups) and all(type(name) is str for name in groups)
             and len(set(groups)) == len(groups) and set(groups) <= set(spec["group_columns"])
             and spec["target_column"] is not None and spec["target_column"] not in features
             and not set(features) & set(spec["group_columns"]) and type(training["fit_limit"]) is int and 0 <= training["fit_limit"] <= 40,
@@ -77,12 +96,12 @@ def _training(payload, training):
         key = tuple(row[positions[name]] for name in groups)
         if all(numeric._finite(row[positions[name]], missing) is not None for name in [*features, spec["target_column"]]) and not any(value in missing for value in key):
             complete_groups.append(key)
-    require(len(complete_groups) >= 10 and len(set(complete_groups)) >= 2,
-            "UNSUPPORTED_SCOPE", "At least ten complete records and two complete declared groups are required.")
+    require(len(complete_groups) >= 10 and (not require_groups or len(set(complete_groups)) >= 2),
+            "UNSUPPORTED_SCOPE", "At least ten complete records are required. Group validation also needs two complete declared groups.")
     return copy.deepcopy(training)
 
 
-def bind(project, *, request_id, expected_state_version, resource, prediction_column, reason, training=None):
+def bind(project, *, request_id, expected_state_version, resource, prediction_column, reason, training=None, private_roles=None):
     """Append a design revision atomically, preserving original-ID recovery and budgets."""
     from . import method_registry as registry
     from .host_model_selection import HostModelSelection, PENDING
@@ -100,7 +119,7 @@ def bind(project, *, request_id, expected_state_version, resource, prediction_co
         if old is not None:
             require(old["based_on_state_version"] == expected_state_version and old["resource"] == resource
                     and old["prediction_column"] == prediction_column and old["reason"] == reason
-                    and old.get("training") == training,
+                    and old.get("training") == training and old.get("private_csv_roles") == private_roles,
                     "IDEMPOTENCY_CONFLICT", "The original design request is bound to different content.")
             return copy.deepcopy(old)
         require(project._action(con, request_id) is None, "IDEMPOTENCY_CONFLICT", "ID belongs to an existing action.")
@@ -117,7 +136,7 @@ def bind(project, *, request_id, expected_state_version, resource, prediction_co
         scope = payload["scope"]
         if family(resource) == "raw":
             require(prediction_column is None, "INVALID_PREDICTION_COLUMN", "Raw validation generates its own saved predictions.")
-            training = _training(payload, training)
+            training = _training(payload, training, require_groups="group_cv" in resource["checks"], private_roles=private_roles)
             usage = project.status()["budget"]
             require(training["fit_limit"] >= max(usage.get("fit_limit", 0), usage.get("fit_attempts_used", 0) + usage.get("fits_reserved", 0)),
                     "FIT_BUDGET_EXHAUSTED", "The cumulative fit limit must preserve previous attempts and reservations.")
@@ -135,6 +154,11 @@ def bind(project, *, request_id, expected_state_version, resource, prediction_co
                     "based_on_state_version": expected_state_version, "reason": reason, "resource": resource,
                     "prediction_column": prediction_column, "target_column": scope["target_column"],
                     "project_id": state["id"], "source_snapshot_sha256": state["source_snapshot_sha256"]}
+        if private_roles is not None:
+            require(training is not None and training["feature_columns"] == private_roles["features"]
+                    and training["split_group_columns"] == private_roles["groups"],
+                    "INVALID_PRIVATE_CSV_ROLES", "The research design and supplied column roles must match.")
+            revision.update(private_csv_roles=copy.deepcopy(private_roles), target_column=private_roles["target"])
         if training is not None:
             revision["training"] = training
             bound_payload = {**payload, "design_binding": revision}

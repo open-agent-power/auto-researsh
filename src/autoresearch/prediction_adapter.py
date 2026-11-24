@@ -93,12 +93,13 @@ class NegativeControlAdapter(PredictionAdapter):
 
     def execute(self, payload, parameters):
         from .prediction_controls import evaluate_negative_control
-        from .project_design import MAX_RAW_RECORDS
+        from .project_design import MAX_RAW_RECORDS, effective_private_roles
 
         predecessor = grouped._parameters(parameters)
         original = {key: value for key, value in payload.items() if key not in ("design_binding", "generated_prediction")}
-        spec, _, (_, records, _) = tabular._checked(original)
+        spec, _, (header, records, _) = tabular._checked(original)
         binding, generated = payload["design_binding"], payload["generated_prediction"]
+        spec = effective_private_roles(original, spec, header, binding.get("private_csv_roles"))
         producer = generated["analysis"]
         tabular._require(producer["schema_version"] == "ridge-validation-v1"
                          and producer["source_snapshot_sha256"] == payload["snapshot_sha256"]
@@ -113,6 +114,8 @@ class NegativeControlAdapter(PredictionAdapter):
         analysis["protocol"]["grouping"] = "within_oof_folds"
         scope = {**copy.deepcopy(payload["scope"]), "contract": "prediction-check-negative_control-v1",
                  "input_contract": payload["scope"]["contract"]}
+        if binding.get("private_csv_roles"):
+            scope.update(target_column=spec["target_column"], target_unit=spec["target_unit"], group_columns=spec["group_columns"])
         reference = {"source_snapshot_sha256": payload["snapshot_sha256"], "source_sha256": payload["source"]["sha256"],
                      "file_name": spec["file"], "url": spec["source_url"], "license_note": spec["license_note"],
                      "predecessor": copy.deepcopy(predecessor),

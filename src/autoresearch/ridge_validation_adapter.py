@@ -2,14 +2,17 @@
 import copy
 import hashlib
 from pathlib import Path
+from platform import python_version
 
 import numpy as np
+import sklearn
 from sklearn.linear_model import Ridge
 from sklearn.model_selection import GroupKFold, KFold
 from sklearn.preprocessing import StandardScaler
 
 from . import grouped_quality_adapter as grouped, numeric_association_adapter as numeric, prediction_checks, tabular_quality_adapter as tabular
 from . import input_basis, project_design
+from .contracts import fingerprint
 
 
 ADAPTER_VERSION = "2"
@@ -19,6 +22,7 @@ def _inputs(payload):
     original = {key: value for key, value in payload.items() if key != "design_binding"}
     spec, _, (header, records, physical_end) = tabular._checked(original)
     binding = payload.get("design_binding")
+    spec = project_design.effective_private_roles(original, spec, header, (binding or {}).get("private_csv_roles"))
     tabular._require(type(binding) is dict and binding.get("source_snapshot_sha256") == payload["snapshot_sha256"]
                      and binding.get("target_column") == spec["target_column"] and spec["target_column"] is not None,
                      "EVIDENCE_CHANGED", "Bind the captured target and source before training validation.")
@@ -160,8 +164,14 @@ class RidgeValidationAdapter:
         return self._result(payload, data, predecessor, protocol, summary, oof, folds, count)
 
     def _result(self, payload, data, predecessor, protocol, summary, oof, folds, count):
+        protocol["split_provenance"] = {
+            "runtime_versions": {"python": python_version(), "numpy": np.__version__, "scikit-learn": sklearn.__version__},
+            "fold_assignment_sha256": fingerprint([[row["logical_record"], row["fold"]] for row in oof]) if folds else None,
+        }
         spec = data["spec"]
         scope = copy.deepcopy(payload["scope"])
+        if data["binding"].get("private_csv_roles"):
+            scope.update(target_column=spec["target_column"], target_unit=spec["target_unit"], group_columns=spec["group_columns"])
         scope.update(contract="ridge-" + self.check + "-v1", input_contract=payload["scope"]["contract"])
         evidence = {"source_snapshot_sha256": payload["snapshot_sha256"], "source_sha256": payload["source"]["sha256"],
                     "file_name": spec["file"], "url": spec["source_url"], "license_note": spec["license_note"],

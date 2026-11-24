@@ -22,6 +22,7 @@ MAX_LINES = 256
 SOURCE_ID = "project-private-note"
 SOURCE_URI = "urn:autoresearch:project-private:"
 FOLDER = "private-oks"
+PROJECT_MARKER = ".project-private.json"
 ORIGINAL = "bundle/source/original.txt"
 BUNDLE = "bundle/bundle.json"
 EXCERPT = "raw/selection.md"
@@ -217,14 +218,27 @@ def verify_saved(folder, receipt):
 
 
 def is_private_project(con, project_id):
-    return con.execute("SELECT 1 FROM metadata WHERE key=?", ("private-project:" + project_id,)).fetchone() is not None
+    return project_id is not None and con.execute("SELECT 1 FROM metadata WHERE key=?", ("private-project:" + project_id,)).fetchone() is not None
 
 
-def mark_private_project(con, project_id, request_id):
+def mark_private_project(con, project_id, request_id, *, workspace=None):
+    if workspace is not None:
+        marker = {"schema_version": "project-private-scope-v1", "project_id": project_id, "original_request_id": request_id}
+        write_bytes_once(safe_path(Path(workspace) / PROJECT_MARKER), canonical(marker).encode("utf-8"))
     con.execute("INSERT INTO metadata VALUES(?,?)", ("private-project:" + project_id, request_id))
 
 
-def require_active_project(con, project_id):
-    if project_id is not None and is_private_project(con, project_id):
+def require_active_project(con, project_id, *, expected_private=False):
+    private = is_private_project(con, project_id)
+    require(not expected_private or private, "EVIDENCE_CHANGED", "The saved project privacy binding changed.")
+    if private:
         active = con.execute("SELECT value FROM metadata WHERE key='active_project_id'").fetchone()
         require(active is not None and active[0] == project_id, "ARTIFACT_NOT_FOUND", "The saved project artifact is unavailable.")
+
+
+def is_private_workspace(workspace):
+    return safe_path(Path(workspace).absolute() / PROJECT_MARKER).exists()
+
+
+def require_portable_workspace(workspace):
+    require(not is_private_workspace(workspace), "PROJECT_PRIVATE_SCOPE", "This operation would leave the private project scope.")

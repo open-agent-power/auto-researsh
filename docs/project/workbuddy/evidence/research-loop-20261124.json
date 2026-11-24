@@ -101,5 +101,232 @@
       0
     ],
     "new_fits_or_dispatched_actions": 0
+  },
+  "project_scope": {
+    "original_receipt_sha256": "3e3e35405f73d3f8a2d0170d2583cfb0dabe123901bd33f750018fe7edf5756b",
+    "http_gets": 1,
+    "pdf_pages": 7,
+    "other_project_http": {
+      "research-result.json": 404,
+      "report.json": 404,
+      "report.md": 404,
+      "report.pdf": 404,
+      "input.json": 404,
+      "start_receipt": 404,
+      "private_original": 404,
+      "action_json": 404
+    },
+    "private_query_other_project_hits": 0,
+    "owner_reselect_exact": true
+  },
+  "project_overview_verification": {
+    "original_receipt_sha256": "44c4cd0ab79c7fe0cbdf9da0cede098cdbffbe6a2ed18b0ec3e401b877df9534"
+  },
+  "private_protocol": [
+    {
+      "request_id": "govinfo-recalled-method-5",
+      "project_id": "project-0215803ad4e143c29e85822cd6071dd2",
+      "observed": {
+        "threshold_percent": 5.0,
+        "rows": 757,
+        "zero_count": 44,
+        "group_check_required": true
+      },
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection",
+        "data.grouped-quality-profile"
+      ],
+      "stop": "RESEARCH_OBJECTIVE_MET",
+      "result_sha256": "52cf8d81369f6246ef254b85b79c4795159d0ad0bf2dad0ec271ceecc58f3ace"
+    },
+    {
+      "request_id": "govinfo-recalled-method-10",
+      "project_id": "project-93d4d06f69114acf8afa5dfc2b80d89c",
+      "observed": {
+        "threshold_percent": 10.0,
+        "rows": 757,
+        "zero_count": 44,
+        "group_check_required": false
+      },
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "stop": "RESEARCH_OBJECTIVE_MET",
+      "result_sha256": "e9e284d485abf05308f040612bddd749cc3c3e9314657bba397169986aa5eadc"
+    }
+  ],
+  "private_building_energy": {
+    "original_receipt_sha256": "134bed334555d053534645c2af367286f7ac886a04bcba4f59debec9943d1490",
+    "request_id": "local-research-start-3dbf6348-7201-42fd-a5d0-c5996330f9ae",
+    "project_id": "project-26672e29227744be89e3500cebe490dd",
+    "source_sha256": "c2a7c03c34dd3a9babb2045298cfb88b0c7ca636366b33b8ed305811ccc6d7ca",
+    "usage": {
+      "evidence_reads": 0,
+      "local_tool_calls": 4
+    },
+    "ledger": {
+      "original_receipt_sha256": "04a8a67f664c34e12233382d91ce36bad49f90a92a3a5fb0246bde91884a802c",
+      "original_rows": 40,
+      "fit_events": {
+        "scaler": 10,
+        "ridge": 10
+      },
+      "heldout_group_overlap_all_folds": 0,
+      "new_workbench_fits_on_recheck": 0
+    }
+  },
+  "private_pearson": {
+    "original_receipt_sha256": "e6e66abf9c138427104d17e9755540a9bc07085782e57e207570680d058c045a",
+    "source_sha256": "3ff158175e9c06d923d84a3f843404f9a2414989463c079af6a4ae3b827750d9",
+    "results": {
+      "observed_pair": {
+        "excluded": 3,
+        "n": 5,
+        "pearson_r": 0.5753964555687504,
+        "predictor": "elapsed_hours",
+        "reason": null
+      },
+      "constant_pair": {
+        "excluded": 2,
+        "n": 6,
+        "pearson_r": null,
+        "predictor": "elapsed_hours",
+        "reason": "constant_target"
+      },
+      "insufficient_pair": {
+        "excluded": 6,
+        "n": 2,
+        "pearson_r": null,
+        "predictor": "elapsed_hours",
+        "reason": "insufficient_pairs"
+      }
+    }
+  },
+  "original_project_role_continuation": {
+    "original_receipt_sha256": "d1f2f3684f8bdc1a6443a55c132e681abfcd57e71f03ac60baaa7d5a4f7dafb6",
+    "project_id": "project-0a71cf21c0dc4ccfbb6fa31fdb51cfc8",
+    "parent_request_id": "local-research-start-a697e4b5-41a4-4f8d-99eb-e2696b72cbec",
+    "child_request_id": "local-research-start-2fd4afa1-4969-4c2a-ba78-4efadece4873",
+    "parent_stop": {
+      "code": "PRIVATE_CSV_INPUT_REQUIRED",
+      "missing_evidence": [
+        "Name the predictor columns, for example 'using weight and displacement to predict mpg'."
+      ],
+      "reason": "The private CSV audit is saved. The requested prediction needs more information or authorization."
+    },
+    "parent_usage": {
+      "evidence_reads": 0,
+      "local_tool_calls": 1
+    },
+    "child_stop": {
+      "code": "EXPERIMENT_CHECKS_COMPLETE",
+      "reason": "Random validation action-60d809260afaa67dcb8023d8c6cf368b returned MAE 3.541661431208045 against the training-fold mean MAE 6.545890633942965. The within-fold permutation control action-174be30a4556486016df3dbe9118f1a3 reported alignment_supported=True."
+    },
+    "child_usage": {
+      "evidence_reads": 0,
+      "local_tool_calls": 2
+    }
+  },
+  "unattended_restart": {
+    "two": {
+      "original_receipt_sha256": "4771d0e0817f488bd504c2f86c020dceb359066a64e5d8af22fa3705893d2206",
+      "mode": "two",
+      "restart_user_POST_count": 0
+    },
+    "report": {
+      "original_receipt_sha256": "81acead778e7483b7e2b48a196106357f7f0dd932c1446ecc79fcf285e1841fe",
+      "mode": "report",
+      "restart_user_POST_count": 0
+    },
+    "budget": {
+      "original_receipt_sha256": "5ade4bf28c117bf2de9e2477dfcdd6d532a794e5c38a4aa465cc732bdfd8c815",
+      "mode": "budget",
+      "restart_user_POST_count": 0
+    },
+    "unknown": {
+      "original_receipt_sha256": "492956c9a917aee4bc31942ce2d93338806fb415e3a36397edee5f3696ef3b60",
+      "mode": "unknown",
+      "restart_user_POST_count": 0
+    },
+    "old": {
+      "original_receipt_sha256": "6ae18d5ca79e0e0db6cbf2bd49b15eac9c3f0ec93c8b32c2b38040e09e12be19",
+      "mode": "old",
+      "restart_user_POST_count": 0
+    }
+  },
+  "uci_public_cold": {
+    "original_receipt_sha256": "7e7335102d64e437723a8534e6073b26b6230da2ea5986dbac249fd189f7d5a8",
+    "acquisition": {
+      "access": "UCI Auto MPG public archive, DOI 10.24432/C5859H; fixed reviewed data and names members.",
+      "archive_bytes": 14873,
+      "archive_sha256": "5fc1507522b73b8050d3aa45df51eefe1b666ae5f428a5f1347b6483339f1003",
+      "entry_id": "uci-auto-mpg-ridge",
+      "http_gets": 1,
+      "mode": "official_http",
+      "native_packet_sha256": "943d400734d618c39a538a285a5447f761d05458f2977be1d4bd7a2806702098",
+      "raw_sha256": "f6ac336f3b11955d71adee2100faf30f8c1be20e6727476836d437d35804599c",
+      "schema_version": "uci-auto-mpg-public-acquisition-v1",
+      "url": "https://archive.ics.uci.edu/static/public/9/auto+mpg.zip"
+    },
+    "actual_new_fits": 20,
+    "cold_replay": {
+      "no_catalog": true,
+      "request_id": "actual-cold-uci-auto-mpg-one-get",
+      "same_record": true
+    },
+    "project_id": "project-a11c240c62a8440e986a4ba9b22f852b",
+    "source_locator": {
+      "kind": "text_lines",
+      "value": "24-26"
+    }
+  },
+  "fold_reproducibility": {
+    "original_receipt_sha256": "fc702e8fdc17f83364fe274371f26757bc8ba6ec3f44be955f6901aa60e05c7f"
+  },
+  "paired_heading_comparison": {
+    "objective": "Verify the heading of CFR section 19.01",
+    "total_authorized_per_arm": {
+      "actions": 5,
+      "tools": 3,
+      "evidence_reads": 1
+    },
+    "adaptive": {
+      "project_id": "project-015a794601e24d658f13679d274983ff",
+      "tools": 1,
+      "evidence_reads": 1
+    },
+    "fixed": {
+      "project_id": "project-fcab3ae782504ea4ba882ddf9ad1d48e",
+      "tools": 2,
+      "evidence_reads": 1
+    },
+    "same_answer": "[Reserved]",
+    "nonempty_fixed_group_count": 42,
+    "screenshot": "govinfo-fixed-adaptive-20261124.png"
+  },
+  "bounded_uci_objective": {
+    "project_id": "project-a53ce0cad1194987906f5ddd62e175d5",
+    "request_id": "uci-bounded-public-comparison",
+    "source_snapshot_sha256": "56d65d045d0165608df569451034483e31687c1bc9f8945a0505554583cd6af2",
+    "rows": 398,
+    "random_mae": [
+      3.289008981737856,
+      6.545890633942965
+    ],
+    "grouped_mae": [
+      3.4674944453805687,
+      6.830821266673539
+    ],
+    "usage": {
+      "tools": 3,
+      "evidence_reads": 1,
+      "fits": 20,
+      "model_requests": 0,
+      "new_external_gets": 0
+    },
+    "scope": "this table, specified folds and training-fold mean baseline",
+    "stop": "RESEARCH_OBJECTIVE_MET"
   }
 }

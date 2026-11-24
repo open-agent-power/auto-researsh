@@ -1,10 +1,13 @@
 """Publish a local report at a saved native research stop without executing research."""
 from hashlib import sha256
+import json
 from urllib.parse import quote
 from uuid import uuid4
 
 from .contracts import ResearchError, canonical, fingerprint, identifier
 from .research_project import require, safe_path
+from .project_private_oks import is_private_project
+from .research_answer_report import PROFILE
 from . import workbench_research_start as start, workbench_research_supply as supply
 
 
@@ -81,6 +84,8 @@ def enroll(manager, con, record):
                 "research_stop_code": result["batch"]["stop"]["code"], "kind": _kind(result), "status": "pending", "resumable": True}
     content = _conclusion(result, delivery)
     delivery["conclusion"] = {"bytes": len(content), "sha256": sha256(content).hexdigest()}
+    if type(result["batch"].get("outcome")) is dict:
+        delivery["report_presentation"] = PROFILE
     try:
         require(state["snapshot_ref"] == snapshot, "STALE_STATE", "The research snapshot changed before preparing its report.")
         manager._pending_export(con, state["id"], body["request_id"], delivery_snapshot=snapshot)
@@ -106,6 +111,7 @@ def _binding(record, parent_id):
     require(record["status"] == "completed" and delivery["schema_version"] == SCHEMA and delivery["parent_request_id"] == parent_id
             and body["project_id"] == result["project_id"] and delivery["snapshot_ref"] == result["batch"]["snapshot_ref"]
             and delivery["kind"] == _kind(result) and delivery["research_stop_code"] == result["batch"]["stop"]["code"]
+            and delivery.get("report_presentation") in (None, PROFILE)
             and result["delivery"] == _public(delivery), "EVIDENCE_CHANGED", "The original report authorization or research stop changed.")
     return delivery
 
@@ -117,7 +123,18 @@ def authorize_export(con, parent_id, body, state):
             "EVIDENCE_CHANGED", "Use the original native report request and owner.")
     require(delivery["snapshot_ref"] == state["snapshot_ref"] and body["expected_state_version"] == state["state_version"],
             "STALE_STATE", "The original research snapshot is no longer current for rendering.")
+    if delivery.get("report_presentation") == PROFILE:
+        raw = _verified_conclusion(record, delivery)
+        return {**delivery, "report_conclusion": {"value": json.loads(raw), "sha256": delivery["conclusion"]["sha256"],
+                                                   "private": is_private_project(con, body["project_id"])}}
     return delivery
+
+
+def _verified_conclusion(record, delivery):
+    raw = _conclusion(record["result"], delivery)
+    require(delivery["conclusion"] == {"bytes": len(raw), "sha256": sha256(raw).hexdigest()},
+            "EVIDENCE_CHANGED", "The original research result bytes changed.")
+    return raw
 
 
 def finish(manager, result):
@@ -174,9 +191,7 @@ def download(manager, parent_id, filename, *, read_file):
             require(export is not None and export["status"] == "completed" and export["intent"].get("delivery_parent") == parent_id
                     and export["result"]["manifest"] == delivery["manifest"], "EVIDENCE_CHANGED", "The saved export receipt differs from its research delivery.")
     if filename == CONCLUSION:
-        raw = _conclusion(record["result"], delivery)
-        require(delivery["conclusion"] == {"bytes": len(raw), "sha256": sha256(raw).hexdigest()},
-                "EVIDENCE_CHANGED", "The original research result bytes changed.")
+        raw = _verified_conclusion(record, delivery)
     else:
         slot = fingerprint(delivery["body"])
         manifest = manager._verify_report(slot, delivery["manifest"])

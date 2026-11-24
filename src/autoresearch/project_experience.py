@@ -208,6 +208,8 @@ def _result_scope(artifact, parent=None):
 
 
 def derive_project_observation(workspace, action_id, *, parent_action_id=None):
+    from .project_private_oks import require_portable_workspace
+    require_portable_workspace(workspace)
     project = ResearchProject(workspace)
     before = project.status()
     source = project._source(before)

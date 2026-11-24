@@ -2,15 +2,21 @@
 
 ## 从一个课题运行到报告
 
-在已有本机 OKS 0.6.23 的机器上，下面两条 Linux 命令从空目录建立公开资料索引并启动工作台。环境需安装本仓库的 `sources,reports` 依赖。将 `OKS_EXE` 指向现有启动器。首次安装 OKS 可在独立虚拟环境运行 `python -m pip install 'git+https://github.com/open-agent-power/open-knowledge-studio.git@300f507b6e5594f1a2d30d1307f23a249dca0d35#subdirectory=cli'`。清单绑定本机启动器和配方卡哈希。
+从仓库根目录安装工作台和固定版本 OKS 后，使用下面的命令。首次启动只建立 GovInfo、UCI 两个公开资料入口和相应配方。已有的目录可通过 `--research-catalog` 使用。 [安装命令](../README.md#第一次打开工作台)
 
 ```bash
-python scripts/prepare_govinfo_public_catalog.py --output runs/research-library --oks "$OKS_EXE"
-python scripts/serve_local_workbench.py --root runs/my-research-workbench --port 18791 --enable-local-actions --research-catalog runs/research-library/catalog.json --oks-executable "$OKS_EXE"
+.venv/bin/python -B scripts/serve_local_workbench.py --root runs/my-research-workbench --port 18791 --enable-local-actions --starter-library --oks-executable .venv/bin/oks
 ```
 
-打开总览中的「从问题和资料开始研究」，选按课题检索。可直接输入「第19.01条是否标为保留，并且直接段落计数为零的条目集中在哪些组别？」。只有清单和卡片的新目录需要勾选摄取官方原件一次。可附一份本机 UTF-8 私密说明并指定相关行。允许表格质量检查、分组和原件读取，设三次工具、两次原件读取及最多五项行动。提交后即可看到每个实际行动、所依据的前序结果、原文出处以及交付的五个文件。含私密材料的报告和复现输入应按项目私密资料处理。重启时保留同一工作台目录和请求 ID。 [完整实测](project/workbuddy/research-loop-20261124.md)
+在总览输入课题，给定本机操作额度。如果公开原件尚未缓存，允许本次从核准的官方来源取件。可从三个已测问题开始。
 
+| 课题与输入 | 可用预算 | 核对成果 |
+| --- | --- | --- |
+| 按课题检索「第19.01条是否标为保留，并且直接段落计数为零的条目集中在哪些组别？」可附项目私密说明和引用行 | 最多 5 项行动、3 次工具、2 次原件读取、1 次官方取件 | 原条文标题、757 条记录的检查及分组依据 |
+| 上传普通私密 CSV，在课题中写明 `What is the Pearson r between elapsed_hours and fill_volume_ml in this table?`，将两列名换成自己的表头 | 最多 3 项行动、2 次工具、0 次拟合 | 全表配对系数、有效及排除行数，常量或配对不足的具体原因 |
+| 上传普通私密 CSV，用 `Cross-validate a Ridge model using heating_degree_days and occupied_hours to predict daily_energy_kwh. Group by building.` 声明本表的列角色 | 最多 6 项行动、5 次工具、20 次预处理与估计量拟合尝试 | 随机与留组误差、折内均值基线及已保存预测的置乱对照 |
+
+若预测变量缺失，可在原项目选择目标、特征及可选分组后继续。补充列角色沿用同一份表和剩余额度。完成的研究在总览提供回执、PDF、Markdown、报告 JSON、复现输入和本轮研究结果 JSON。带私密资料的报告和复现输入供拥有者在项目内使用。启用服务重启接续后，已明确完成的动作可作为恢复起点，遇到已派发但结果未知的操作会保留原执行及预留额度。 [实测与限制](project/workbuddy/research-loop-20261124.md)
 
 研究页“模型建议与原请求”内可展开[当前方法的额度消耗](method-budget-costs.md)，模型CLI关闭仍可读。表中需求与剩余额度分别保存，0为不消耗，未知拟合需先绑定可用设计；历史请求显示自己的封存值，未捕获成本时明确保留缺失，不用当前值回填。
 

@@ -23,14 +23,9 @@ CARD_TASKS = (
 )
 
 
-def prepare(output, executable):
-    output = safe_path(Path(output).absolute())
-    executable = safe_path(Path(executable).absolute())
-    launcher_sha = sha256(_read_file(executable, MAX_CARD_BYTES)).hexdigest()
-    output.mkdir(mode=0o700, parents=True)
-    wiki = output / "wiki/legal/strategies"
-    wiki.mkdir(parents=True, mode=0o700)
+def approved_metadata():
     cards = []
+    assets = {}
     for recipe, task, digest in CARD_TASKS:
         card = f'''---
 title: GovInfo CFR Title 17 Reserved XML {recipe}
@@ -44,14 +39,27 @@ Reviewed native recipe {recipe} for the 2025 GovInfo CFR Title 17 Volume 1 § 19
 '''.encode()
         if sha256(card).hexdigest() != digest:
             raise ValueError("The approved recipe card changed.")
-        path = wiki / f"{recipe}.md"
-        path.write_bytes(card)
-        cards.append(RecipeCard(recipe, path.relative_to(output).as_posix(), digest))
+        path = f"wiki/legal/strategies/{recipe}.md"
+        assets[path] = card
+        cards.append(RecipeCard(recipe, path, digest))
     entry = GovInfoEntry(2025, 17, 1, "19.01", archive_sha256=public.ARCHIVE_SHA256, raw_sha256=public.EXCERPT_SHA256,
                          native_packet_sha256=public.PACKET_SHA256, recipe_cards=tuple(cards), **public.FILES)
+    return {public.ENTRY_ID: asdict(entry)}, assets
+
+
+def prepare(output, executable):
+    output = safe_path(Path(output).absolute())
+    executable = safe_path(Path(executable).absolute())
+    launcher_sha = sha256(_read_file(executable, MAX_CARD_BYTES)).hexdigest()
+    entries, assets = approved_metadata()
+    output.mkdir(mode=0o700, parents=True)
+    for relative, raw in assets.items():
+        path = output / relative
+        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        path.write_bytes(raw)
     manifest = output / "catalog.json"
     manifest.write_text(canonical({"schema_version": "local-oks-source-catalog-v1", "executable_sha256": launcher_sha,
-                                   "entries": {public.ENTRY_ID: asdict(entry)}}), encoding="utf-8")
+                                   "entries": entries}), encoding="utf-8")
     LocalOKSSourceCatalog.open(manifest, executable)
     return manifest
 

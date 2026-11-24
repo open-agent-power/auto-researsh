@@ -2,23 +2,23 @@
 
 产品目标是让研究者输入课题和预算，可提交私密资料。系统摄取相关公开资料，按访问范围把资料和研究配方纳入知识库。Agent 经 OKS 召回后，自主制定计划、执行实验、根据结果继续推进，直至交付研究成果、证据与复现工件。 [产品纲领](docs/execution/pack-v2/00-charter/PRODUCT_CHARTER.md)
 
-本机已用同一份资料库分别完成 GovInfo 和 Matbench 两轮研究。Matbench 从公开预测计算最大误差，再定位 Citrine 原始归档。两臂同预算对照得到相同字段。AgentArts 中国站已有 GovInfo 两轮实跑，材料案例的平台调用和回流待验。 [双领域回执](docs/project/workbuddy/p4-multidomain-handoff-20261123.md) · [平台记录](docs/project/workbuddy/agentarts-title17-20261122.md) · [核心计划](docs/project/workbuddy/continuous-plan.md)
-
-公开法规课题已从一次提交直接完成公开摄取、项目私密原文读取、按数据结果分组追查和自动交付。一个独立的 UCI 预测实验实际训练了模型，并根据首轮结果按年份重新验证。 [实测及项目回执](docs/project/workbuddy/research-loop-20261124.md)
-
-想直接运行「课题和预算 → 公开与私密资料 → 实验 → 报告」，从[冷目录启动与实跑示例](docs/local-workbench.md#从一个课题运行到报告)进入。
+工作台可以用一份普通私有 CSV 开展本机实验，也可以按课题从 GovInfo 或 UCI 摄取公开原件。每次研究共用一份预算，根据观察选择后续行动。研究者可以从报告的首页核对结论、有效样本、资料出处与剩余问题。已配置材料资料库的工作台还可以复算 Matbench 发表的预测并核对 Citrine 原始记录。 [实测及项目回执](docs/project/workbuddy/research-loop-20261124.md) · [核心计划](docs/project/workbuddy/continuous-plan.md) · [既有 AgentArts 平台记录](docs/project/workbuddy/agentarts-title17-20261122.md)
 
 ## 第一次打开工作台
 
-在已克隆的仓库根目录，用 Python 3.11 或更高版本。以下为 Linux 命令。工作台启动时会加载 HDF5 来源依赖，首次安装选择 `sources`。若还需生成 PDF 或解析 PDF，安装 `.[sources,reports]`。
+在已克隆的仓库根目录使用 Python 3.11 或更高版本和本机 OKS 0.6.23。工作台需要 `sources` 依赖，PDF 生成和解析另需 `reports`。 [OKS 安装](docs/local-workbench.md#从一个课题运行到报告)
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[sources]'
-.venv/bin/python scripts/serve_local_workbench.py --root runs/my-local-workbench --enable-local-actions --port 18791
+.venv/bin/python -m pip install -e '.[sources,reports]'
+.venv/bin/python -m pip install 'git+https://github.com/open-agent-power/open-knowledge-studio.git@300f507b6e5594f1a2d30d1307f23a249dca0d35#subdirectory=cli'
+.venv/bin/python -B scripts/serve_local_workbench.py --root runs/my-local-workbench \
+  --enable-local-actions --starter-library --oks-executable .venv/bin/oks
 ```
 
-打开 <http://127.0.0.1:18791/#/overview>。首次启动得到空工作台。在项目总览创建课题并提交自己的 CSV，或在「从问题和资料开始研究」提交已核验资料包。这个本地入口默认关闭模型。重启时使用同一工作台目录，原请求、项目与额度随目录保存。前端资源随源码分发。 [本地工作台用法](docs/local-workbench.md) · [从资料包启动](docs/local-workbench.md#从已核验资料包启动研究)
+打开 <http://127.0.0.1:18791/#/overview>，在「从问题和资料开始研究」输入课题和预算。启动器在工作台目录内准备 GovInfo 和 UCI Auto MPG 的已核准目录及配方。仅在提交公开摄取授权后，才从固定出处下载对应的缺失原件。重启使用同一工作台目录，继续读取原项目、请求和额度。
+
+已有资料目录时可沿用 `--research-catalog <catalog.json>`。只需上传自己的资料时可省略 `--starter-library` 和 `--oks-executable`。模型默认关闭。 [本地工作台用法](docs/local-workbench.md) · [从资料包启动](docs/local-workbench.md#从已核验资料包启动研究)
 
 要复核材料案例，请准备固定评分环境和原档目录，再从总览选择已核准的 OKS 资料入口。普通源码克隆不含材料目录、过去的项目账本或运行回执。只读报告包用于阅览，继续研究需移交原工作台及其授权状态。 [运行环境](docs/project/workbuddy/p4-unified-local-runtime-20261123.md) · [材料目录准备](docs/project/workbuddy/p3-oks-matbench-library-probe-20261123.md#在主机准备目录) · [同项目接续](docs/human-use-runbook.md)
 

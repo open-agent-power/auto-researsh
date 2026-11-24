@@ -7,9 +7,10 @@ import re
 import tempfile
 
 from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
-from . import method_registry as registry, grouped_quality_adapter as grouped
+from . import method_registry as registry, grouped_quality_adapter as grouped, uci_auto_mpg as uci
 from . import workbench_prediction_experiment as prediction_experiment
-from . import project_private_oks as private_oks
+from . import project_private_oks as private_oks, workbench_private_csv as private_csv
+from . import project_private_csv_oks as private_csv_oks
 from . import m4_hourly_adapter as m4, m4_transport
 from . import workbench_recipe_batch as recipe_batch, workbench_research_library as library_start
 from .contracts import ResearchError, canonical, fingerprint, identifier
@@ -35,7 +36,7 @@ class PreflightRejected(ResearchError):
 
 
 def discovery():
-    return {"enabled": True, "compare_enabled": True, "max_packet_bytes": MAX_PACKET_BYTES, "max_request_bytes": MAX_START_BYTES,
+    return {"enabled": True, "compare_enabled": True, "resume_on_restart_enabled": True, "private_csv": {"encoding": private_csv.ENCODING, "max_bytes": private_csv.MAX_BYTES, "roles_enabled": True}, "max_packet_bytes": MAX_PACKET_BYTES, "max_request_bytes": MAX_START_BYTES,
             "max_question_chars": 512, "max_tool_calls": 8, "max_evidence_reads": READ_LIMIT, "max_actions": 8, "max_fit_attempts": 40,
             "allowed_methods": sorted(TOOLS), "source_schemas": sorted(ROUTES),
             "source_encodings": {M4_SCHEMA: m4_transport.ENCODING}}
@@ -75,7 +76,8 @@ def select_source(raw, expected_sha256, *, encoding=None):
 
 def validate_grant(grant):
     fields = {"budget_ref", "max_tool_calls", "max_evidence_reads", "max_actions", "allowed_methods"}
-    require(type(grant) is dict and fields <= set(grant) <= fields | {"max_fit_attempts"}, "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
+    require(type(grant) is dict and fields <= set(grant) <= fields | {"max_fit_attempts", "resume_on_restart"}
+            and type(grant.get("resume_on_restart", False)) is bool, "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
     lineage, allowed = grant["budget_ref"], grant["allowed_methods"]
     require(type(lineage) is str and 1 <= len(lineage) <= 500 and lineage.strip() and "\x00" not in lineage
             and _int(grant["max_tool_calls"], 1, 8) and _int(grant["max_evidence_reads"], 0, READ_LIMIT)
@@ -278,7 +280,7 @@ def _project_for_intent(manager, intent, body):
                     reason="Apply the source-read allowance supplied with the original fresh-project authorization.")
             if "prediction_experiment" in selected:
                 prediction_experiment.bind(staged, selected["prediction_experiment"], digest)
-            if library_start.private_source(intent) is not None:
+            if library_start.private_source(intent) is not None or "project_private_csv" in selected:
                 staged.root.chmod(0o700)
             staged.root.rename(target)
     project = ResearchProject(target)
@@ -295,13 +297,15 @@ def _project_for_intent(manager, intent, body):
 
 def _check_completed(manager, record, intent):
     _load_deferred_matbench(manager, intent)
+    _check_private_csv_oks(manager, intent)
     result = record.get("result")
     require(type(result) is dict and result.get("project_id") == intent["project_id"]
             and result.get("selection") == intent["selection"] and result.get("authorization") == intent["authorization"]
             and result.get("batch_request_id") == intent["batch_request_id"]
             and result.get("adaptive_request_id") == intent.get("adaptive_request_id")
             and result.get("library") == (intent.get("library") or {}).get("resolution")
-            and result.get("private_source") == library_start.private_source(intent),
+            and result.get("private_source") == library_start.private_source(intent)
+            and result.get("private_csv_oks") == intent.get("private_csv_oks"),
             "EVIDENCE_CHANGED", "The saved study receipt differs from its start authorization.")
     try:
         with manager._connect(readonly=True) as con:
@@ -321,11 +325,30 @@ def _check_completed(manager, record, intent):
             "EVIDENCE_CHANGED", "The saved recipe batch differs from the original study start receipt.")
 
 
-def prepare(manager, body, digest, raw):
-    selected, verified = select_source(raw, body["source"]["sha256"], encoding=body["source"].get("encoding"))
+def prepare(manager, body, digest, raw, *, private_profile=None):
+    selected, verified = select_source(raw, _sha(raw) if private_profile else body["source"]["sha256"], encoding=body["source"].get("encoding"))
     grant = authorize(body, selected)
+    if private_profile is not None:
+        selected["project_private_csv"] = private_profile
     if selected["method_id"] == tabular.TOOL_ID:
-        design = prediction_experiment.plan(body["question"], grant, verified)
+        require(private_profile is not None or not verified["spec"]["source_url"].startswith(private_csv.BOUND_URI),
+                "PROJECT_PRIVATE_SCOPE", "Use the original CSV in its private upload transport.")
+        design = None
+        if not private_profile or not private_profile["missing_evidence"]:
+            try:
+                roles = private_profile["roles"] if private_profile else None
+                if (private_profile is None and selected["source_sha256"] == uci.PACKET_SHA256
+                        and verified["snapshot_sha256"] == uci.SOURCE_SNAPSHOT):
+                    roles = uci.topic_roles(body["question"])
+                design = prediction_experiment.plan(body["question"], grant, verified, private_roles=roles)
+            except ResearchError as error:
+                if private_profile is None or error.code not in ("UNSUPPORTED_SCOPE", "INVALID_TRAINING"):
+                    raise
+                private_profile["missing_evidence"].append(str(error))
+            if (private_profile and not private_profile.get("pearson_pair") and private_profile["roles"]["target"] and design is None
+                    and not private_profile["missing_evidence"]):
+                private_profile["missing_evidence"].append("The named prediction needs an explicit local Ridge method and fit allowance.")
+
         if design is not None:
             selected["prediction_experiment"] = design
     steel_folds = verified["steel_folds"] if selected["method_id"] == matbench.TOOL_ID else None
@@ -342,7 +365,7 @@ def prepare(manager, body, digest, raw):
 
 def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, grant):
     parent, intent = _load(con, adaptive_request_id)
-    require(library_start.private_source(intent) is None, "PROJECT_PRIVATE_SCOPE",
+    require(library_start.private_source(intent) is None and "project_private_csv" not in intent["selection"], "PROJECT_PRIVATE_SCOPE",
             "A project-private original cannot be copied into a fixed companion project.")
     result = parent.get("result") or {}
     batch = result.get("batch") or {}
@@ -362,8 +385,14 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
     return parent, expected
 
 
+def _verify_active_privacy(con, intent):
+    project_id = intent["project_id"]
+    private = library_start.private_source(intent) is not None or "project_private_csv" in intent["selection"]
+    private_oks.require_active_project(con, project_id, expected_private=project_id is not None and private)
+
+
 def start(manager, body, digest, raw, prepared, *, identity, max_projects, adaptive_request_id=None,
-          library=None, writer_held=False, matbench_assets=None, private_assets=None):
+          library=None, writer_held=False, matbench_assets=None, private_assets=None, private_oks_launcher=None):
     selected, grant, original, steel_folds, resolved = prepared
     request_id = body["request_id"]
     batch_id = "research-start-batch-" + digest[:32]
@@ -374,6 +403,7 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
         library_start.check_original(body, library)
     matbench_library = library_start.matbench_library(library)
     private = (library or {}).get("private_source")
+    private_profile = selected.get("project_private_csv")
     require(private_assets is None or (private is not None and private_assets.receipt == private),
             "EVIDENCE_CHANGED", "The private capture must bind the reviewed library attachment.")
     require(matbench_assets is None or matbench_library, "INVALID_REQUEST", "Only an approved Matbench library may attach these archives.")
@@ -382,7 +412,7 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
             old = manager._old(con, body, digest)
             if old is not None:
                 intent = _validate(old, request_id, digest)
-                private_oks.require_active_project(con, intent["project_id"])
+                _verify_active_privacy(con, intent)
                 require(intent.get("mode", "adaptive") == mode and intent.get("adaptive_request_id") == adaptive_request_id
                         and intent.get("library") == library,
                         "IDEMPOTENCY_CONFLICT", "Use the original adaptive or fixed authorization for this ID.")
@@ -412,11 +442,18 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 manager._no_staged_switch(con, manager._active(con))
                 require(con.execute("SELECT COUNT(*) FROM requests WHERE command IN ('create','import','research_start')").fetchone()[0] < max_projects,
                         "PROJECT_LIMIT", "The shared workbench project limit is exhausted.")
+                private_csv_capture = None
+                if private_profile is not None:
+                    try:
+                        private_csv_capture = private_csv_oks.prepare(private_oks_launcher, private_profile, body["question"], _private_recipe(selected))
+                    except (OSError, ResearchError) as error:
+                        raise PreflightRejected(getattr(error, "code", "PROJECT_PRIVATE_OKS_UNAVAILABLE"),
+                                                "The private CSV could not be admitted to its local OKS directory.") from error
                 try:
                     reserve_batch(con, request_id, batch_id)
                 except ResearchError as error:
                     raise PreflightRejected(error.code, str(error)) from error
-                folder.mkdir(mode=0o700 if private is not None else 0o777, parents=True, exist_ok=True)
+                folder.mkdir(mode=0o700 if private is not None or private_profile is not None else 0o777, parents=True, exist_ok=True)
                 write_bytes_once(safe_path(folder / "source.json"), raw)
                 write_bytes_once(safe_path(folder / "start-request.json"), original)
                 if private is not None:
@@ -428,12 +465,18 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 intent = {"request_id": request_id, "request_sha256": digest, "question": body["question"],
                           "selection": selected, "authorization": grant, "batch_request_id": batch_id,
                           "project_id": None, "state_version": None, "runtime": runtime, "mode": mode}
+                if grant.get("resume_on_restart") is True:
+                    from . import workbench_restart_recovery
+                    intent["restart_protocol_sha256"] = workbench_restart_recovery.code_identity()
                 if parent is not None:
                     intent.update(adaptive_request_id=adaptive_request_id, comparison_sha256=expected)
                 if library is not None:
                     intent["library"] = library
                 if deferred is not None:
                     intent["deferred_matbench"] = deferred
+                if private_csv_capture is not None:
+                    private_csv_oks.persist(folder, private_csv_capture, private_profile, _private_recipe(selected))
+                    intent["private_csv_oks"] = private_csv_capture.receipt
                 record = manager._accept(con, body, digest, COMMAND, intent)
                 record["schema_version"] = SCHEMA
                 _save(manager, con, record)
@@ -443,6 +486,7 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
             else:
                 record = old
                 _load_deferred_matbench(manager, intent)
+                _check_private_csv_oks(manager, intent)
                 if private is not None:
                     private_oks.verify_saved(folder, private)
                 deferred = intent.get("deferred_matbench")
@@ -460,8 +504,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 require(con.execute("SELECT 1 FROM projects WHERE id=? OR slot=?", (state["id"], digest)).fetchone() is None,
                         "WORKBENCH_CHANGED", "The start project's managed slot is already occupied.")
                 con.execute("INSERT INTO projects VALUES(?,?,?,NULL)", (state["id"], body["question"], digest))
-                if private is not None:
-                    private_oks.mark_private_project(con, state["id"], request_id)
+                if private is not None or "project_private_csv" in selected:
+                    private_oks.mark_private_project(con, state["id"], request_id, workspace=target)
                 intent.update(project_id=state["id"], state_version=state["state_version"])
                 record["status"] = "incomplete"
                 _save(manager, con, record)
@@ -482,6 +526,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
             result["library"] = library["resolution"]
         if private is not None:
             result["private_source"] = private
+        if "private_csv_oks" in intent:
+            result["private_csv_oks"] = intent["private_csv_oks"]
         record.update(status="completed" if saved["status"] == "completed" else "incomplete", result=result)
         with manager._connect() as con:
             from .workbench_research_delivery import enroll
@@ -490,11 +536,32 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
         return dict(result, replayed=old is not None)
 
 
+def _private_recipe(selected):
+    if selected.get("prediction_experiment"):
+        return private_csv_oks.RIDGE_DESIGN
+    if (selected.get("project_private_csv") or {}).get("pearson_pair"):
+        return private_csv_oks.PEARSON_RECIPE
+    return selected["recipe_id"]
+
+
+def _check_private_csv_oks(manager, intent):
+    profile = intent["selection"].get("project_private_csv")
+    receipt = intent.get("private_csv_oks")
+    # Earlier admitted native CSV requests can predate the optional local OKS capture.
+    if receipt is not None:
+        require(profile is not None, "EVIDENCE_CHANGED", "The saved private CSV capture has no owning project data.")
+        selected = intent["selection"]
+        # Older accepted starts recalled the general audit before the follow-up design became a separate card.
+        saved_id = (receipt.get("recipe") or {}).get("id")
+        recipe_id = selected["recipe_id"] if saved_id == selected["recipe_id"] else _private_recipe(selected)
+        private_csv_oks.verify_saved(_input_folder(manager, intent["request_sha256"]), receipt, profile, recipe_id)
+
+
 def read_record(manager, request_id):
     identifier(request_id)
     with manager._connect(readonly=True) as con:
         record, intent = _load(con, request_id)
-        private_oks.require_active_project(con, intent["project_id"])
+        _verify_active_privacy(con, intent)
         _check_links(con, record, intent)
     if "library" in intent:
         original_body(manager, record)
@@ -502,6 +569,7 @@ def read_record(manager, request_id):
         _check_completed(manager, record, intent)
     else:
         _load_deferred_matbench(manager, intent)
+        _check_private_csv_oks(manager, intent)
     return record
 
 

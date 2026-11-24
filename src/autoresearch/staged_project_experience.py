@@ -504,6 +504,8 @@ def _feedback_history(project, state, reg, freeze, primary, audit, parents):
 
 def derive_staged_observation(workspace, primary_action_id):
     """Capture only completed original native actions; perform no research dispatch."""
+    from .project_private_oks import require_portable_workspace
+    require_portable_workspace(workspace)
     try:
         identifier(primary_action_id, "primary_action_id")
         project = ResearchProject(workspace)

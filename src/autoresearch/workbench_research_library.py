@@ -5,7 +5,7 @@ from binascii import Error as Base64Error
 from hashlib import sha256
 import re
 
-from . import govinfo_public_ingest as public, method_registry as registry
+from . import govinfo_public_ingest as public, method_registry as registry, uci_auto_mpg as uci
 from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import project_private_oks as private_oks
 from .contracts import ResearchError, canonical, fingerprint, identifier
@@ -36,6 +36,9 @@ def discover(catalog):
     for key, item in sorted(catalog.entries.items()):
         if isinstance(item, MatbenchEntry):
             descriptor = {"label": "Matbench steels · Citrine v3", "scope": {"dataset": matbench.SCOPE["dataset"], "source": "citrine-v3"}}
+        elif isinstance(item, uci.Entry):
+            descriptor = {"label": "UCI Auto MPG · Ridge 验证", "scope": {"dataset": "uci_auto_mpg", "source": "uci-public-archive"},
+                          "public_intake_enabled": public.supports_uci(key, item)}
         else:
             descriptor = {"label": f"GovInfo CFR {item.edition}, Title {item.title}, § {item.section}",
                           "scope": {"edition": item.edition, "title": item.title, "volume": item.volume, "section": item.section}}
@@ -87,14 +90,18 @@ def validate_metadata(value, *, request_id, question, selected):
     receipt = value["resolution"]
     _metadata_error(type(receipt) is dict)
     is_matbench = receipt.get("schema_version") == MATBENCH_SCHEMA
+    is_uci = receipt.get("schema_version") == uci.SCHEMA
     source_fields = {"raw_reference", "native_packet", "original", "companion"} if is_matbench else {"source"}
+    if "local_query" in receipt:
+        _metadata_error(is_uci and uci.topic_roles(question) is not None and receipt["local_query"] == uci.TOPIC_QUERY)
+        source_fields.add("local_query")
     acquired = PUBLIC_ACQUISITION in receipt
     if acquired:
         _metadata_error(not is_matbench and PUBLIC_INTAKE in request)
         source_fields.add(PUBLIC_ACQUISITION)
     _metadata_error(set(receipt) == {"schema_version", "entry_id", "question", "oks_version", "lookup_limit_per_channel",
                     "lookup_count", "status", "reviewed_recipes", "resolution_sha256"} | source_fields)
-    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA}
+    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA, uci.SCHEMA}
                     and receipt["status"] == "ready" and type(receipt["entry_id"]) is str
                     and ("entry_id" not in request or receipt["entry_id"] == request["entry_id"])
                     and receipt["question"] == question
@@ -103,6 +110,17 @@ def validate_metadata(value, *, request_id, question, selected):
                     and fingerprint({key: item for key, item in receipt.items() if key != "resolution_sha256"}) == receipt["resolution_sha256"])
     if is_matbench:
         _validate_matbench_resolution(receipt, selected)
+    elif is_uci:
+        design = selected.get("prediction_experiment") or {}
+        _metadata_error(acquired == (PUBLIC_INTAKE in request) and receipt["entry_id"] == uci.ENTRY_ID
+                        and receipt["source"] == uci.source_reference("oks://" + uci.RAW_REFERENCE_PATH)
+                        and selected["method_id"] == tabular.TOOL_ID and selected["source_sha256"] == uci.PACKET_SHA256
+                        and selected["source_snapshot_sha256"] == uci.SOURCE_SNAPSHOT
+                        and design.get("resource", {}).get("id") == uci.RIDGE_RECIPE
+                        and design.get("training", {}).get("feature_columns") == list(uci.FEATURES)
+                        and design.get("training", {}).get("split_group_columns") == list(uci.GROUPS))
+        if acquired:
+            public.validate_receipt(receipt[PUBLIC_ACQUISITION], receipt)
     else:
         _validate_govinfo_resolution(receipt["source"], selected)
         source = receipt["source"]
@@ -113,11 +131,15 @@ def validate_metadata(value, *, request_id, question, selected):
         if acquired:
             public.validate_receipt(receipt[PUBLIC_ACQUISITION], receipt)
     recipes = receipt["reviewed_recipes"]
-    _metadata_error(type(recipes) is list and len(recipes) == 2
+    expected = uci.RECIPES if is_uci else (selected["recipe_id"], "cited-document-source-review")
+    _metadata_error(type(recipes) is list and len(recipes) == len(expected)
                     and all(type(item) is dict and set(item) == {"recipe_id", "uri", "card_sha256", "rank"}
                             and _sha(item["card_sha256"]) and type(item["uri"]) is str
                             and type(item["rank"]) is int and 1 <= item["rank"] <= 4 for item in recipes)
-                    and recipes[0]["recipe_id"] == selected["recipe_id"] and recipes[1]["recipe_id"] == "cited-document-source-review")
+                    and tuple(row["recipe_id"] for row in recipes) == expected)
+    if is_uci:
+        _metadata_error(all(row["uri"] == f'oks://wiki/prediction/strategies/{row["recipe_id"]}.md'
+                            and row["card_sha256"] == sha256(uci.card_bytes(row["recipe_id"])).hexdigest() for row in recipes))
 
 
 def _validate_govinfo_resolution(source, selected):
@@ -196,6 +218,16 @@ def check_original(body, metadata):
             _metadata_error(body["knowledge_scope"] is None)
             _check_private(body["evidence"], metadata, public_count=0)
         return
+    if resolution["schema_version"] == uci.SCHEMA:
+        if private is not None:
+            _metadata_error(body["knowledge_scope"] is None)
+            evidence = body["evidence"]
+            _check_private(evidence, metadata, public_count=1)
+            # Verify the complete published input independently of the appended private selection.
+            body = {**body, "knowledge_scope": {"document_id": None, "source_sha256": uci.NAMES_SHA256},
+                    "evidence": {**evidence, "sources": evidence["sources"][:1], "selections": evidence["selections"][:1]}}
+        _metadata_error(uci.retained_materials_match(body))
+        return
     original = resolution["source"]
     scope = None if private is not None else {"document_id": None, "source_sha256": original["source_sha256"]}
     _metadata_error(body["source"]["sha256"] == original["native_packet_sha256"] and body["knowledge_scope"] == scope)
@@ -234,6 +266,8 @@ def _check_private(evidence, metadata, *, public_count):
 
 
 def _entry_authorized(entry, grant):
+    if isinstance(entry, uci.Entry):
+        return uci.authorize(grant)
     is_matbench = isinstance(entry, MatbenchEntry)
     method = matbench.TOOL_ID if is_matbench else tabular.TOOL_ID
     return method in grant["allowed_methods"] and (not is_matbench or grant["max_actions"] >= 2)
@@ -267,7 +301,7 @@ def start(manager, body, *, catalog):
         if catalog is None:
             raise native.PreflightRejected("RESEARCH_LIBRARY_DISABLED", "The host has not enabled a research library catalog.")
         try:
-            public_intake = public.GovInfoPublicIntake(manager.root, request_id=request_id, request_sha256=digest)
+            public_intake = public.PublicLibraryIntake(manager.root, request_id=request_id, request_sha256=digest)
             public_intake.check_request_binding()
             resolution_options = {PUBLIC_INTAKE: public_intake} if PUBLIC_INTAKE in body else {}
             grant = body["authorization"]

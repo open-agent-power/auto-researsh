@@ -234,6 +234,8 @@ class HostModelSelection:
     def prepare(self, *, request_id, provider, expected_state_version, decision_limit, cli_budget_usd,
                 reason, executable=None, purpose="selection", current_recipe=None, improvement_goal=None,
                 saved_materials=None, reconcile_completed=False, require_new=False):
+        from .project_private_oks import require_portable_workspace
+        require_portable_workspace(self.project.root)
         identifier(request_id)
         _require(type(require_new) is bool and (not require_new or (provider == "delegated" and purpose == "plan")),
                  "INVALID_REQUEST", "Fresh-only preparation is limited to delegated plans.")
@@ -411,6 +413,8 @@ class HostModelSelection:
             return copy.deepcopy(record)
 
     def request(self, *, request_id):
+        from .project_private_oks import require_portable_workspace
+        require_portable_workspace(self.project.root)
         with self._writer():
             state = self._load(); record = self._record(state, request_id)
             _require(record["provider"] == "claude_cli", "INVALID_REQUEST", "Use import-response for delegated decisions.")

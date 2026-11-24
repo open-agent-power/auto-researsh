@@ -1,4 +1,5 @@
 """Continue a waiting adaptive study with the exact original it requested."""
+from contextlib import nullcontext
 
 import re
 
@@ -68,6 +69,13 @@ def _parent_inputs(parent):
     return result, expected
 
 
+def _parent_for_record(parent_record, record):
+    if record["intent"].get("kind") == "private_csv_roles":
+        from . import workbench_private_roles
+        return workbench_private_roles.parent_inputs(parent_record)
+    return _parent_inputs(parent_record)
+
+
 def _bind_parent(con, intent, parent, expected):
     require(_owner(con, intent["adaptive_request_id"]) == intent["request_id"]
             and parent["project_id"] == intent["project_id"] and parent["batch_request_id"] == intent["adaptive_batch_request_id"]
@@ -104,6 +112,9 @@ def _check_snapshot(project, state, parent):
 
 
 def _check_completed(manager, record):
+    if record["intent"].get("kind") == "private_csv_roles":
+        from . import workbench_private_roles
+        return workbench_private_roles.check_completed(manager, record)
     intent, result = record["intent"], record["result"]
     try:
         batch = manager._read_batch_record(intent["batch_request_id"], expect_recipe=True)
@@ -124,14 +135,14 @@ def _check_completed(manager, record):
             "EVIDENCE_CHANGED", "The saved supplemental receipt and its authorized source action differ.")
 
 
-def submit(manager, body, digest, *, identity):
+def submit(manager, body, digest, *, identity, writer_held=False):
     request_id = body["request_id"]
     try:
         parent_id = identifier(body["adaptive_request_id"], "adaptive_request_id")
         require(request_id != parent_id, "INVALID_REQUEST", "A supplemental original needs its own request ID.")
     except ResearchError as error:
         raise intake.PreflightRejected(error.code, str(error)) from error
-    with manager._writer():
+    with nullcontext() if writer_held else manager._writer():
         with manager._connect() as con:
             old = manager._old(con, body, digest)
             if old is not None:
@@ -198,7 +209,7 @@ def read_record(manager, request_id):
     with manager._connect(readonly=True) as con:
         record = _load(con, request_id)
         intent = record["intent"]
-        parent, expected = _parent_inputs(intake.read_record(manager, intent["adaptive_request_id"]))
+        parent, expected = _parent_for_record(intake.read_record(manager, intent["adaptive_request_id"]), record)
         _bind_parent(con, intent, parent, expected)
     if record["status"] == "completed":
         _check_completed(manager, record)
@@ -224,6 +235,7 @@ def add_link(manager, parent_record):
         if request_id is None:
             return parent_record
         record = _load(con, request_id)
-        parent, expected = _parent_inputs(parent_record)
+        parent, expected = _parent_for_record(parent_record, record)
         _bind_parent(con, record["intent"], parent, expected)
-    return {**parent_record, "supply_request_id": request_id}
+    field = "role_supply_request_id" if record["intent"].get("kind") == "private_csv_roles" else "supply_request_id"
+    return {**parent_record, field: request_id}

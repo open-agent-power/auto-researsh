@@ -33,6 +33,7 @@ TITLES = {"p02": "P02 保存预测与来源核对报告", "steel": "钢材保存
 def exporter_code_identity(kind):
     """The same source identity displayed by a generated report."""
     from . import project_experience_binding, project_experience, cpu_project_experience, project_experience_dispatch, posthoc_loss_experience
+    from . import research_answer_report
     return hashlib.sha256(Path(__file__).read_bytes() + Path(paper_export.__file__).read_bytes()
                           + Path(project_selection_view.__file__).read_bytes() + Path(host_model_report.__file__).read_bytes()
                           + Path(plan_readiness.__file__).read_bytes() + Path(project_controller.__file__).read_bytes()
@@ -42,6 +43,7 @@ def exporter_code_identity(kind):
                           + Path(project_experience.__file__).read_bytes() + Path(cpu_project_experience.__file__).read_bytes()
                           + Path(project_experience_dispatch.__file__).read_bytes() + Path(posthoc_loss_experience.__file__).read_bytes()
                           + Path(research_design.__file__).read_bytes()
+                          + Path(research_answer_report.__file__).read_bytes()
                           + (Path(cpu_report_sections.__file__).read_bytes() if kind in cpu_report_sections.PRIMARY else b"")).hexdigest()
 
 
@@ -1215,7 +1217,7 @@ def _markdown_table(headers, rows, cell_limit=300):
                      + ["| " + " | ".join(map(cell, row)) + " |" for row in rows])
 
 
-def _markdown(report):
+def _markdown(report, *, cover=None):
     state, summary = report["project"], report["summary"]
     saved_decision = state.get("next_decision") or state.get("initial_decision") or {}
     next_action = {key: saved_decision[key] for key in (
@@ -1224,6 +1226,9 @@ def _markdown(report):
     lines = ["# " + report["title"], "", "## 问题与摘要", "", _text(state["registration"]["goal"], 800), "",
              "本报告绑定项目快照 `" + report["project_snapshot_ref"] + "`；只读汇总保存事实，不新增研究。",
              ""]
+    if cover is not None:
+        from .research_answer_report import markdown
+        lines = [*markdown(cover), "---", "", *lines]
     latest_source = _latest_source_review_lines(report)
     if latest_source:
         lines.extend(["## 最近一次来源核对记录", ""])
@@ -1369,7 +1374,7 @@ def _markdown(report):
     return "\n".join(lines) + "\n"
 
 
-def _pdf(report, *, invariant=None):
+def _pdf(report, *, invariant=None, cover=None):
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
@@ -1393,6 +1398,41 @@ def _pdf(report, *, invariant=None):
 
     def h(value):
         story.append(p(value, heading))
+
+    if cover is not None:
+        from .research_answer_report import citation
+
+        def compact(value):
+            return " ".join(str(value).split())
+
+        cover_title = ParagraphStyle("AnswerTitle", parent=title, fontSize=23, leading=30, spaceAfter=15)
+        question = ParagraphStyle("AnswerQuestion", parent=body, fontSize=12, leading=16.5)
+        result = ParagraphStyle("AnswerBody", parent=body, fontSize=10.7, leading=15.6)
+        note = ParagraphStyle("AnswerNote", parent=body, fontSize=9.5, leading=12.8, spaceAfter=4)
+        source = ParagraphStyle("AnswerSource", parent=note, keepWithNext=True, textColor=green)
+        story.extend([p("研究答案", cover_title), p(compact(cover["question"]), question, 280)])
+        if cover["private"]:
+            story.append(p("项目内成果，含私密资料。", note))
+        story.append(p(cover["outcome"], heading))
+        for row in cover["results"][:5]:
+            story.append(p(compact(row), result, 205))
+        for quote in cover["quotes"][:2]:
+            story.append(p(citation(quote), source, 155))
+            original = quote["text"].replace("\r\n", "\n").replace("\r", "\n")
+            excerpt = "\n".join(original.split("\n")[:4])[:210]
+            story.append(Paragraph(escape(excerpt).replace("\n", "<br/>"), result))
+            if excerpt != original:
+                story.append(p("原文节选。完整选区见报告 JSON。", note))
+        h("用量与待证项")
+        story.append(p(cover["budget"], result))
+        for item in cover["missing"][:2]:
+            story.append(p("待补 " + compact(item), note, 130))
+        if len(cover["missing"]) > 2:
+            story.append(p(f"其余 {len(cover['missing']) - 2} 项见 Markdown 或结论 JSON。", note))
+        for limit in cover["limitations"][:2]:
+            story.append(p(compact(limit), note, 155))
+        story.append(p("结论 SHA-256 " + cover["sha256"], note))
+        story.append(PageBreak())
 
     def table(headers, rows, fractions, cell_limit=240):
         data = [[p(value, table_style, cell_limit) for value in headers]]
@@ -1650,15 +1690,22 @@ def _pdf(report, *, invariant=None):
     return buffer.getvalue()
 
 
-def export_report(*, workspace, output, before_publish=None, atomic=False) -> dict:
+def export_report(*, workspace, output, before_publish=None, atomic=False, conclusion=None) -> dict:
+    from .project_private_oks import is_private_workspace
     project_root = safe_path(Path(workspace).absolute()).resolve()
+    private = is_private_workspace(project_root)
     target = safe_path(Path(output).absolute())
     resolved = target.resolve()
     _require(not target.exists() and not resolved.is_relative_to(project_root) and not project_root.is_relative_to(resolved),
              "OUTPUT_OVERLAP", "Use a fresh report directory separate from registered sources and project assets.")
     report = collect_report(workspace)
-    payloads = {"report.json": canonical(report).encode("utf-8"), "report.md": _markdown(report).encode("utf-8"),
-                "report.pdf": _pdf(report, invariant=1 if atomic else None), "input.json": canonical(report["input"]).encode("utf-8")}
+    cover = None
+    if conclusion is not None:
+        from .research_answer_report import cover as answer_cover
+        cover = answer_cover(report, conclusion, private=private or conclusion["private"])
+    payloads = {"report.json": canonical(report).encode("utf-8"), "report.md": _markdown(report, cover=cover).encode("utf-8"),
+                "report.pdf": _pdf(report, invariant=1 if atomic else None, cover=cover),
+                "input.json": canonical(report["input"]).encode("utf-8")}
     _require(ResearchProject(project_root).status()["snapshot_ref"] == report["project_snapshot_ref"]
              and host_model_report.host_model_snapshot_sha256(project_root) == report["host_models"]["snapshot_sha256"],
              "PROJECT_CHANGED", "Project or host model evidence changed before report publication.")
@@ -1674,7 +1721,7 @@ def export_report(*, workspace, output, before_publish=None, atomic=False) -> di
         _require(canonical(manifest).encode("utf-8") == manifest_bytes, "EVIDENCE_CHANGED", "Prepared report manifest changed.")
 
     def write_bundle(directory):
-        directory.mkdir(parents=True, exist_ok=False)
+        directory.mkdir(mode=0o700 if private else 0o777, parents=True, exist_ok=False)
         for name, raw in {**payloads, "manifest.json": manifest_bytes}.items():
             with (directory / name).open("xb") as stream:
                 stream.write(raw)

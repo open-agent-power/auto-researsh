@@ -40,7 +40,7 @@ class CatalogStub:
                                           "raw/section.md", sha256(raw).hexdigest(), "packet.json", body["source"]["sha256"], ())}
         self.calls = []
 
-    def resolve(self, *, entry_id, question):
+    def resolve(self, *, entry_id, question, project_private=False):
         self.calls.append((entry_id, question))
         common = {"schema_version": "local-oks-source-resolution-v1", "entry_id": entry_id, "question": question,
                   "oks_version": "oks 0.6.23", "lookup_limit_per_channel": 4, "lookup_count": 1}

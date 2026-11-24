@@ -23,7 +23,7 @@ export async function readResearchOriginal(
   return { bytes, evidence };
 }
 
-export async function readProjectPrivate(file: File, selected: string, encode: (bytes: Uint8Array) => string) {
+export async function readProjectPrivate(file: File, selected: string, encode: (bytes: Uint8Array) => string, autoPassages = false) {
   if (!/\.(txt|md)$/i.test(file.name) || file.name.length > 100 || /[\\/:<>"|?*\u0000-\u001f]/.test(file.name))
     throw Error("私密资料请使用 .txt 或 .md 文件，文件名最长 100 个字符。");
   if (!file.size || file.size > 16 * 1024) throw Error("私密资料须为 16 KiB 内的非空文本。");
@@ -32,6 +32,7 @@ export async function readProjectPrivate(file: File, selected: string, encode: (
   try { content = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
   catch { throw Error("私密资料须使用 UTF-8 编码。"); }
   if (!content.trim() || content.includes("\u0000")) throw Error("私密资料须包含可读取的文本。");
+  if (autoPassages && !selected.trim()) return { file_name: file.name, bytes_base64: encode(bytes) };
   const rows = content.split(/\r\n|[\n\r\v\f\u001c-\u001e\u0085\u2028\u2029]/);
   if (rows.at(-1) === "") rows.pop();
   const value = selected.trim() || (rows.length === 1 ? "1" : "1-" + rows.length);

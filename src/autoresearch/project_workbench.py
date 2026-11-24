@@ -603,7 +603,8 @@ def _evidence_task_view(project, before):
 
 
 def create_project_server(*, workspace=None, bundle=None, report=None, port=18785,
-                          local_workspace=None, allow_local_actions=False, claude_executable=None, research_catalog=None):
+                          local_workspace=None, allow_local_actions=False, claude_executable=None, research_catalog=None,
+                          private_oks_launcher=None):
     _require(type(port) is int and 0 <= port <= 65535, "INVALID_PORT", "Use a local port from 0 to 65535.")
     _require(type(allow_local_actions) is bool and (not allow_local_actions or local_workspace is not None),
              "INVALID_REQUEST", "Local actions require an explicit local workspace.")
@@ -614,6 +615,9 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
              "INVALID_REQUEST", "A host-selected existing Claude executable requires enabled local actions.")
     _require(research_catalog is None or (allow_local_actions and local_workspace is not None),
              "INVALID_REQUEST", "A host-selected research catalog requires enabled local actions.")
+    _require(private_oks_launcher is None or (allow_local_actions and local_workspace is not None),
+             "INVALID_REQUEST", "A host-selected private OKS launcher requires enabled local actions.")
+    private_oks_launcher = research_catalog if private_oks_launcher is None else private_oks_launcher
     if claude_executable is not None:
         claude_executable = str(Path(claude_executable).absolute())
     if local_workspace is None:
@@ -734,6 +738,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/research-start-library": "start_research_library",
                             "/api/local-workbench/research-start-resume": "resume_research_start",
                             "/api/local-workbench/research-start-compare": "compare_research_start",
+                            "/api/local-workbench/research-start-roles": "supply_private_roles",
+                            "/api/local-workbench/research-start-roles-resume": "resume_private_roles",
                             "/api/local-workbench/research-start-supply": "supply_research_start",
                             "/api/local-workbench/research-start-supply-preview": "preview_matbench_original",
                             "/api/local-workbench/research-start-supply-resume": "resume_research_supply",
@@ -779,6 +785,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     result = _verify_project_source_claim(binding, body)
                 elif command == "start_research_library":
                     result = local_workspace.start_research_library(body, catalog=research_catalog)
+                elif command in ("start_research", "supply_private_roles") and private_oks_launcher is not None:
+                    result = getattr(local_workspace, command)(body, private_oks_launcher=private_oks_launcher)
                 elif command == "preview_matbench_original":
                     result = matbench_original_preview.preview(local_workspace, body, artifact_reader=_artifact)
                 elif command in ("model_advance", "model_plan_advance"):
@@ -850,6 +858,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                         library_entries = research_library.discover(research_catalog)
                         description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions,
                                                              library_entries=library_entries,
+                                                             private_oks_available=private_oks_launcher is not None,
                                                              project_private_enabled=allow_local_actions and any(
                                                                  entry.get("project_private_enabled") is True for entry in library_entries),
                                                              public_intake_enabled=allow_local_actions and any(
@@ -958,6 +967,16 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     mime = ("application/pdf" if filename.endswith(".pdf") else "text/markdown; charset=utf-8"
                             if filename.endswith(".md") else "application/json; charset=utf-8")
                     return self.send_data(200, raw, mime, filename)
+                if (parsed.path.startswith("/api/local-workbench/research-start/") and parsed.path.endswith("/private-csv-original")
+                        and local_workspace is not None):
+                    from .project_private_csv_oks import read_original
+                    _require(not parsed.query, "INVALID_QUERY", "Use one active private CSV original by its saved request ID.")
+                    encoded = parsed.path.removeprefix("/api/local-workbench/research-start/").removesuffix("/private-csv-original")
+                    try:
+                        request_id = identifier(unquote(encoded, encoding="utf-8", errors="strict"))
+                    except UnicodeError:
+                        raise ResearchError("INVALID_REQUEST", "Invalid private CSV request identifier encoding.") from None
+                    return self.send_data(200, read_original(local_workspace, request_id), "application/octet-stream", "project-private-source.csv")
                 if parsed.path.startswith(("/api/local-workbench/research-start/", "/api/local-workbench/research-start-supply/")) and local_workspace is not None:
                     _require(not parsed.query and parsed.path.endswith(".json"), "INVALID_QUERY", "Use one saved research start identifier.")
                     route, _, encoded = parsed.path.removeprefix("/api/local-workbench/").partition("/")
@@ -1183,4 +1202,9 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 return self.project_error(500, "PROJECT_READ_FAILED", "Project data or current web assets could not be read or verified.")
 
     server.RequestHandlerClass = ProjectHandler
+    if allow_local_actions:
+        from .local_workbench import LocalWorkbench
+        if isinstance(local_workspace, LocalWorkbench):
+            from .workbench_restart_recovery import start_worker
+            server.restart_worker = start_worker(local_workspace)
     return server

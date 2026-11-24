@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import test_local_research_start as fixtures
+import test_workbench_private_csv as csv_fixtures
 from autoresearch import project_report, workbench_research_delivery as delivery
 from autoresearch.contracts import ResearchError, fingerprint
 from autoresearch.local_workbench import LocalWorkbench
@@ -144,6 +145,49 @@ class NativeResearchDeliveryTests(unittest.TestCase):
         self.assertEqual((code, json.loads(error)['code']), (409, 'EVIDENCE_CHANGED'))
         self.assertEqual(self.read(transfer['downloads']['report.md'].replace('report.md', 'manifest.json'))[0], 404)
         self.assertEqual(self.read(transfer['downloads']['research-result.json'])[0], 200)
+
+    def test_private_answer_uses_frozen_conclusion_and_recovers_the_prepared_report(self):
+        body, _ = csv_fixtures.PrivateCSVTests.study(self, 'Using weight and displacement to predict mpg, cross-validate a model; group by model_year.')
+        rename = Path.rename
+
+        def interrupt(path, target):
+            if path.name == 'report' and path.parent.name.startswith('.pending-report-'):
+                raise OSError('Stop before publishing the prepared cover.')
+            return rename(path, target)
+
+        with patch.object(Path, 'rename', interrupt):
+            first = self.post('research-start', body)
+        self.assertEqual(first['delivery']['status'], 'needs_review')
+        original = self.archived(body['request_id'])['delivery']
+        self.assertEqual(original['report_presentation'], 'research-answer-v1')
+        with self.manager._connect(readonly=True) as con:
+            export = self.manager._old(con, original['body'], fingerprint(original['body']))
+        prepared = export['intent']['prepared_manifest_sha256']
+        project, _ = self.manager.binding()
+        state = project.status()
+        recovered = self.post('research-start-resume', {'request_id': body['request_id']})
+        files = self.check_delivery(recovered, kind='checkpoint')
+        self.assertEqual(project.status(), state)
+        self.assertEqual(recovered['batch'], first['batch'])
+        self.assertEqual(recovered['delivery']['report_request_id'], first['delivery']['report_request_id'])
+        slot = self.manager.root / 'reports' / fingerprint(original['body'])
+        self.assertEqual(hashlib.sha256((slot / 'manifest.json').read_bytes()).hexdigest(), prepared)
+        conclusion = json.loads(files['research-result.json'])
+        self.assertEqual(conclusion['outcome'], first['batch']['outcome'])
+        cover = files['report.md'].decode().split('\n---\n', 1)[0]
+        self.assertTrue(cover.startswith('# 研究答案\n'))
+        self.assertIn('项目内成果，含私密资料', cover)
+        group = conclusion['outcome']['checks']['group_cv']
+        self.assertIn(f"留组验证的平均绝对误差（MAE）为 {group['candidate_mae']:.9g}", cover)
+        self.assertIn(f"可比较 {group['n']} 行，排除 {group['excluded']} 行", cover)
+        self.assertIn(original['conclusion']['sha256'], cover)
+        report = json.loads(files['report.json'])
+        self.assertEqual(report.pop('snapshot_sha256'), fingerprint(report))
+        manual = self.post('report', {'request_id': 'manual-proof', 'project_id': state['id'],
+                                      'expected_state_version': state['state_version']})
+        self.assertEqual(manual['status'], 'exported')
+        self.assertEqual(self.read('/api/project/report.json'), (200, files['report.json']))
+        self.assertFalse(self.read('/api/project/report.md')[1].decode().startswith('# 研究答案\n'))
 
     def test_historical_native_start_without_enrollment_stays_readable_and_does_not_auto_export(self):
         with patch.object(delivery, 'enroll', return_value=None):

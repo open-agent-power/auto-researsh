@@ -1,7 +1,8 @@
-"""Acquire one reviewed public annual CFR volume and materialize its OKS assets."""
+"""Acquire pinned public originals through the same bounded library intake journal."""
 
 from contextlib import contextmanager
 import csv
+from dataclasses import dataclass
 from hashlib import sha256
 from http.client import HTTPException, HTTPSConnection
 from io import StringIO
@@ -17,7 +18,7 @@ from threading import Timer
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
 
-from . import tabular_quality_adapter as tabular
+from . import tabular_quality_adapter as tabular, uci_auto_mpg as uci
 from .contracts import ResearchError, canonical, identifier
 from .research_project import require, safe_path, write_bytes_once
 from .research_recipe import parse_json
@@ -44,6 +45,44 @@ _FAILURES = {
     "GOVINFO_PUBLIC_ARCHIVE_MISMATCH": "The GovInfo archive differs from the approved byte identity.",
     "GOVINFO_PUBLIC_EGRESS_INVALID": "A configured GovInfo HTTPS proxy must be an unauthenticated transport endpoint.",
 }
+_UCI_RECEIPT_SCHEMA = "uci-auto-mpg-public-acquisition-v1"
+_UCI_ACCESS = "UCI Auto MPG public archive, DOI 10.24432/C5859H; fixed reviewed data and names members."
+
+
+@dataclass(frozen=True)
+class _Archive:
+    provider: str
+    entry: str
+    url: str
+    sha256: str
+    byte_count: int
+    suffix: str
+    response_types: frozenset
+    cache_parts: tuple[str, ...]
+
+    def code(self, suffix):
+        return f"{self.provider}_PUBLIC_{suffix}"
+
+    def message(self, suffix):
+        if self.provider == "GOVINFO":
+            return _FAILURES[self.code(suffix)]
+        return {
+            "HTTP_ERROR": "UCI did not return the fixed archive as HTTP 200.",
+            "FETCH_UNKNOWN": "No complete UCI archive is recorded. The original acquisition will not be sent again.",
+            "ARCHIVE_MISMATCH": "The UCI Auto MPG archive differs from the approved byte identity.",
+            "EGRESS_INVALID": "A configured UCI HTTPS proxy must be an unauthenticated transport endpoint.",
+        }[suffix]
+
+
+def _govinfo_archive():
+    return _Archive("GOVINFO", ENTRY_ID, URL, ARCHIVE_SHA256, ARCHIVE_BYTES, ".xml",
+                    frozenset({"text/xml", "application/xml"}), ("govinfo-public-cache",))
+
+
+def _uci_archive():
+    return _Archive("UCI", uci.ENTRY_ID, uci.URL, uci.ARCHIVE_SHA256, uci.ARCHIVE_BYTES, ".zip",
+                    frozenset({"", "application/zip", "application/octet-stream", "application/x-zip-compressed"}),
+                    ("public-intake-cache", "uci-auto-mpg"))
 
 
 def _digest(raw):
@@ -58,9 +97,14 @@ def supported(entry_id, entry):
             and all(getattr(entry, field) == path for field, path in FILES.items()))
 
 
-def _archive(raw):
-    require(len(raw) == ARCHIVE_BYTES and _digest(raw) == ARCHIVE_SHA256,
-            "GOVINFO_PUBLIC_ARCHIVE_MISMATCH", _FAILURES["GOVINFO_PUBLIC_ARCHIVE_MISMATCH"])
+def supports_uci(entry_id, entry):
+    return entry_id == uci.ENTRY_ID and isinstance(entry, uci.Entry) and uci.configured(entry)
+
+
+def _archive(raw, profile=None):
+    profile = _govinfo_archive() if profile is None else profile
+    require(len(raw) == profile.byte_count and _digest(raw) == profile.sha256,
+            profile.code("ARCHIVE_MISMATCH"), profile.message("ARCHIVE_MISMATCH"))
     return raw
 
 
@@ -100,10 +144,10 @@ def _record(path, value):
 
 
 @contextmanager
-def _locked(folder):
+def _locked(folder, name=".govinfo-public.lock"):
     import fcntl
 
-    path = safe_path(folder / ".govinfo-public.lock")
+    path = safe_path(folder / name)
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
     try:
         info = os.fstat(fd)
@@ -115,9 +159,9 @@ def _locked(folder):
         os.close(fd)
 
 
-def _read_record(path):
+def _read_record(path, *, code="GOVINFO_PUBLIC_ASSET_CHANGED"):
     raw = _existing(path, _JOURNAL_LIMIT)
-    return parse_json(raw, maximum=_JOURNAL_LIMIT, code="GOVINFO_PUBLIC_ASSET_CHANGED") if raw is not None else None
+    return parse_json(raw, maximum=_JOURNAL_LIMIT, code=code) if raw is not None else None
 
 
 def _text(node):
@@ -162,38 +206,41 @@ def _derive(archive, cache):
     return excerpt, packet
 
 
-def _request_archive():
+def _request_archive(profile=None):
     # The transport receives no question, user path, query parameters or credentials.
+    profile = _govinfo_archive() if profile is None else profile
+    origin = urlsplit(profile.url)
     proxy = os.environ.get("HTTPS_PROXY")
     if proxy:
         try:
             endpoint = urlsplit(proxy)
             port = endpoint.port or 80
         except ValueError:
-            raise ResearchError("GOVINFO_PUBLIC_EGRESS_INVALID", _FAILURES["GOVINFO_PUBLIC_EGRESS_INVALID"]) from None
+            raise ResearchError(profile.code("EGRESS_INVALID"), profile.message("EGRESS_INVALID")) from None
         require(endpoint.scheme == "http" and endpoint.hostname is not None and endpoint.username is None
                 and endpoint.password is None and endpoint.path in ("", "/") and not endpoint.query and not endpoint.fragment,
-                "GOVINFO_PUBLIC_EGRESS_INVALID", _FAILURES["GOVINFO_PUBLIC_EGRESS_INVALID"])
+                profile.code("EGRESS_INVALID"), profile.message("EGRESS_INVALID"))
         connection = HTTPSConnection(endpoint.hostname, port, timeout=ATTEMPT_TIMEOUT, context=create_default_context())
-        connection.set_tunnel(ARCHIVE_HOST, 443)
+        connection.set_tunnel(origin.hostname, 443)
     else:
-        connection = HTTPSConnection(ARCHIVE_HOST, timeout=ATTEMPT_TIMEOUT, context=create_default_context())
+        connection = HTTPSConnection(origin.hostname, timeout=ATTEMPT_TIMEOUT, context=create_default_context())
     try:
-        connection.request("GET", ARCHIVE_PATH, headers={"Accept": "application/xml, text/xml", "Accept-Encoding": "identity"})
+        accept = "application/xml, text/xml" if profile.provider == "GOVINFO" else "application/zip, application/octet-stream"
+        connection.request("GET", origin.path, headers={"Accept": accept, "Accept-Encoding": "identity"})
         response = connection.getresponse()
-        content_type = response.headers.get_content_type()
+        content_type = response.headers.get_content_type() if response.headers.get("Content-Type") else ""
         declared_size = response.getheader("Content-Length")
-        require(response.status == 200 and content_type in {"text/xml", "application/xml"}
+        require(response.status == 200 and content_type in profile.response_types
                 and response.getheader("Content-Encoding", "identity").lower() == "identity",
-                "GOVINFO_PUBLIC_HTTP_ERROR", _FAILURES["GOVINFO_PUBLIC_HTTP_ERROR"])
-        require(declared_size is None or declared_size == str(ARCHIVE_BYTES),
-                "GOVINFO_PUBLIC_ARCHIVE_MISMATCH", _FAILURES["GOVINFO_PUBLIC_ARCHIVE_MISMATCH"])
-        return _archive(response.read(ARCHIVE_BYTES + 1))
+                profile.code("HTTP_ERROR"), profile.message("HTTP_ERROR"))
+        require(declared_size is None or declared_size == str(profile.byte_count),
+                profile.code("ARCHIVE_MISMATCH"), profile.message("ARCHIVE_MISMATCH"))
+        return _archive(response.read(profile.byte_count + 1), profile)
     finally:
         connection.close()
 
 
-def _worker(attempt):
+def _worker(attempt, profile):
     # Bound an orphaned worker too, including DNS and slow bodies.
     deadline = Timer(ATTEMPT_TIMEOUT, lambda: os._exit(124))
     deadline.daemon = True
@@ -201,23 +248,23 @@ def _worker(attempt):
     try:
         _guard_path(attempt, directory=True)
         try:
-            raw = _request_archive()
+            raw = _request_archive(profile)
         except ResearchError as error:
             _record(attempt / "failure.json", {"code": error.code})
         except (OSError, HTTPException):
-            _record(attempt / "failure.json", {"code": "GOVINFO_PUBLIC_FETCH_UNKNOWN"})
+            _record(attempt / "failure.json", {"code": profile.code("FETCH_UNKNOWN")})
         else:
-            _publish(attempt / "received.xml", raw)
+            _publish(attempt / ("received" + profile.suffix), raw)
     finally:
         deadline.cancel()
 
 
-def _dispatch(attempt, lock):
+def _dispatch(attempt, lock, *selector):
     env = {"PYTHONPATH": str(Path(__file__).resolve().parents[1]), "PYTHONUTF8": "1"}
     # These are administrator environment settings, with a fixed TLS origin inside any proxy tunnel.
     env.update({name: os.environ[name] for name in ("HTTPS_PROXY", "SSL_CERT_FILE") if name in os.environ})
     try:
-        subprocess.run([sys.executable, "-B", "-m", __name__, str(attempt)], env=env, timeout=ATTEMPT_TIMEOUT + 1,
+        subprocess.run([sys.executable, "-B", "-m", __name__, str(attempt), *selector], env=env, timeout=ATTEMPT_TIMEOUT + 1,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        pass_fds=(lock,), check=False)
     except (OSError, subprocess.TimeoutExpired):
@@ -225,26 +272,30 @@ def _dispatch(attempt, lock):
         pass
 
 
-def _receipt(mode):
-    return {"schema_version": RECEIPT_SCHEMA, "entry_id": ENTRY_ID, "url": URL, "archive_sha256": ARCHIVE_SHA256,
-            "archive_bytes": ARCHIVE_BYTES, "raw_sha256": EXCERPT_SHA256, "native_packet_sha256": PACKET_SHA256,
-            "mode": mode, "http_gets": int(mode == "official_http"), "access": ACCESS}
+def _receipt(mode, profile=None):
+    profile = _govinfo_archive() if profile is None else profile
+    schema, raw_sha, packet_sha, access = ((RECEIPT_SCHEMA, EXCERPT_SHA256, PACKET_SHA256, ACCESS) if profile.provider == "GOVINFO"
+                                           else (_UCI_RECEIPT_SCHEMA, uci.NAMES_SHA256, uci.PACKET_SHA256, _UCI_ACCESS))
+    return {"schema_version": schema, "entry_id": profile.entry, "url": profile.url, "archive_sha256": profile.sha256,
+            "archive_bytes": profile.byte_count, "raw_sha256": raw_sha, "native_packet_sha256": packet_sha,
+            "mode": mode, "http_gets": int(mode == "official_http"), "access": access}
 
 
 def validate_receipt(receipt, resolution):
     """Bind an already accepted acquisition to source evidence without network or cache access."""
     mode = receipt.get("mode") if type(receipt) is dict else None
     source = resolution.get("source", {})
+    profile = _uci_archive() if resolution.get("schema_version") == uci.SCHEMA else _govinfo_archive()
     require(mode in ("catalog", "cache", "official_http") and type(source) is dict
-            and type(receipt.get("http_gets")) is int and receipt == _receipt(mode)
-            and resolution.get("entry_id") == ENTRY_ID and source.get("archive_url") == URL
-            and source.get("archive_sha256") == ARCHIVE_SHA256 and source.get("source_sha256") == EXCERPT_SHA256
-            and source.get("native_packet_sha256") == PACKET_SHA256,
+            and type(receipt.get("http_gets")) is int and receipt == _receipt(mode, profile)
+            and resolution.get("entry_id") == profile.entry and source.get("archive_url") == profile.url
+            and source.get("archive_sha256") == profile.sha256 and source.get("source_sha256") == receipt["raw_sha256"]
+            and source.get("native_packet_sha256") == receipt["native_packet_sha256"],
             "EVIDENCE_CHANGED", "The saved public acquisition differs from the approved source resolution.")
 
 
-class GovInfoPublicIntake:
-    """Opt-in callback for a single already validated library request."""
+class PublicLibraryIntake:
+    """One pinned archive acquisition under the original library authorization."""
 
     def __init__(self, root, *, request_id, request_sha256):
         identifier(request_id)
@@ -253,73 +304,109 @@ class GovInfoPublicIntake:
                 "INVALID_REQUEST", "A bounded original request digest is required for public acquisition.")
         self.root = safe_path(Path(root).absolute())
         self.request_key = _digest(request_id.encode())
-        self.intent = {"request_sha256": request_sha256, "entry_id": ENTRY_ID, "archive_sha256": ARCHIVE_SHA256}
+        self.request_sha256 = request_sha256
 
-    def _bound_mode(self, path):
-        previous = _read_record(path)
+    @property
+    def intent(self):
+        # Existing GovInfo callers and journals retain exactly the initial fields.
+        return self._intent(_govinfo_archive())
+
+    def _intent(self, profile):
+        return {"request_sha256": self.request_sha256, "entry_id": profile.entry, "archive_sha256": profile.sha256}
+
+    def _bound_mode(self, profile):
+        path = self.root.joinpath(*profile.cache_parts, self.request_key, "intent.json")
+        previous = _read_record(path, code=profile.code("ASSET_CHANGED"))
         if previous is None:
             return None
-        require({key: previous.get(key) for key in self.intent} == self.intent and set(previous) == set(self.intent) | {"mode"}
+        intent = self._intent(profile)
+        require({key: previous.get(key) for key in intent} == intent and set(previous) == set(intent) | {"mode"}
                 and previous["mode"] in ("catalog", "cache", "official_http"),
                 "IDEMPOTENCY_CONFLICT", "Use the original public source and grant for this request ID.")
         return previous["mode"]
 
     def check_request_binding(self):
-        """Check a reserved acquisition ID even if the caller omits public acquisition on replay."""
-        self._bound_mode(self.root / "govinfo-public-cache" / self.request_key / "intent.json")
+        """Check the same request even when a later submission omits public acquisition."""
+        for profile in (_govinfo_archive(), _uci_archive()):
+            self._bound_mode(profile)
 
     def __call__(self, catalog, entry_id, entry):
-        require(supported(entry_id, entry), "GOVINFO_PUBLIC_ENTRY_UNSUPPORTED", "Public acquisition is enabled for the approved GovInfo § 19.01 entry.")
+        if supports_uci(entry_id, entry):
+            profile, other = _uci_archive(), _govinfo_archive()
+            location = uci.ARCHIVE_PATH
+        else:
+            require(supported(entry_id, entry), "GOVINFO_PUBLIC_ENTRY_UNSUPPORTED", "Use an approved public catalog entry.")
+            profile, other = _govinfo_archive(), _uci_archive()
+            location = FILES["archive_path"]
         _directory(self.root)
         _directory(catalog.root)
-        cache = _directory(self.root / "govinfo-public-cache", private=True)
-        catalog_assets = _directory(catalog.root / "material")
-        # The same lock serializes separate Workbench managers sharing this catalog.
-        with _locked(catalog_assets) as lock, _locked(cache):
-            return self._materialize(catalog.root, cache, lock)
+        cache = self.root
+        for part in profile.cache_parts:
+            cache = _directory(cache / part, private=True)
+        destination = safe_path(catalog.root / location)
+        catalog_assets = _directory(destination.parent)
+        # The manager mutex covers both providers. The catalog mutex also covers distinct managers sharing its files.
+        lock_name = ".govinfo-public.lock" if profile.provider == "GOVINFO" else ".uci-auto-mpg-public.lock"
+        with _locked(self.root, ".public-intake.lock"), _locked(catalog_assets, lock_name) as lock, _locked(cache, lock_name):
+            require(self._bound_mode(other) is None, "IDEMPOTENCY_CONFLICT", "Use the original public entry for this acquisition ID.")
+            return self._materialize(catalog.root, destination, cache, lock, profile)
 
-    def _materialize(self, catalog_root, cache, lock):
-        destinations = {name: safe_path(catalog_root / path) for name, path in FILES.items()}
-        _directory(destinations["raw_path"].parent)
-        existing_archive = _existing(destinations["archive_path"], ARCHIVE_BYTES, ARCHIVE_SHA256)
-        existing_excerpt = _existing(destinations["raw_path"], 60_000, EXCERPT_SHA256)
-        existing_packet = _existing(destinations["native_packet_path"], tabular.MAX_PACKET_BYTES, PACKET_SHA256)
-        cached_archive = _existing(cache / "archive.xml", ARCHIVE_BYTES, ARCHIVE_SHA256)
+    def _materialize(self, catalog_root, destination, cache, lock, profile):
+        if profile.provider == "GOVINFO":
+            excerpt_path = safe_path(catalog_root / FILES["raw_path"])
+            packet_path = safe_path(catalog_root / FILES["native_packet_path"])
+            _directory(excerpt_path.parent)
+            existing_excerpt = _existing(excerpt_path, 60_000, EXCERPT_SHA256)
+            existing_packet = _existing(packet_path, tabular.MAX_PACKET_BYTES, PACKET_SHA256)
+        existing_archive = _existing(destination, profile.byte_count, profile.sha256)
+        cache_archive = cache / ("archive" + profile.suffix)
+        cached_archive = _existing(cache_archive, profile.byte_count, profile.sha256)
         attempt = _directory(cache / self.request_key, private=True)
-        intent_path = attempt / "intent.json"
-        mode = self._bound_mode(intent_path)
+        mode = self._bound_mode(profile)
         if mode is None:
             mode = "catalog" if existing_archive is not None else "cache" if cached_archive is not None else "official_http"
-            _record(intent_path, {**self.intent, "mode": mode})
+            _record(attempt / "intent.json", {**self._intent(profile), "mode": mode})
             if mode == "official_http":
-                _dispatch(attempt, lock)
-        failure = _read_record(attempt / "failure.json")
+                selector = (uci.ENTRY_ID,) if profile.provider == "UCI" else ()
+                _dispatch(attempt, lock, *selector)
+        failure = _read_record(attempt / "failure.json", code=profile.code("ASSET_CHANGED"))
         if failure is not None:
+            codes = {profile.code(kind): kind for kind in ("HTTP_ERROR", "FETCH_UNKNOWN", "ARCHIVE_MISMATCH", "EGRESS_INVALID")}
             code = failure.get("code")
-            require(set(failure) == {"code"} and code in _FAILURES,
-                    "GOVINFO_PUBLIC_ASSET_CHANGED", "The saved acquisition failure changed.")
-            raise ResearchError(code, _FAILURES[code])
-        final = _read_record(attempt / "receipt.json")
-        receipt = _receipt(mode)
-        require(final is None or final == receipt, "GOVINFO_PUBLIC_ASSET_CHANGED", "The cached acquisition receipt changed.")
+            require(set(failure) == {"code"} and code in codes,
+                    profile.code("ASSET_CHANGED"), "The saved acquisition failure changed.")
+            raise ResearchError(code, profile.message(codes[code]))
+        final = _read_record(attempt / "receipt.json", code=profile.code("ASSET_CHANGED"))
+        receipt = _receipt(mode, profile)
+        require(final is None or final == receipt, profile.code("ASSET_CHANGED"), "The cached acquisition receipt changed.")
         if mode == "official_http" and final is None:
-            archive = _existing(attempt / "received.xml", ARCHIVE_BYTES, ARCHIVE_SHA256)
-            require(archive is not None, "GOVINFO_PUBLIC_FETCH_UNKNOWN", _FAILURES["GOVINFO_PUBLIC_FETCH_UNKNOWN"])
+            archive = _existing(attempt / ("received" + profile.suffix), profile.byte_count, profile.sha256)
+            require(archive is not None, profile.code("FETCH_UNKNOWN"), profile.message("FETCH_UNKNOWN"))
         else:
             archive = existing_archive or cached_archive
-            require(archive is not None, "GOVINFO_PUBLIC_ASSET_CHANGED", "The original verified public archive is missing.")
-        archive = _archive(archive)
-        if existing_excerpt is None or existing_packet is None:
-            excerpt, packet = _derive(archive, cache)
-        else:
-            excerpt, packet = existing_excerpt, existing_packet
-        _publish(cache / "archive.xml", archive)
-        for key, raw in (("archive_path", archive), ("native_packet_path", packet), ("raw_path", excerpt)):
-            _publish(destinations[key], raw)
+            require(archive is not None, profile.code("ASSET_CHANGED"), "The original verified public archive is missing.")
+        archive = _archive(archive, profile)
+        if profile.provider == "GOVINFO":
+            if existing_excerpt is None or existing_packet is None:
+                excerpt, packet = _derive(archive, cache)
+            else:
+                excerpt, packet = existing_excerpt, existing_packet
+        _publish(cache_archive, archive)
+        _publish(destination, archive)
+        if profile.provider == "GOVINFO":
+            _publish(packet_path, packet)
+            _publish(excerpt_path, excerpt)
         if final is None:
             _record(attempt / "receipt.json", receipt)
         return receipt
 
 
-if __name__ == "__main__" and len(sys.argv) == 2:
-    _worker(Path(sys.argv[1]).absolute())
+# Keep the original internal callback name available for existing hosts and tests.
+GovInfoPublicIntake = PublicLibraryIntake
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 2:
+        _worker(Path(sys.argv[1]).absolute(), _govinfo_archive())
+    elif len(sys.argv) == 3 and sys.argv[2] == uci.ENTRY_ID:
+        _worker(Path(sys.argv[1]).absolute(), _uci_archive())

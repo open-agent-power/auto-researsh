@@ -5,7 +5,8 @@ import re
 
 from . import grouped_quality_adapter as grouped, method_registry as registry, tabular_quality_adapter as tabular
 from .contracts import fingerprint
-from . import project_design
+from . import project_design, workbench_prediction_experiment as prediction
+from . import workbench_private_csv as private_csv, workbench_source_protocol as protocol
 
 
 _GROUP = re.compile(r"\b(?:groups?|grouped|grouping|batches|batch|concentrat\w*)\b|分组|组别|批次|集中", re.I)
@@ -54,7 +55,7 @@ def _structural_scope(question, source):
                 (len(clauses) == 1 or (len(clauses) == 2 and _GROUP_CLAUSE.fullmatch(clauses[1]))))
 
 
-def create(body, state, library):
+def create(body, state, library, private=None):
     question = body["question"]
     primary = registry.primary_id(state)
     source = (library or {}).get("source")
@@ -63,18 +64,34 @@ def create(body, state, library):
     verify_source = bool(library or body["evidence"] or body["knowledge_scope"] or body["source_receipt_sha256s"])
     design = project_design.current(state)
     if design and design["resource"]["id"] == "workbench-ridge-validation-v1" and body["mode"] == "adaptive":
-        return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
+        plan = {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
                 "scope": "out_of_fold_ridge_validation", "design_ref": design["request_id"],
                 "checks": [primary] + [project_design.CHECK_METHODS[check] for check in design["resource"]["checks"]]
                           + ([registry.SOURCE] if verify_source else []),
                 "verify_source": verify_source, "source_snapshot_sha256": state["source_snapshot_sha256"]}
-    heading_goal = _structural_scope(question, source)
+        objective = prediction.bounded_objective(design)
+        if objective:
+            plan["objective"] = objective
+        return plan
+    base_question, rule = protocol.request(question, private) if primary == tabular.TOOL_ID else (question, None)
+    heading_goal = _structural_scope(base_question, source)
+    pair = private_csv.pearson_pair(question, state["source_scope"].get("numeric_columns", [])) if association_requested else None
+    pair = pair if pair and state["source_scope"]["target_column"] in pair else None
+    fixed_tabular = body["mode"] == "fixed" and primary == tabular.TOOL_ID
+    checks = [primary]
+    if group_requested or fixed_tabular:
+        checks.append(grouped.TOOL_ID)
+    if association_requested and not fixed_tabular:
+        checks.append(registry.NUMERIC)
+    if verify_source:
+        checks.append(registry.SOURCE)
     return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
-            "scope": "govinfo_heading_and_observed_counts" if heading_goal else "reviewed_research_checks",
+            "scope": "govinfo_heading_and_observed_counts" if heading_goal else "captured_pearson_pair" if pair else "reviewed_research_checks",
+            **({"pearson_pair": pair} if pair else {}),
+            **({"source_protocol": rule} if rule else {}),
             "group_requested": group_requested, "association_requested": association_requested,
             "verify_source": verify_source, "catalog_source": source,
-            "checks": [primary] + ([grouped.TOOL_ID] if group_requested else [])
-                      + ([registry.NUMERIC] if association_requested else []) + ([registry.SOURCE] if verify_source else []),
+            "checks": checks,
             "source_snapshot_sha256": state["source_snapshot_sha256"]}
 
 
@@ -108,7 +125,18 @@ def next_check(state, record, context, receipts):
     if plan["primary"] != tabular.TOOL_ID:
         return None
     audit = _audit(state, plan)
-    # The initial numerical results, rather than the upload alone, qualify the next computation.
+    if "source_protocol" in plan:
+        rule = protocol.evaluate(plan["source_protocol"], _observed_sources(state, receipts), audit)
+        if rule["status"] in ("missing", "unsupported"):
+            return {"status": "waiting", "code": "PRIVATE_PROTOCOL_REQUIRED", "reason": rule["reason"],
+                    "missing_evidence": [rule["reason"]]}
+        if rule["status"] == "awaiting_source":
+            return registry.SOURCE, "cited-document-source-review", rule["reason"]
+        if rule["group_check_required"] and not _completed(state, grouped.TOOL_ID):
+            reason = (f"Original selection in {rule['source_action_id']} sets a threshold of {rule['threshold_percent']:g}%. "
+                      f"The audit found {rule['zero_count']} zeros in {rule['rows']} rows of {rule['field']}. Compare their recorded groups.")
+            return grouped.TOOL_ID, "tabular-group-first", reason
+
     if plan["group_requested"] and _has_group_event(audit, plan["question"]) and not _completed(state, grouped.TOOL_ID):
         return grouped.TOOL_ID, "tabular-group-first", "The audit found zero or missing values. Check their distribution across the recorded groups."
     if plan["association_requested"] and not _completed(state, registry.NUMERIC):
@@ -125,17 +153,21 @@ def assessment(state, record, receipts):
         return None
     checked = [primary]
     audit = _audit(state, plan)
-    if plan["group_requested"] and _has_group_event(audit, plan["question"]):
+    reads = _observed_sources(state, receipts)
+    rule = protocol.evaluate(plan["source_protocol"], reads, audit) if "source_protocol" in plan else None
+    if rule and rule["status"] != "evaluated":
+        return None
+    fixed_group = record["body"]["mode"] == "fixed" and grouped.TOOL_ID in plan["checks"]
+    if fixed_group or (plan["group_requested"] and _has_group_event(audit, plan["question"])) or (rule and rule["group_check_required"]):
         result = _completed(state, grouped.TOOL_ID)
         if result is None:
             return None
         checked.append(result)
-    if plan["association_requested"]:
+    if registry.NUMERIC in plan["checks"]:
         result = _completed(state, registry.NUMERIC)
         if result is None:
             return None
         checked.append(result)
-    reads = _observed_sources(state, receipts)
     if plan["verify_source"] and not reads:
         return None
     checked.extend(reads)
@@ -153,7 +185,18 @@ def assessment(state, record, receipts):
             if cited:
                 break
     complete = bool(cited and plan["scope"] == "govinfo_heading_and_observed_counts")
-    findings = {}
+    findings = {"source_protocol": rule} if rule else {}
+    association = _completed(state, registry.NUMERIC)
+    if association is not None:
+        obs = next((item for item in association["observations"] if item.get("kind") == "numeric_association"), None)
+        if obs is not None:
+            requested_pair = plan.get("pearson_pair")
+            pairs = [pair for pair in obs["overall"] if not requested_pair or
+                     {pair["predictor"], obs["target_column"]} == set(requested_pair)]
+            findings["pearson"] = {"target": obs["target_column"], "overall": pairs,
+                                   "action_id": association["id"], "citation": obs["evidence_refs"][0]}
+            if requested_pair and len(pairs) == 1 and pairs[0]["n"] + pairs[0]["excluded"] == obs["summary"]["rows"]:
+                complete = True
     if cited:
         findings["heading"] = {"section": source["section"], "text": source["quote"], "citation": cited}
     if audit:
@@ -164,8 +207,10 @@ def assessment(state, record, receipts):
     if group is not None:
         columns = group["observations"][0]["summary"]["numeric_columns"]
         findings["grouped_zeros"] = {col["name"]: copy.deepcopy(col["concentration"]["zero"]) for col in columns}
+    relevant = {action["id"] for action in checked}
+    action_ids = [step["parent"]["result"]["child"]["id"] for step in record["steps"] if step["status"] == "completed"]
     return {"schema_version": "workbench-study-outcome-v1", "status": "answered" if complete else "checkpoint",
-            "scope": plan["scope"], "action_ids": [a["id"] for a in checked], "findings": findings,
+            "scope": plan["scope"], "action_ids": [action_id for action_id in action_ids if action_id in relevant], "findings": findings,
             "limitations": (["Counts refer to recorded fields and group labels. Interpreting their meaning requires independent evidence."] if audit else ["These checks cover the registered dataset and cited originals. Broader conclusions require additional evidence."])}
 
 

@@ -26,7 +26,7 @@ from .research_project import ResearchProject, safe_path, write_bytes_once, code
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
 from . import workbench_research_library as research_library
-from . import project_private_oks as private_oks
+from . import project_private_oks as private_oks, workbench_private_roles as private_roles
 from . import workbench_research_supply as research_supply
 from . import workbench_research_delivery as research_delivery
 from . import m4_transport, matbench_citrine, matbench_original_locator, matbench_steels_adapter
@@ -83,7 +83,7 @@ def recipe_batch_code_identity():
     return fingerprint({"workbench": batch_code_identity(),
                         "recipe_policy": hashlib.sha256(Path(recipe_batch.__file__).read_bytes()).hexdigest(),
                         "material_locator": {Path(module.__file__).name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
-                                             for module in (matbench_citrine, matbench_original_locator, research_library, private_oks, recipe_batch.study_plan, recipe_batch.experiment)},
+                                             for module in (matbench_citrine, matbench_original_locator, research_library, private_oks, recipe_batch.study_plan, recipe_batch.study_plan.protocol, recipe_batch.study_plan.private_csv, recipe_batch.experiment)},
                         "controller": project_controller.code_identity()})
 
 
@@ -95,19 +95,22 @@ def research_start_code_identity():
     return fingerprint({"recipe_batch": recipe_batch_code_identity(),
                         "project_runtime": project_code_identity(),
                         "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest(),
-                        "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
+                        "private_csv": hashlib.sha256(Path(research_start.private_csv.__file__).read_bytes()).hexdigest(),
+        "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
 
 
 # The project runtime's numerical dependencies are read on acceptance. Existing
 # read-only and model-disabled workbench startup therefore stays independent.
 _RESEARCH_START_BOOT_SOURCE = fingerprint({"recipe_batch": _RECIPE_BATCH_BOOT_IDENTITY,
     "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest(),
-    "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
+    "private_csv": hashlib.sha256(Path(research_start.private_csv.__file__).read_bytes()).hexdigest(),
+        "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
 
 
 def research_start_boot_identity():
     start = fingerprint({"recipe_batch": recipe_batch_code_identity(),
         "intake": hashlib.sha256(Path(research_start.__file__).read_bytes()).hexdigest(),
+        "private_csv": hashlib.sha256(Path(research_start.private_csv.__file__).read_bytes()).hexdigest(),
         "m4_transport": hashlib.sha256(Path(m4_transport.__file__).read_bytes()).hexdigest()})
     _require(start == _RESEARCH_START_BOOT_SOURCE, "CODE_CHANGED", "Restart with the current study start implementation.")
     return research_start_code_identity()
@@ -580,6 +583,9 @@ class LocalWorkbench:
                             break
                 return recent
 
+            native_start = con.execute("SELECT r.id FROM requests r JOIN projects p ON p.slot=r.digest "
+                                       "WHERE p.id=? AND r.command=?",
+                                       (active, research_start.COMMAND)).fetchone() if active is not None and not self.read_only else None
             pending = []
             active_plan_pending = 0
             active_staged_pending = 0
@@ -693,6 +699,8 @@ class LocalWorkbench:
                     "existing_cash_cap_cny": 5, "historical_costs": "unknown", "automatic_retry": False}}
         if not self.read_only:
             result["research_start"] = {**research_start.discovery(), "supply_enabled": True, "matbench_locator_enabled": True}
+            if native_start is not None:
+                result["research_start"]["active_request_id"] = native_start["id"]
         if active_plan_pending > 8:
             result["pending_plan_summary"] = {"project_id": active, "total": active_plan_pending, "shown": 8, "truncated": True}
         if active_staged_pending:
@@ -740,6 +748,7 @@ class LocalWorkbench:
     def import_project(self, *, request_id, workspace, platform_run=None):
         """Explicit native-host move; never create a research project or select it implicitly."""
         source = safe_path(Path(workspace).absolute()).resolve()
+        private_oks.require_portable_workspace(source)
         manager_root = self.root.resolve()
         _require(not source.is_relative_to(manager_root) and not manager_root.is_relative_to(source),
                  "WORKBENCH_OVERLAP", "Import requires separate source-project and manager directories.")
@@ -3785,30 +3794,39 @@ class LocalWorkbench:
                      "INVALID_SOURCE_SELECTION", "An attached original needs exact selections and must match the declared scope.")
         return inline
 
-    def start_research(self, body):
-        return research_delivery.finish(self, self._start_research(body))
+    restart_intake_identity = staticmethod(research_start_boot_identity)
+    restart_supply_identity = staticmethod(research_supply_code_identity)
+
+    def start_research(self, body, *, private_oks_launcher=None):
+        return research_delivery.finish(self, self._start_research(body, private_oks_launcher=private_oks_launcher))
 
     def start_research_library(self, body, *, catalog):
         return research_delivery.finish(self, research_library.start(self, body, catalog=catalog))
 
     def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False, matbench_assets=None,
-                        private_assets=None):
+                        private_assets=None, private_oks_launcher=None):
         try:
             digest = _body(body, research_start.FIELDS)
             entry = body["source"]
-            if type(entry) is dict and entry.get("encoding") == m4_transport.ENCODING:
+            private_profile = None
+            if type(entry) is dict and entry.get("encoding") == research_start.private_csv.ENCODING:
+                _require(adaptive_request_id is None and library is None, "PROJECT_PRIVATE_SCOPE",
+                         "A private CSV belongs only to the project opened by its owner.")
+                raw, private_profile = research_start.private_csv.capture(entry, body["question"], digest)
+            elif type(entry) is dict and entry.get("encoding") == m4_transport.ENCODING:
                 raw = m4_transport.unpack(entry)
             else:
                 _require(type(entry) is dict and set(entry) == {"sha256", "packet_base64"}, "INVALID_SOURCE",
                          "Provide the original sealed packet bytes and SHA-256 only.")
                 raw = _decode(entry["packet_base64"], research_start.MAX_PACKET_BYTES)
-            prepared = research_start.prepare(self, body, digest, raw)
+            prepared = research_start.prepare(self, body, digest, raw, private_profile=private_profile)
         except ResearchError as error:
             raise research_start.PreflightRejected(error.code, str(error)) from error
         return research_start.start(self, body, digest, raw, prepared,
                                     identity=research_start_boot_identity, max_projects=MAX_PROJECTS,
                                     adaptive_request_id=adaptive_request_id, library=library, writer_held=writer_held,
-                                    matbench_assets=matbench_assets, private_assets=private_assets)
+                                    matbench_assets=matbench_assets, private_assets=private_assets,
+                                    private_oks_launcher=private_oks_launcher)
 
     def research_start_record(self, request_id):
         return research_supply.add_link(self, research_start.read_record(self, request_id))
@@ -3820,20 +3838,35 @@ class LocalWorkbench:
             raise research_start.PreflightRejected(error.code, str(error)) from error
         return research_delivery.finish(self, research_supply.submit(self, body, digest, identity=research_supply_code_identity))
 
+    @staticmethod
+    def private_role_code_identity():
+        return fingerprint({"runtime": research_supply_code_identity(),
+                            "roles": hashlib.sha256(Path(private_roles.__file__).read_bytes()).hexdigest()})
+
+    def supply_private_roles(self, body, *, private_oks_launcher=None):
+        digest = _body(body, private_roles.FIELDS)
+        return research_delivery.finish(self, private_roles.submit(self, body, digest, launcher=private_oks_launcher))
+
+    def resume_private_roles(self, body):
+        _body(body, ("request_id",))
+        return self.supply_private_roles(research_supply.original_body(self, body["request_id"]))
+
     def research_supply_record(self, request_id):
         return research_supply.read_record(self, request_id)
 
     def resume_research_supply(self, body):
         _body(body, ("request_id",))
-        return self.supply_research_start(research_supply.original_body(self, body["request_id"]))
+        original = research_supply.original_body(self, body["request_id"])
+        return self.supply_private_roles(original) if "roles" in original else self.supply_research_start(original)
 
     def compare_research_start(self, body):
         _body(body, ("request_id", "adaptive_request_id"))
         adaptive_id = identifier(body["adaptive_request_id"], "adaptive_request_id")
         _require(body["request_id"] != adaptive_id, "INVALID_REQUEST", "The fixed companion needs its own newly confirmed request ID.")
         record = research_start.read_record(self, adaptive_id)
-        _require(research_library.private_source(record["intent"]) is None, "PROJECT_PRIVATE_SCOPE",
-                 "A project-private original cannot be copied into a fixed companion project.")
+        with self._connect(readonly=True) as con:
+            _require(not private_oks.is_private_project(con, record["intent"]["project_id"]), "PROJECT_PRIVATE_SCOPE",
+                     "A project-private original cannot be copied into a fixed companion project.")
         original = research_start.original_body(self, record)
         result = self._start_research({**original, "request_id": body["request_id"]}, adaptive_request_id=adaptive_id)
         return research_delivery.finish(self, result)
@@ -3851,7 +3884,7 @@ class LocalWorkbench:
     def batch(self, body):
         return self._run_batch(body, recipe_run=False)
 
-    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None, deferred_matbench=None):
+    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None, deferred_matbench=None, role_parent_id=None):
         implementation_identity = recipe_batch_code_identity if recipe_run else batch_code_identity
         fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
         if recipe_run:
@@ -3938,13 +3971,28 @@ class LocalWorkbench:
                                  "COMPARISON_INPUT_MISMATCH", "The fixed project has different inputs or starting limits from the adaptive study.")
                     record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent, batch_owner=start_request_id)
                     record.update(schema_version="local-workbench-batch-v1", body=copy.deepcopy(body), steps=[])
-                    if recipe_run and start_request_id is not None and (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)):
-                        _, accepted_start = research_start._load(con, start_request_id, linked=True)
+                    if (recipe_run and start_request_id is not None
+                            and (role_parent_id or body["request_id"].startswith("research-start-batch-"))
+                            and (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)
+                                 or private_oks.is_private_project(con, state["id"]))):
+                        _, accepted_start = research_start._load(con, role_parent_id or start_request_id, linked=True)
                         library = accepted_start.get("library")
                         if library is None and accepted_start.get("adaptive_request_id"):
                             _, original_start = research_start._load(con, accepted_start["adaptive_request_id"], linked=True)
                             library = original_start.get("library")
-                        record["research_plan"] = recipe_batch.study_plan.create(body, state, (library or {}).get("resolution"))
+                        record["research_plan"] = recipe_batch.study_plan.create(body, state, (library or {}).get("resolution"),
+                                                                                 (library or {}).get("private_source"))
+                        profile = accepted_start["selection"].get("project_private_csv")
+                        if role_parent_id:
+                            supplement = research_supply._load(con, start_request_id)["intent"]
+                            _require(supplement["adaptive_request_id"] == role_parent_id and supplement["project_id"] == state["id"]
+                                     and supplement["batch_request_id"] == body["request_id"]
+                                     and supplement["role_event"]["source_sha256"] == profile["sha256"],
+                                     "EVIDENCE_CHANGED", "The role continuation must match its private CSV and original study.")
+                            record["research_plan"]["role_declaration"] = {"request_id": start_request_id,
+                                "original_request_id": role_parent_id, **supplement["role_event"], "private_oks": supplement["private_csv_oks"]}
+                        if profile and role_parent_id is None:
+                            record["research_plan"]["private_csv_missing"] = list(profile["missing_evidence"])
                     self._seal_batch(record); self._save(con, body["request_id"], record)
                 else:
                     record = old
@@ -4007,8 +4055,12 @@ class LocalWorkbench:
                     if recipe_run:
                         if pending_evidence:
                             state = self._register_recipe_batch_evidence(project, state, record)
+                        if state["actions"] and record.get("research_plan", {}).get("private_csv_missing"):
+                            return self._finish_batch(record, state, "waiting", "PRIVATE_CSV_INPUT_REQUIRED",
+                                "The private CSV audit is saved. The requested prediction needs more information or authorization.",
+                                missing_evidence=record["research_plan"]["private_csv_missing"], replayed=old is not None)
                         if "research_plan" in record and recipe_batch.experiment.is_active(state) and body["mode"] == "adaptive":
-                            record["outcome"] = recipe_batch.experiment.outcome(state)
+                            record["outcome"] = recipe_batch.experiment.outcome(state, record)
                             if record["outcome"]["status"] == "checks_complete":
                                 decision = recipe_batch.experiment.choose_step(state, record, {"conditions": []})
                                 if isinstance(decision, dict) and decision["status"] == "completed":
@@ -4024,7 +4076,7 @@ class LocalWorkbench:
                                 record["knowledge"] = recipe_batch.lookup(project, state, record)
                                 return self._finish_batch(record, state, "completed",
                                     "RESEARCH_OBJECTIVE_MET" if answered else "RESEARCH_CHECKS_COMPLETE",
-                                    "The registered structural question is answered by the original records." if answered
+                                    "The registered question is answered by the recorded observations." if answered
                                     else "The supported checks are complete. Review the outstanding research questions.",
                                     replayed=old is not None)
                         if len(record["steps"]) >= body["max_actions"]:
@@ -5197,6 +5249,8 @@ class LocalWorkbench:
                             (canonical(record), body["request_id"], digest, canonical(original_record)))
                         _require(updated.rowcount == 1, "EVIDENCE_CHANGED", "The original report intent changed before publication.")
                 options = {"atomic": True} if delivery_parent is not None else {}
+                if delivery is not None and "report_conclusion" in delivery:
+                    options["conclusion"] = delivery["report_conclusion"]
                 manifest = export_report(workspace=project.root, output=output, before_publish=before_publish, **options)
                 _require(manifest["project_id"] == state["id"] and manifest["project_snapshot_ref"] == state["snapshot_ref"],
                          "STALE_STATE", "Project changed while exporting; the output was retained.")

@@ -151,6 +151,8 @@ def _validate_record(record):
 
 
 def derive_cpu_observation(workspace, action_id):
+    from .project_private_oks import require_portable_workspace
+    require_portable_workspace(workspace)
     try:
         project = ResearchProject(workspace)
         before = project.status()

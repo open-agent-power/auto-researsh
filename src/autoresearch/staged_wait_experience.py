@@ -63,6 +63,8 @@ def derive_wait_observation(manager_workspace, request_id):
         record = json.loads(raw)
         LocalWorkbench._check_staged_continuation(record, row["digest"])
         _, project = manager._project(con, record["body"]["project_id"])
+        from .project_private_oks import require_portable_workspace
+        require_portable_workspace(project.root)
         LocalWorkbench._no_pending_batch(con, record["body"]["project_id"], request_id, evidence=True)
     state = project.status()
     body, intent, policy = record["body"], record["intent"], record["conditional"]

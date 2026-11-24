@@ -12,8 +12,8 @@ from time import monotonic
 from xml.etree import ElementTree
 
 from . import matbench_citrine as citrine, matbench_original_locator as locator, matbench_steels_adapter as matbench
-from . import tabular_quality_adapter as tabular, workbench_recipe_batch as recipes
 from . import govinfo_public_ingest as govinfo_public
+from . import tabular_quality_adapter as tabular, uci_auto_mpg as uci, workbench_recipe_batch as recipes
 from .contracts import ResearchError, fingerprint, identifier
 from .research_project import require
 from .research_recipe import parse_json
@@ -197,6 +197,10 @@ class LocalOKSSourceCatalog:
                     entry = MatbenchEntry(**fields)
                     require(entry.original_sha256 == citrine.CITRINE_SHA and entry.companion_sha256 == citrine.COMPANION_SHA,
                             "OKS_INVALID_CATALOG", "Matbench only admits the exact reviewed original and companion.")
+                elif kind == "uci-auto-mpg":
+                    entry = uci.Entry(**fields)
+                    require(name == uci.ENTRY_ID and uci.configured(entry), "OKS_INVALID_CATALOG",
+                            "UCI Auto MPG requires the exact reviewed archive, original reference and Ridge recipe cards.")
                 else:
                     require(kind == "govinfo", "OKS_INVALID_CATALOG", "Choose a reviewed catalog entry kind.")
                     entry = GovInfoEntry(**fields)
@@ -265,16 +269,27 @@ class LocalOKSSourceCatalog:
             return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNKNOWN"})
         entries = self.entries if entry_id is None else {entry_id: self.entries[entry_id]}
         scoped = {}
+        unsupported_uci_target = None
         for key, entry in entries.items():
-            is_matbench = isinstance(entry, MatbenchEntry)
-            in_scope = _matbench_scope(question) if is_matbench else _check_scope(question, entry)
+            if isinstance(entry, MatbenchEntry):
+                in_scope = _matbench_scope(question)
+                detail = {"schema_version": MATBENCH_SCHEMA, "required_dataset": matbench.SCOPE["dataset"]}
+            elif isinstance(entry, uci.Entry):
+                requested_study = uci.requests_ridge_study(question)
+                in_scope = requested_study and uci.matches_target(question)
+                detail = {"schema_version": uci.SCHEMA, "required_dataset": "uci_auto_mpg", "required_target": "mpg"}
+                if requested_study and not in_scope:
+                    unsupported_uci_target = detail
+            else:
+                in_scope = _check_scope(question, entry)
+                detail = {"required_section": entry.section}
             if in_scope:
                 scoped[key] = entry
             elif entry_id is not None:
-                detail = ({"schema_version": MATBENCH_SCHEMA, "required_dataset": matbench.SCOPE["dataset"]}
-                          if is_matbench else {"required_section": entry.section})
                 return Resolution({**receipt, **detail, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH"})
         if not scoped:
+            if unsupported_uci_target:
+                return Resolution({**receipt, **unsupported_uci_target, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH"})
             return Resolution({**receipt, "status": "waiting", "code": "OKS_NO_MATCH"})
         if allowed_entry_ids is not None:
             scoped = {key: entry for key, entry in scoped.items() if key in allowed_entry_ids}
@@ -295,11 +310,15 @@ class LocalOKSSourceCatalog:
                         self._file(card.wiki_path, card.sha256, MAX_CARD_BYTES, "wiki")
                     receipt["public_acquisition"] = public_intake(self, key, candidate)
             receipt["lookup_count"] = 1
-            recall = self._recall(question)
+            query = question
+            if any(isinstance(entry, uci.Entry) for entry in scoped.values()) and uci.topic_roles(question):
+                query = uci.TOPIC_QUERY
+                receipt["local_query"] = query
+            recall = self._recall(query)
             if entry_id is None:
                 matches = []
                 for key, entry in scoped.items():
-                    path = entry.raw_reference_path if isinstance(entry, MatbenchEntry) else entry.raw_path
+                    path = entry.raw_path if isinstance(entry, GovInfoEntry) else entry.raw_reference_path
                     if (any(_hit("episodic", hit, path) and hit.get("type") == "raw" for hit in recall["episodic"])
                             and all(any(_hit("knowledge", hit, card.wiki_path) and hit.get("slug") == card.recipe_id
                                         for hit in recall["knowledge"]) for card in entry.recipe_cards)):
@@ -313,6 +332,9 @@ class LocalOKSSourceCatalog:
             if isinstance(entry, MatbenchEntry):
                 receipt["schema_version"] = MATBENCH_SCHEMA
                 return self._resolved_matbench(entry, receipt, recall)
+            if isinstance(entry, uci.Entry):
+                receipt["schema_version"] = uci.SCHEMA
+                return self._resolved_uci(entry, receipt, recall, public_intake=public_intake)
             return self._resolved(entry, receipt, recall)
         except ResearchError as error:
             return Resolution({**receipt, "status": "waiting", "code": error.code}, raw_recall=recall)
@@ -349,9 +371,10 @@ class LocalOKSSourceCatalog:
                  "reviewed_recipes": references}
         return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, material, recall)
 
-    def _matched_recipes(self, cards, recall, primary):
-        require(tuple(card.recipe_id for card in cards) == (primary, recipes.SOURCE_REVIEW),
-                "OKS_RECIPE_UNREVIEWED", "Only the two reviewed native dispatch references may be used.")
+    def _matched_recipes(self, cards, recall, primary, *, experiment=None):
+        expected = (primary, experiment, recipes.SOURCE_REVIEW) if experiment else (primary, recipes.SOURCE_REVIEW)
+        require(tuple(card.recipe_id for card in cards) == expected,
+                "OKS_RECIPE_UNREVIEWED", "Only the reviewed native dispatch references may be used.")
         references = []
         for card in cards:
             hits = [hit for hit in recall["knowledge"] if _hit("knowledge", hit, card.wiki_path)
@@ -363,6 +386,21 @@ class LocalOKSSourceCatalog:
                     "OKS_RECIPE_CHANGED", "The returned recipe text differs from its approved local card.")
             references.append({"recipe_id": card.recipe_id, "uri": hits[0]["uri"], "card_sha256": card.sha256, "rank": hits[0]["rank"]})
         return references
+
+    def _resolved_uci(self, entry, receipt, recall, *, public_intake=None):
+        matches = [hit for hit in recall["episodic"] if _hit("episodic", hit, entry.raw_reference_path)
+                   and hit.get("type") == "raw" and hit.get("source_path") == entry.raw_reference_path]
+        require(len(matches) == 1, "OKS_SOURCE_MISSING", "OKS did not return the approved UCI archive reference.")
+        reference = self._file(entry.raw_reference_path, entry.raw_reference_sha256, MAX_CARD_BYTES, "raw")
+        snippet = matches[0].get("snippet")
+        require(reference == uci.RAW_REFERENCE and type(snippet) is str and uci.RAW_HEADING.casefold() in snippet.casefold(),
+                "OKS_WRONG_SOURCE", "OKS Raw differs from the approved UCI Auto MPG reference.")
+        cards = self._matched_recipes(entry.recipe_cards, recall, uci.RECIPES[0], experiment=uci.RIDGE_RECIPE)
+        if public_intake is not None:
+            receipt["public_acquisition"] = public_intake(self, receipt["entry_id"], entry)
+        packet, names = uci.capture(self._file(entry.archive_path, entry.archive_sha256, uci.ARCHIVE_BYTES, "assets"))
+        ready = {**receipt, "status": "ready", "source": uci.source_reference(matches[0]["uri"]), "reviewed_recipes": cards}
+        return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, uci.materials(packet, names), recall)
 
     def _resolved_matbench(self, entry, receipt, recall):
         matches = [item for item in recall["episodic"] if _hit("episodic", item, entry.raw_reference_path)
