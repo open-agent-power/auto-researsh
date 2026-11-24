@@ -303,6 +303,14 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
     for (const gap of stop.missing_evidence) if (typeof gap === "string") container.append(el("p", "detail-note", "还需补充 · " + gap));
   }
   const outcome = object(batch.outcome), findings = object(outcome.findings), heading = object(findings.heading);
+  const resolution = object(batch.original_resolution), resolvedRow = object(resolution.row);
+  if (["NO_EXACT_CITRINE_MATCH", "MULTIPLE_EXACT_CITRINE_MATCHES"].includes(String(resolution.code))
+      && typeof resolution.requested_fold === "string" && typeof resolvedRow.row_id === "string"
+      && typeof resolvedRow.published_prediction_mpa === "number" && typeof resolvedRow.yield_strength_mpa === "number") {
+    const residual = resolvedRow.published_prediction_mpa - resolvedRow.yield_strength_mpa;
+    container.append(el("p", "recipe-batch-observation", resolution.requested_fold + " 内最大" + (residual > 0 ? "高估" : "低估")
+      + "样本 " + resolvedRow.row_id + "。预测值减实测值 " + residual.toPrecision(6) + " MPa，原档待补证。"));
+  }
   if (outcome.scope === "ortools_minimal_jobshop_availability") {
     const scheduling = object(findings.jobshop_availability), citation = object(scheduling.citation);
     const release = Object.entries(object(scheduling.machine_available_at)), locator = object(citation.locator);
@@ -326,7 +334,8 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
       : original.selection_basis === "maximum_held_out_overprediction" ? "高估" : null;
     if (citation.source_id === "matbench-citrine-v3" && typeof citation.row_id === "string"
         && typeof citation.record_json_pointer === "string" && locator.kind === "text_lines" && typeof locator.value === "string") {
-      container.append(el("p", "recipe-batch-observation", "最大留出" + (direction ?? "误差") + "样本 " + citation.row_id
+      const scope = typeof original.requested_fold === "string" ? original.requested_fold + " " : "";
+      container.append(el("p", "recipe-batch-observation", scope + "最大留出" + (direction ?? "误差") + "样本 " + citation.row_id
         + " 对应 Citrine v3 原档 " + citation.record_json_pointer + "，第 " + locator.value + " 行。"));
       if (direction && typeof original.signed_error_mpa === "number")
         container.append(el("p", "detail-note", "该行预测值减实测值 · " + original.signed_error_mpa.toPrecision(6) + " MPa。"));

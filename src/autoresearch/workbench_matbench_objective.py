@@ -42,9 +42,10 @@ _SIGNED_EN = re.compile(
     r"(?:(?:are |is )?(?:recorded|reported|listed) )?(?:in|from) (?:the )?(?:original |archived )?"
     r"citrine(?: v3)? (?:record|archive) (?:for|matching|corresponding to) (?:the )?"
     r"(?:largest|greatest|maximum) held[ -]out matbench[ _-]steels? "
-    r"(?P<direction>overprediction|underprediction)(?: row)?[?.]?")
+    r"(?P<direction>overprediction|underprediction)(?: row)?(?: in (?:official )?fold[ _](?P<fold>[0-4]))?[?.]?")
 _SIGNED_ZH = re.compile(
     r"(?:请(?:核对|报告|给出))?matbench[_-]?钢材(?:的|中)?[，,]?"
+    r"(?:第(?P<fold>[0-4])折(?:的)?)?"
     r"(?:屈服强度)?最大(?:留出|测试集)(?:预测)?(?P<direction>高估|低估)(?:误差)?(?:那一行|样本|条目)?"
     r"(?:所)?(?:匹配|对应)(?:的)?citrine(?:v3)?(?:的)?(?:原档|原始记录)(?:中|里)?(?:记录的|的)?"
     r"(?P<fields>.+?)(?:是什么|是多少|为多少|为几行)?[？?。]?")
@@ -55,6 +56,11 @@ _DIRECTIONAL_TERMS = re.compile(
     r"|\b(?:signed|positive|negative) (?:prediction )?(?:errors?|residuals?)\b"
     r"|\b(?:prediction|predicted)\b[^.!?]{0,36}\b(?:above|below|higher|lower|greater|less)\b[^.!?]{0,28}\b(?:actual|measured|observed)\b"
     r"|高估|低估|有符号|[正负](?:向|号|的)?(?:预测)?(?:残差|误差)", re.I)
+_FOLD_SCOPE = re.compile(
+    r"\bfolds?[ _-]+(?:[0-9]+|zero|one|two|three|four|five)\b"
+    r"|\b(?:first|second|third|fourth|fifth|last|training|validation|test|each) folds?\b"
+    r"|\bin (?:a single|one|that|this) fold\b|\bper[ -]fold\b"
+    r"|第\s*(?:[0-9]+|[零一二三四五六七八九十]+)\s*折|训练折|验证折|逐折|每折|单折", re.I)
 _EN_FIELDS = {"temperature": "temperature", "yield strength": "yield_strength", "yield-strength": "yield_strength",
               "archive line range": "locator", "original line range": "locator", "archive line numbers": "locator",
               "original line numbers": "locator", "line range": "locator", "line numbers": "locator"}
@@ -68,9 +74,13 @@ def mentions_direction(question):
     return _DIRECTIONAL_TERMS.search(question) is not None
 
 
+def mentions_fold_scope(question):
+    return _FOLD_SCOPE.search(question) is not None
+
+
 def requested_archive_fields(question):
     if _COORDINATE.search(question) or _EXPLANATION.search(question):
-        return None, []
+        return None, [], None
     spaced = " ".join(question.casefold().split())
     compact = re.sub(r"\s+", "", spaced)
     signed = mentions_direction(question)
@@ -91,10 +101,13 @@ def requested_archive_fields(question):
         if chinese_followup and "行" in (chinese_followup["details"] or ""):
             names.append("locator")
     else:
-        return None, []
+        return None, [], None
     if not all(names) or len(set(names)) != len(names):
-        return None, []
-    return (_DIRECTION[(english or chinese)["direction"]] if signed else locator.ABSOLUTE_ERROR), names
+        return None, [], None
+    if not signed:
+        return locator.ABSOLUTE_ERROR, names, None
+    match = english or chinese
+    return _DIRECTION[match["direction"]], names, ("fold_" + match["fold"] if match["fold"] is not None else None)
 
 
 def requested_fields(question):
@@ -127,15 +140,16 @@ def assess(manager, project, state, record):
     _, source = manager._batch_core_step(project, state, record, second)
     located = record.get("original_resolution")
     question = record["body"]["question"]
-    basis, requested = requested_archive_fields(question)
+    basis, requested, fold = requested_archive_fields(question)
     basis = basis or locator.ABSOLUTE_ERROR
     signed = basis in locator.DIRECTIONAL_BASES
-    require(score and source and located and located["selection_basis"] == basis and second["based_on_action_id"] == score["id"],
+    require(score and source and located and located["selection_basis"] == basis and located.get("requested_fold") == fold
+            and second["based_on_action_id"] == score["id"],
             "EVIDENCE_CHANGED", "The original read must follow this batch's completed score and error objective.")
     companion = manager._deferred_matbench_assets(record).companion if signed else None
     verified = verification.read_project_fields(project, state, source["id"], artifact_reader=_artifact,
                                                 receipt_reader=_receipt, locator_receipt=located, companion_bytes=companion,
-                                                error_basis=basis)
+                                                error_basis=basis, held_out_fold=fold)
     outcome = {"schema_version": "workbench-study-outcome-v1", "scope": DIRECTIONAL_SCOPE if signed else SCOPE, "status": "checkpoint",
                "action_ids": [score["id"], source["id"]], "findings": {},
                "limitations": ["归档字段的字面值只描述所匹配的 Citrine 记录。温度条件所处的试验或加工阶段和独立试样编号仍待核实。"]}
@@ -150,6 +164,8 @@ def assess(manager, project, state, record):
     outcome["findings"]["matbench_original_fields"] = {"requested": requested, "fields": fields, "citation": cite}
     if signed:
         outcome["findings"]["matbench_original_fields"].update(selection_basis=basis, signed_error_mpa=locator.signed_error(located["row"]))
+        if fold is not None:
+            outcome["findings"]["matbench_original_fields"]["requested_fold"] = fold
         missing_fields = set(requested) - {*fields, "locator"}
         if missing_fields:
             missing = [f"Supply the original document stating {field} for this scored row." for field in sorted(missing_fields)]

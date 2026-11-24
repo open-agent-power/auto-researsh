@@ -119,10 +119,10 @@ def _record_fields(source_bytes, extraction, candidate, *, pointer=JSON_POINTER,
     return fields
 
 
-def _directional_selection(source_bytes, companion_bytes, score_artifact, score, maximum, saved, binding, error_basis):
+def _directional_selection(source_bytes, companion_bytes, score_artifact, score, maximum, saved, binding, error_basis, held_out_fold):
     _require(type(saved) is dict and type(score_artifact) is bytes and type(companion_bytes) is bytes, "directional_score_and_originals")
     _bind_saved_score(score_artifact, score, maximum)
-    located = locator.locate(score_artifact, source_bytes, companion_bytes, error_basis=error_basis)
+    located = locator.locate(score_artifact, source_bytes, companion_bytes, error_basis=error_basis, held_out_fold=held_out_fold)
     candidates = located["candidates"]
     _require(located["status"] == "selection_ready" and len(candidates) == 1, "directional_original_available")
     coordinates = [{key: item[key] for key in ("json_pointer", "locator")} for item in candidates]
@@ -151,7 +151,7 @@ def _claim_outcome(fields, claim):
 
 
 def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, binding, locator_receipt=None, score_artifact=None,
-                                 claim=None, companion_bytes=None, error_basis=locator.ABSOLUTE_ERROR):
+                                 claim=None, companion_bytes=None, error_basis=locator.ABSOLUTE_ERROR, held_out_fold=None):
     """Return literal fields only from the native archived score-to-Citrine binding.
 
     The caller loads the saved project, action artifact, receipt and raw original
@@ -162,12 +162,13 @@ def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, bi
         return _waiting("invalid_claim")
     directional = error_basis in locator.DIRECTIONAL_BASES
     try:
+        _require(held_out_fold is None or directional, "directional_fold_scope")
         _require(_binding_valid(binding), "binding")
         extraction, observation_id = _bound_extraction(project, artifact, receipt, source_bytes, binding)
         score, maximum = _bind_score(project, receipt)
         if directional:
             row_id, candidate = _directional_selection(source_bytes, companion_bytes, score_artifact, score, maximum,
-                                                       locator_receipt, binding, error_basis)
+                                                       locator_receipt, binding, error_basis, held_out_fold)
             pointer = candidate["json_pointer"]
             fields = _record_fields(source_bytes, extraction, candidate, pointer=pointer, original_lines=candidate["locator"],
                                     require_temperature=False)
@@ -196,6 +197,8 @@ def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, bi
                 "score_action_id": score["id"], "score_result_sha256": score["result_sha256"]}
     if directional:
         citation["selection_basis"] = error_basis
+    if held_out_fold is not None:
+        citation["requested_fold"] = held_out_fold
     temperature = fields.get("temperature")
     stage_description = (f"与同一试验、炉次或试样绑定的原表表头、工序记录或拉伸试验记录，注明 {temperature['value']} °C 属于哪个阶段。"
                          if temperature else "与同一试验、炉次或试样绑定、明确记录温度字段的原件。")
@@ -214,7 +217,7 @@ def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, bi
 
 
 def read_project_fields(project, state, source_action_id, *, artifact_reader, receipt_reader, locator_receipt=None,
-                        companion_bytes=None, error_basis=locator.ABSOLUTE_ERROR):
+                        companion_bytes=None, error_basis=locator.ABSOLUTE_ERROR, held_out_fold=None):
     """Read an already committed source action and score without dispatching another action."""
     actions = state["actions"]
     if state["source_scope"] != matbench.SCOPE or not actions or actions[0]["command"] != matbench.TOOL_ID:
@@ -241,7 +244,7 @@ def read_project_fields(project, state, source_action_id, *, artifact_reader, re
     score_artifact = artifact_reader(project, state, actions[0]["id"])
     verified = verify_saved_matbench_fields(state, artifact, receipt, assets[source["id"]], binding=binding,
                                             score_artifact=score_artifact, locator_receipt=locator_receipt,
-                                            companion_bytes=companion_bytes, error_basis=error_basis)
+                                            companion_bytes=companion_bytes, error_basis=error_basis, held_out_fold=held_out_fold)
     require(project.status()["snapshot_ref"] == state["snapshot_ref"], "STALE_STATE",
             "The project changed while verifying its archived Matbench fields.")
     return verified
@@ -254,6 +257,7 @@ def read_batch_fields(manager, batch_request_id, source_action_id, *, artifact_r
     batch = result.get("batch") or {}
     located = batch.get("original_resolution")
     saved_basis = (located or {}).get("selection_basis", locator.ABSOLUTE_ERROR)
+    saved_fold = (located or {}).get("requested_fold")
     directional = saved_basis in locator.DIRECTIONAL_BASES
     stop = batch.get("stop", {}).get("code")
     literal_checkpoint = (result.get("status") == "waiting" and (stop == "MATBENCH_ORIGINAL_INTERPRETATION_REQUIRED"
@@ -261,12 +265,13 @@ def read_batch_fields(manager, batch_request_id, source_action_id, *, artifact_r
     if record["status"] != "completed" or (result.get("status") != "completed" and not literal_checkpoint):
         return _waiting("source_run_incomplete")
     companion = None
-    if directional:
+    if "deferred_matbench" in record["intent"]:
         from . import workbench_matbench_objective as objective
-        basis, _ = objective.requested_archive_fields(record["body"]["question"])
-        if basis != saved_basis:
+        basis, _, fold = objective.requested_archive_fields(record["body"]["question"])
+        if (directional or fold is not None) and (basis, fold) != (saved_basis, saved_fold):
             return _waiting("identity_unconfirmed", "directional_objective")
-        companion = manager._deferred_matbench_assets(record).companion
+        if directional:
+            companion = manager._deferred_matbench_assets(record).companion
     project, state = manager.recipe_batch_action_binding(batch_request_id, source_action_id)
     return read_project_fields(project, state, source_action_id, artifact_reader=artifact_reader, receipt_reader=receipt_reader,
-                               locator_receipt=located, companion_bytes=companion, error_basis=saved_basis)
+                               locator_receipt=located, companion_bytes=companion, error_basis=saved_basis, held_out_fold=saved_fold)

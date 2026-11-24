@@ -8,6 +8,7 @@ from pathlib import Path
 import unittest
 
 from autoresearch import matbench_original_locator as locator
+from autoresearch.contracts import ResearchError
 from autoresearch.local_workbench import LocalWorkbench
 from autoresearch.matbench_field_verification import verify_saved_matbench_fields
 from autoresearch.oks_source_entry import _matbench_scope
@@ -48,14 +49,18 @@ class MatbenchFieldVerificationTests(unittest.TestCase):
     def test_directional_question_binds_one_signed_extremum_and_exact_fields(self):
         cases = (
             ("What original line range is recorded in the Citrine v3 archive for the largest held-out Matbench steels overprediction?",
-             locator.OVERPREDICTION, ["locator"]),
+             locator.OVERPREDICTION, ["locator"], None),
             ("Matbench 钢材最大留出低估误差对应的 Citrine v3 原档中温度和屈服强度是多少？",
-             locator.UNDERPREDICTION, ["temperature", "yield_strength"]),
+             locator.UNDERPREDICTION, ["temperature", "yield_strength"], None),
+            ("What original line range is recorded in the Citrine v3 archive for the largest held-out Matbench steels underprediction in fold 2?",
+             locator.UNDERPREDICTION, ["locator"], "fold_2"),
+            ("Matbench 钢材第 3 折最大留出高估误差对应的 Citrine v3 原档中屈服强度是多少？",
+             locator.OVERPREDICTION, ["yield_strength"], "fold_3"),
         )
-        for question, basis, fields in cases:
+        for question, basis, fields, fold in cases:
             with self.subTest(question=question):
                 self.assertTrue(_matbench_scope(question))
-                self.assertEqual(requested_archive_fields(question), (basis, fields))
+                self.assertEqual(requested_archive_fields(question), (basis, fields, fold))
         for question in (
             "What fields in the Citrine record match the largest held-out Matbench steels overprediction and underprediction error?",
             "Matbench 钢材最大留出低估误差对应的 Citrine v3 原档中温度为什么是这个值？",
@@ -63,11 +68,26 @@ class MatbenchFieldVerificationTests(unittest.TestCase):
             "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels negative prediction error?",
             "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels signed residual error?",
             "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels prediction error where the prediction is below the actual value?",
+            "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels overprediction in fold 5?",
+            "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels overprediction in fold 2 or fold 3?",
+            "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels error in fold 3?",
+            "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels error in the first fold?",
+            "Matbench 钢材第 2 折最大留出绝对误差匹配的 Citrine v3 原档中温度是多少？",
+            "Matbench 钢材训练折最大绝对误差对应的 Citrine v3 原档中温度是多少？",
             "Matbench 钢材最大留出绝对低估误差对应的 Citrine v3 原档中温度是多少？",
         ):
             with self.subTest(question=question):
                 self.assertFalse(_matbench_scope(question))
-                self.assertEqual(requested_archive_fields(question), (None, []))
+                self.assertEqual(requested_archive_fields(question), (None, [], None))
+
+    def test_pending_source_resolution_checks_its_sealed_fold_before_use(self):
+        question = "Matbench 钢材第 2 折最大留出高估误差对应的 Citrine v3 原档中屈服强度是多少？"
+        saved = {"selection_basis": locator.OVERPREDICTION, "requested_fold": "fold_2"}
+        record = {"body": {"question": question}, "original_resolution": saved}
+        self.assertIs(LocalWorkbench._locate_recipe_matbench_original(None, None, None, record), saved)
+        record["original_resolution"] = {**saved, "requested_fold": "fold_3"}
+        with self.assertRaisesRegex(ResearchError, "requested error direction and fold"):
+            LocalWorkbench._locate_recipe_matbench_original(None, None, None, record)
 
 
 @unittest.skipUnless(os.environ.get("MATBENCH_FIELD_VERIFICATION_INPUTS"), "use a retained native read with a locator")

@@ -243,7 +243,10 @@ def _findings(report, outcome):
                 and sha256(exact["text"].encode()).hexdigest() == cite["exact_text_sha256"], "EVIDENCE_CHANGED",
                 "The literal Matbench conclusion must cite this saved score and exact source selection.")
         direction = {"maximum_held_out_overprediction": "高估", "maximum_held_out_underprediction": "低估"}.get(matbench.get("selection_basis"))
-        label = "最大留出误差" if direction is None else f"最大留出{direction}"
+        fold = matbench.get("requested_fold")
+        scope = (fold + " ") if fold else ""
+        require(cite.get("requested_fold") == fold, "EVIDENCE_CHANGED", "The cited original must refer to the requested fold.")
+        label = "最大留出误差" if direction is None else f"{scope}最大留出{direction}"
         rows.append(f"{label}所在行 {cite['row_id']} 对应 Citrine v3 原档 {cite['record_json_pointer']}，{_line(cite['locator'])}。")
         if direction is not None:
             rows.append(f"该行的预测值减实测值为 {matbench['signed_error_mpa']:+.6g} MPa。")
@@ -349,6 +352,14 @@ def cover(report, signed, *, private):
     outcome = value.get("outcome") or {}
     results, quotes = _findings(report, outcome)
     results.extend(_prediction(outcome))
+    resolution = value.get("original_resolution") or {}
+    if resolution.get("code") in ("NO_EXACT_CITRINE_MATCH", "MULTIPLE_EXACT_CITRINE_MATCHES") and resolution.get("requested_fold"):
+        row = resolution["row"]
+        require(row["fold"] == resolution["requested_fold"], "EVIDENCE_CHANGED", "The unresolved row must belong to the requested fold.")
+        error = row["published_prediction_mpa"] - row["yield_strength_mpa"]
+        direction = "高估" if error > 0 else "低估"
+        results.append(f"{resolution['requested_fold']} 内最大{direction}为 {row['row_id']}，预测值减实测值 {error:+.6g} MPa。")
+        results.append("核准的 Citrine 归档记录未能唯一对应这一行，仍需原始出处。")
     if not quotes and (original := _bound_original(report, value) or _read_original(report, value)) is not None:
         quotes.append(original)
     budget, use = report["project"]["budget"], value["usage"]

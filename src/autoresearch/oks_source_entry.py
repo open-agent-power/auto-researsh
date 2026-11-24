@@ -123,8 +123,8 @@ def _check_scope(question, entry):
 
 
 def _matbench_scope(question):
-    if matbench_objective.mentions_direction(question):
-        basis, _ = matbench_objective.requested_archive_fields(question)
+    if matbench_objective.mentions_direction(question) or matbench_objective.mentions_fold_scope(question):
+        basis, _, _ = matbench_objective.requested_archive_fields(question)
         return basis in locator.DIRECTIONAL_BASES
     if re.search(r"最小|最少|平均|(?:不要|不查|排除|忽略)[^。？！；，,.;!?]{0,32}(?:最大|最远)|"
                  r"\b(?:smallest|lowest|least|mean|average)\b|\b(?:not|ignore|exclude)\b[^.,;!?]{0,40}\b(?:greatest|largest|maximum|worst)\b", question, re.I):

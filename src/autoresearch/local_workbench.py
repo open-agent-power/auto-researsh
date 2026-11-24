@@ -3682,8 +3682,12 @@ class LocalWorkbench:
         return research_library.load_matbench_assets(research_start._input_folder(self, saved["intake_sha256"]), saved)
 
     def _locate_recipe_matbench_original(self, project, state, record):
-        if "original_resolution" in record:
-            return record["original_resolution"]
+        basis, _, fold = matbench_objective.requested_archive_fields(record["body"]["question"])
+        basis = basis or matbench_original_locator.ABSOLUTE_ERROR
+        if saved := record.get("original_resolution"):
+            _require((saved["selection_basis"], saved.get("requested_fold")) == (basis, fold), "EVIDENCE_CHANGED",
+                     "The saved original must use the batch's requested error direction and fold.")
+            return saved
         _require(len(record["steps"]) == 1, "EVIDENCE_CHANGED", "The approved archive requires the batch's own first score.")
         step = record["steps"][0]
         _, score = self._batch_core_step(project, state, record, step)
@@ -3692,9 +3696,7 @@ class LocalWorkbench:
                  "EVIDENCE_CHANGED", "The original selection must follow the completed score from this batch.")
         raw = reader._read_file(project._artifact(score), matbench_original_locator.MAX_ARTIFACT_BYTES)
         assets = self._deferred_matbench_assets(record)
-        basis, _ = matbench_objective.requested_archive_fields(record["body"]["question"])
-        located = matbench_original_locator.locate(raw, assets.original, assets.companion,
-                                                 error_basis=basis or matbench_original_locator.ABSOLUTE_ERROR)
+        located = matbench_original_locator.locate(raw, assets.original, assets.companion, error_basis=basis, held_out_fold=fold)
         _require(located["score"]["action_id"] == score["id"] and located["score"]["result_sha256"] == score["result_sha256"],
                  "EVIDENCE_CHANGED", "The original locator resolved a different score artifact.")
         resolution = {key: value for key, value in located.items() if key != "candidates"}
@@ -3810,7 +3812,8 @@ class LocalWorkbench:
         if basis in matbench_original_locator.DIRECTIONAL_BASES and plan["decision"]["next_action"]["method_id"] == registry.SOURCE:
             direction = "高估" if basis == matbench_original_locator.OVERPREDICTION else "低估"
             residual = matbench_original_locator.signed_error(located["row"])
-            reason = f"五折留出预测中，{located['row_id']} 的预测值减实测值为 {residual:+.6g} MPa，{direction}幅度最大。核对该行匹配的原档。"
+            scope = located.get("requested_fold", "五折")
+            reason = f"{scope}留出预测中，{located['row_id']} 的预测值减实测值为 {residual:+.6g} MPa，{direction}幅度最大。核对该行匹配的原档。"
         return {**plan, "recipe_decision": recipe_decision, "snapshot_ref": context["snapshot_ref"],
                 "state_version": context["state_version"], "reason": reason, "based_on_action_id": action,
                 **({"method_selection": selected["selection_evaluation"]} if "selection_evaluation" in selected else {})}, state, None

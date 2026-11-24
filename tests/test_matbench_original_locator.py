@@ -74,6 +74,17 @@ class SavedMatbenchOriginalLocatorTests(unittest.TestCase):
         self.assertLess(locator.signed_error(low["row"]), 0)
         self.assertNotEqual(low["selection"]["locator"], high["selection"]["locator"])
 
+    def test_optional_fold_filters_the_verified_predictions_before_ranking(self):
+        result = self.locate(error_basis=locator.UNDERPREDICTION, held_out_fold="fold_3")
+        _, saved = locator._score_result(self.artifact)
+        expected = min((row for row in saved["held_out_predictions"] if row["fold"] == "fold_3"),
+                       key=lambda row: row["published_prediction_mpa"] - row["yield_strength_mpa"])
+        self.assertEqual((result["requested_fold"], result["row"]), ("fold_3", expected))
+        self.assertEqual(result["largest_error_row_id"], self.locate()["largest_error_row_id"])
+        for knobs in ({"held_out_fold": "fold_3"}, {"error_basis": locator.OVERPREDICTION, "held_out_fold": "fold_5"}):
+            with self.subTest(knobs=knobs), self.assertRaisesRegex(ResearchError, "score-derived error objective"):
+                self.locate(**knobs)
+
     def test_different_exact_records_with_same_temperature_remain_ambiguous(self):
         result = self.locate(diagnostic_row="mb-steels-058")
         self.assertEqual(result["status"], "waiting")

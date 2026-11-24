@@ -24,6 +24,7 @@ ABSOLUTE_ERROR = "maximum_held_out_absolute_error"
 OVERPREDICTION = "maximum_held_out_overprediction"
 UNDERPREDICTION = "maximum_held_out_underprediction"
 DIRECTIONAL_BASES = {OVERPREDICTION, UNDERPREDICTION}
+FOLDS = {f"fold_{index}" for index in range(5)}
 
 
 def _require(condition, code, message):
@@ -73,7 +74,7 @@ def _score_rows(result, dataset):
     indexed = {}
     for row in rows:
         _require(type(row) is dict and set(row) == ROW_FIELDS and type(row["row_id"]) is str
-                 and row["fold"] in ("fold_0", "fold_1", "fold_2", "fold_3", "fold_4")
+                 and row["fold"] in FOLDS
                  and row["row_id"] in truth and row["row_id"] not in indexed
                  and all(_number(row[key]) for key in ("yield_strength_mpa", "published_prediction_mpa", "absolute_error_mpa")),
                  "INVALID_MATBENCH_ARTIFACT", "The held-out rows contain invalid, missing or repeated sample identities.")
@@ -118,14 +119,16 @@ def _selected_row(rows, largest, error_basis):
     return matches[0]
 
 
-def locate(score_artifact, original, companion, *, diagnostic_row=None, error_basis=ABSOLUTE_ERROR):
+def locate(score_artifact, original, companion, *, diagnostic_row=None, error_basis=ABSOLUTE_ERROR, held_out_fold=None):
     """Resolve the requested error in the saved score before tracing any original."""
     envelope, result = _score_result(score_artifact)
-    _require(error_basis in DIRECTIONAL_BASES | {ABSOLUTE_ERROR} and (diagnostic_row is None or error_basis == ABSOLUTE_ERROR),
+    _require(error_basis in DIRECTIONAL_BASES | {ABSOLUTE_ERROR} and (diagnostic_row is None or error_basis == ABSOLUTE_ERROR)
+             and (held_out_fold is None or (held_out_fold in FOLDS and error_basis in DIRECTIONAL_BASES)),
              "INVALID_MATBENCH_ROW", "Use one score-derived error objective or a diagnostic row.")
     dataset = json.loads(gzip.decompress(matbench._dataset()))
     rows, largest = _score_rows(result, dataset)
-    row_id = _selected_row(rows, largest, error_basis)["row_id"] if diagnostic_row is None else diagnostic_row
+    eligible = rows if held_out_fold is None else {key: row for key, row in rows.items() if row["fold"] == held_out_fold}
+    row_id = _selected_row(eligible, largest, error_basis)["row_id"] if diagnostic_row is None else diagnostic_row
     _require(type(row_id) is str and row_id in rows, "INVALID_MATBENCH_ROW", "Use a row in the completed held-out score artifact.")
     try:
         trace = citrine.exact_matches(dataset, companion, original, [row_id])
@@ -152,6 +155,7 @@ def locate(score_artifact, original, companion, *, diagnostic_row=None, error_ba
         questions.append("Find the matching original test or processing record outside this frozen Citrine archive.")
     return {"schema_version": "matbench-original-locator-v1", "status": status, "code": code,
             "selection_basis": error_basis if diagnostic_row is None else "diagnostic_held_out_row",
+            **({"requested_fold": held_out_fold} if held_out_fold else {}),
             "row_id": row_id, "row": rows[row_id], "largest_error_row_id": largest["row_id"],
             "score": {"action_id": envelope["action_id"], "artifact_sha256": sha256(score_artifact).hexdigest(),
                       "result_sha256": envelope["sha256"], "source_snapshot_sha256": envelope["source_snapshot_sha256"]},
