@@ -1612,5 +1612,97 @@
       "failed": 0,
       "subtests_passed": 2363
     }
+  },
+  "automation_20261124_1842": {
+    "started_at": "2026-11-24T18:42:43+08:00",
+    "previous_head": "c0176c8fdcb5cc5678c52c1664ffa959f939a07c",
+    "first_release": "4989d89232850504e1734056affdc1ce7b668cef",
+    "live_commit": "ba3e5e1f400e1f5831f491a99f81a291ef4a8d37",
+    "live_source_sha256": "90eca896d228c31eb56bf2c756d4c19afe45ad2a753643fbce90f040fa464e6d",
+    "subagent_model": "gpt-6.2-sol",
+    "full_regression": {
+      "commit": "4989d89232850504e1734056affdc1ce7b668cef",
+      "exit_code": 0,
+      "passed": 2453,
+      "skipped": 33,
+      "warnings": 1,
+      "passed_subtests": 2366,
+      "original_log_sha256": "43b9a587148b1f204675e8509ae8364f5f6cabdfd90c0cfa29f6adfd1a2ca57b"
+    },
+    "targeted": {
+      "commit": "ba3e5e1",
+      "passed": 69,
+      "passed_subtests": 58
+    },
+    "bilingual": {
+      "legacy_frozen_passed": 5,
+      "exact_current_frozen_passed": 12,
+      "cases": 12,
+      "selected": 4,
+      "no_match": 7,
+      "ambiguous": 1,
+      "supplemental_controls_passed": 5,
+      "stricter_policy": {
+        "basis": "uci_energy_sample_association_v2",
+        "frozen_archive_sha256": "55e34552e6ddd53700e8437ce11ac00e649da056031da128929089bc75bbe4a6",
+        "independent_counterexamples_and_legacy_replay_archive_sha256": "02f7df85354d8aa06ad4261e43ab9c5dcec461734ee0609179f4037743d795d2",
+        "legacy_replay_unchanged": true
+      },
+      "real_top_four_recall": {
+        "candidates": 8,
+        "hits": 4,
+        "both_supported_body_passages_omitted": true,
+        "status": "PROJECT_PRIVATE_AMBIGUOUS"
+      },
+      "project_isolation": {
+        "inactive_read_paths_blocked": 13,
+        "two_projects_only_own_sources": true,
+        "archive_sha256": "6f4299ca6e2bf9593e1d317f0858f4fda03cc69348bbb80c41143f719901691f"
+      },
+      "ordinary_browser_success": {
+        "commit": "ba3e5e1",
+        "rows": 768,
+        "pearson_r": 0.42711699766713346,
+        "evidence_line": 3,
+        "tools": 2,
+        "reads": 1,
+        "public_gets": 0,
+        "fits": 0,
+        "models": 0,
+        "files_verified": 5,
+        "cold_browser_posts": 0,
+        "offline_wheel_sha256": "dbf8614ad19d03d6d8034cf0d84ec5dab0b268e87b1783878018fbceafa3fd49",
+        "runtime_context_sha256": "8c1577de937477e1f908a4c3347e3b56ac616b3185b96a7ccfe77b01a93ef651",
+        "verification_archive_sha256": "8b0b4efb9307982dc0788f4cefdc0142d8fa289e5bb2e7ca637905d2737084a2"
+      },
+      "same_project_continuation": {
+        "tools_before": 2,
+        "tools_after": 2,
+        "reads_before": 1,
+        "reads_after": 2,
+        "archive_sha256": "5d6c03e4f0a306f6ce37fbef70b1badca3801807c1c913e492061b81ed39f4ae"
+      }
+    },
+    "oci_arm64": {
+      "5036013_verified_emulated_replay": true,
+      "5036013_manifest": "sha256:bc74ff26fb18fe29fa1bd51637d9ed143ccadc9e5bac0ac48131926c9d638370",
+      "release_4989d89_manifest": "sha256:af13bd6e6aa6fd23eed085f6113dfd602396813084ce0be0127220fb159d26e1",
+      "release_4989d89_emulated_smoke": "passed",
+      "release_4989d89_runtime_archive_sha256": "d55cb7779ead679bef4fe6440933d3a9d241562853dad273ccc235f820ac04ee",
+      "native_arm64_hardware": false,
+      "swr": false
+    },
+    "judge_package_commit": "4989d89",
+    "judge_package_sha256": "5a6e19445e4d6be4c8b1bf978bfd9f1e5f29da017eda439259b8cfc2b921c7e0",
+    "matched_harness_benchmark": {
+      "planned_blind_cases": 8,
+      "frozen_blind_cases": 0,
+      "matbench_native_calibration_rows": 312,
+      "hmda_bindings_verified_against_original": 13481,
+      "missing": ["unexposed admissible objectives", "independent original access conditions", "evaluator-only custody", "matched approved model access"],
+      "readiness_archive_sha256": "1f7ec36d76b001e525aa9a699bdd3009fee117cc1ade7c9c8642c95c69fd4523"
+    },
+    "new_billable_model_api_calls": 0,
+    "next_automation": "2026-11-24T21:42:13+08:00"
   }
 }
