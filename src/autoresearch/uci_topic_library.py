@@ -25,6 +25,21 @@ def discovery(catalog, enabled):
             "allowed_methods": sorted(METHODS), "project_private_text_enabled": True}
 
 
+def private_passage_fields(resolution):
+    """Use only the resolved Energy Efficiency fields for bilingual private recall."""
+    if resolution.get("schema_version") != SCHEMA or resolution.get("status") != "ready":
+        return None
+    source = resolution["source"]
+    if source.get("dataset_id") != 242 or not resolution.get("method_selection"):
+        return None
+    columns = source.get("columns", [])
+    if len(columns) != 2 or {column["role"] for column in columns} != {"Feature", "Target"}:
+        return None
+    fields = [column["description"] for column in columns]
+    aliases = [(name, *(alias for alias, field in uci._PUBLISHER_TERMS.items() if field == name)) for name in fields]
+    return tuple(aliases) if all(len(names) > 1 for names in aliases) else None
+
+
 def _waiting(body, code, *, ranked=None, usage=None):
     receipt = {"schema_version": uci.SCHEMA, "status": "waiting", "code": code, "provider": uci.PROVIDER}
     if ranked is not None:

@@ -74,3 +74,47 @@ class PrivatePassageTests(unittest.TestCase):
         self.assertEqual(content, "原文\u2028后半句\r下一行\r\n".encode())
         self.assertEqual(raw[span["start_byte"]:span["end_byte"]], content)
         self.assertEqual(sections["raw/passage-4-4.md"][0], "末段".encode())
+
+    def test_resolved_bilingual_pair_requires_body_and_replays_with_original_fields(self):
+        fields = (("Wall Area", "墙面积"), ("Cooling Load", "制冷负荷"))
+        question = "墙面积和制冷负荷的样本线性关联有多强？"
+        raw = ("# 墙面积和制冷负荷的样本线性关联\n\n"
+               "For Wall Area and Cooling Load, report the sample Pearson correlation.\n").encode()
+        candidates = recall.passages(raw)
+        digest = sha256(raw).hexdigest()
+        hits = [self.hit("raw/passage-1-1.md", "墙面积和制冷负荷"),
+                {**self.hit("raw/passage-3-3.md", "wall area and cooling load"), "rank": 2}]
+
+        def run(command, root, *, byte_limit):
+            self.assertIn("Wall Area", command[-1])
+            return json.dumps({"schema_version": "recall-response/v1", "query": command[-1], "episodic": hits,
+                               "knowledge": [], "goal": {"mode": "none"}, "limit": 4}).encode()
+
+        with TemporaryDirectory() as root, patch.object(recall.oks, "_bounded_command", side_effect=run) as native:
+            choice, proof = recall.rank_candidates(SimpleNamespace(executable="oks"), Path(root), candidates, digest,
+                                                   question, topic_fields=fields)
+        native.assert_called_once()
+        self.assertEqual(choice["locator"], {"kind": "text_lines", "value": "3"})
+        self.assertFalse(proof["hits"][0]["scope_match"])
+        receipt = {"automatic_selection": proof, "bytes": len(raw), "sha256": digest,
+                   **{key: choice[key] for key in ("uri", "locator", "selection_sha256")}}
+        recall.verify(raw, receipt, question, topic_fields=fields)
+        with self.assertRaises(ResearchError):
+            recall.verify(raw, receipt, question, topic_fields=(("Roof Area", "屋顶面积"), fields[1]))
+
+    def test_scoped_method_rejects_a_heading_a_different_pair_and_explicit_rejection(self):
+        fields = (("Wall Area", "墙面积"), ("Cooling Load", "制冷负荷"))
+        for text in ("Pearson for Wall Area and Cooling Load\n===\nRecords only.",
+                     "Wall Area and Cooling Load, report Pearson for Roof Area and Heating Load only.",
+                     "The analyst rejected Pearson correlation between Wall Area and Cooling Load."):
+            with self.subTest(text=text):
+                self.assertFalse(recall._topic_matches(text, fields))
+
+    def test_an_omitted_second_valid_passage_is_ambiguous(self):
+        fields = (("Wall Area", "墙面积"), ("Cooling Load", "制冷负荷"))
+        raw = ("Report the sample Pearson correlation between wall area and cooling load.\n\n"
+               "Use Pearson correlation to quantify the same sample wall area and cooling load relationship.\n").encode()
+        candidates = recall.passages(raw)
+        choice, code = recall._decision([{"uri": "oks://raw/passage-1-1.md"}], candidates, "", set(), fields)
+        self.assertIsNone(choice)
+        self.assertEqual(code, "PROJECT_PRIVATE_AMBIGUOUS")

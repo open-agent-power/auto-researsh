@@ -16,6 +16,18 @@ _STOP = set(("what which is are does do did that this the and or but using use o
              "with under how verify check compare original source private read note attached document protocol file "
              "marked title volume xml").split())
 _PROTOCOL_QUERY = "zero rate threshold share recorded group zeros 零值比例 阈值 分组"
+_TOPIC_BASIS = "uci_energy_sample_association_v1"
+_TOPIC_METHOD = r"(?:\bPearson(?:['’]s)?\b|\blinear (?:association|correlation|relationship)\b|线性(?:关联|相关|关系)|皮尔逊)"
+_TOPIC_NEGATION = re.compile(r"\b(?:not|never|neither|no|don['’]t|reject(?:s|ed|ing)?|avoid(?:s|ed|ing)?)\b"
+                             r"|(?:不要|不得|不应|不算|不采用|不使用|不计算|不推荐|拒绝|并无)", re.I)
+_TOPIC_JOIN = r"\s*(?:\b(?:and|with|versus|vs)\b|和|与|及|、)\s*"
+_METHOD_FOR_PAIR = (r"(?:(?:\s+(?:correlation(?:\s+coefficient)?|r))?\s+(?:between|of|for|on|to\s+(?:describe|quantify|measure))"
+                    r"\s+(?:the\s+)?(?:same\s+)?(?:sample\s+)?"
+                    r"|(?:相关(?:系数)?|系数)?\s*(?:用于|描述|衡量|计算|核对)\s*)")
+_PAIR_FOR_METHOD = (r"(?:的(?:样本)?\s*|\s*[,，]?\s*(?:用|采用|计算|报告|使用)\s*"
+                    r"|\s*[,，:：]?\s+(?:with|using|use|report|estimate|compute|calculate)\s+(?:the\s+)?(?:sample\s+)?)")
+_SETEXT = re.compile(r"\s*(?:=+|-+)\s*\Z")
+_METHOD_OBJECT = re.compile(_METHOD_FOR_PAIR, re.I)
 
 
 def _sha(raw):
@@ -55,21 +67,51 @@ def passages(raw):
     return result
 
 
-def _query(question):
+def _query(question, topic_fields=None):
+    if topic_fields:
+        query = " ".join([question, *(name for field in topic_fields for name in field), "Pearson linear association 线性关联 相关系数 皮尔逊"])
+        return query, _TOPIC_BASIS
     from . import workbench_source_protocol as protocol
     _, rule = protocol.request(question, None)
     return (_PROTOCOL_QUERY, "requested_zero_rate_protocol") if rule else (question, "original_question")
 
 
-def _fit(content, query, query_terms):
+def _field_pattern(names):
+    aliases = [r"\b" + re.escape(name).replace(r"\ ", r"[ -]+") + r"\b" if name.isascii() else re.escape(name) for name in names]
+    return "(?:" + "|".join(aliases) + ")"
+
+
+def _topic_matches(text, fields):
+    first, second = map(_field_pattern, fields)
+    pair = f"(?:{first}{_TOPIC_JOIN}{second}|{second}{_TOPIC_JOIN}{first})"
+    method_first = re.compile(f"{_TOPIC_METHOD}{_METHOD_FOR_PAIR}{pair}", re.I)
+    pair_first = re.compile(f"{pair}{_PAIR_FOR_METHOD}{_TOPIC_METHOD}", re.I)
+    lines = text.splitlines()
+    body = " ".join(line.strip() for index, line in enumerate(lines) if not line.lstrip().startswith("#")
+                    and not (index + 1 < len(lines) and _SETEXT.fullmatch(lines[index + 1])))
+    clauses = [clause for clause in re.split(r"[.!?;。！？；]", body) if method_first.search(clause)
+               or any(not _METHOD_OBJECT.match(clause, match.end()) for match in pair_first.finditer(clause))]
+    return bool(clauses) and all(not _TOPIC_NEGATION.search(clause) for clause in clauses)
+
+
+def _fit(content, query, query_terms, topic_fields=None):
     text = content.decode()
+    if topic_fields:
+        return len(_terms(text) & query_terms), _topic_matches(text, topic_fields)
     # An explicit regulation coordinate is part of the requested identity.
     sections = re.findall(r"(?:§+|\bsection\s+)\s*(\d+\.\d+)", query.casefold())
     terms = _terms(text)
     return len(terms & query_terms), all(section in terms for section in sections)
 
 
-def _decision(rows, candidates, query, terms):
+def _decision(rows, candidates, query, terms, topic_fields=None):
+    if topic_fields:
+        # A second eligible original is ambiguous even if OKS omits it or ranks it lower.
+        qualified = ["oks://" + path for path, (content, _) in candidates.items() if _topic_matches(content.decode(), topic_fields)]
+        if len(qualified) > 1:
+            return None, "PROJECT_PRIVATE_AMBIGUOUS"
+        chosen = next((row for row in rows if row["uri"] in qualified), None)
+        return (chosen, "PROJECT_PRIVATE_PASSAGE_SELECTED") if chosen else (None, "PROJECT_PRIVATE_NO_MATCH")
     minimum = max(2, min(3, len(terms)))
     qualified = [row for row in rows if row["scope_match"] and row["matching_terms"] >= minimum]
     if not qualified:
@@ -89,13 +131,13 @@ def _decision(rows, candidates, query, terms):
     return best, "PROJECT_PRIVATE_PASSAGE_SELECTED"
 
 
-def rank_candidates(catalog, root, candidates, source_sha256, question):
+def rank_candidates(catalog, root, candidates, source_sha256, question, *, topic_fields=None):
     """Candidates map local OKS paths to (exact UTF-8 bytes, original locator and offsets)."""
     (root / "raw").mkdir()
     for path, (content, _) in candidates.items():
         require(PATH.fullmatch(path) or DOCUMENT_PATH.fullmatch(path) or _PAGE_PATH.fullmatch(path), "EVIDENCE_CHANGED", "Invalid private candidate path.")
         (root / path).write_bytes(content)
-    query, basis = _query(question)
+    query, basis = _query(question, topic_fields)
     args = [str(catalog.executable), "recall", "--search-backend", "native", "--goal", "none",
             "--limit", str(oks.RECALL_LIMIT), "--format", "json", "--", query]
     reply = parse_json(oks._bounded_command(args, root, byte_limit=oks.MAX_RECALL_BYTES),
@@ -118,24 +160,27 @@ def rank_candidates(catalog, root, candidates, source_sha256, question):
         content, binding = candidates[path]
         text = content.decode().replace("\r\n", "\n").replace("\r", "\n")
         require(hit["snippet"] in text.lower(), "EVIDENCE_CHANGED", "The native passage snippet differs from the original bytes.")
-        count, matches = _fit(content, query, terms)
+        count, matches = _fit(content, query, terms, topic_fields)
         proof["hits"].append({**binding, "uri": hit["uri"], "rank": rank, "relevance": hit["relevance"],
                               "matching_terms": count, "scope_match": matches, "selection_sha256": _sha(content)})
-    chosen, code = _decision(proof["hits"], candidates, query, terms)
+    chosen, code = _decision(proof["hits"], candidates, query, terms, topic_fields)
     proof["code"] = code
     if chosen:
         proof.update({key: chosen[key] for key in ("rank", "uri", "start_byte", "end_byte") if key in chosen})
     return chosen, proof
 
 
-def verify(raw, receipt, question):
+def verify(raw, receipt, question, *, topic_fields=None):
     require(len(raw) == receipt["bytes"], "EVIDENCE_CHANGED", "The private original length changed.")
-    verify_candidates(passages(raw), _sha(raw), receipt, question)
+    verify_candidates(passages(raw), _sha(raw), receipt, question, topic_fields=topic_fields)
 
 
-def verify_candidates(candidates, source_sha256, receipt, question):
+def verify_candidates(candidates, source_sha256, receipt, question, *, topic_fields=None):
     auto = receipt["automatic_selection"]
-    query, basis = _query(question)
+    # A pre-existing receipt keeps its own search policy on replay.
+    if auto.get("query_basis") != _TOPIC_BASIS:
+        topic_fields = None
+    query, basis = _query(question, topic_fields)
     terms = _terms(query)
     rows = auto.get("hits")
     require(auto.get("source_sha256") == source_sha256 == receipt["sha256"] and auto.get("candidate_count") == len(candidates) and auto.get("query_basis") == basis
@@ -150,11 +195,11 @@ def verify_candidates(candidates, source_sha256, receipt, question):
                 "EVIDENCE_CHANGED", "Invalid saved private passage rank.")
         seen.add(path)
         content, binding = candidates[path]
-        count, matches = _fit(content, query, terms)
+        count, matches = _fit(content, query, terms, topic_fields)
         require(row == {**binding, "uri": uri, "rank": rank, "relevance": row["relevance"],
                         "matching_terms": count, "scope_match": matches, "selection_sha256": _sha(content)},
                 "EVIDENCE_CHANGED", "The saved search hit does not match the original byte range.")
-    chosen, code = _decision(rows, candidates, query, terms)
+    chosen, code = _decision(rows, candidates, query, terms, topic_fields)
     require(auto["code"] == code and (chosen is None or (
                 all(auto.get(key) == chosen[key] for key in ("rank", "uri", "start_byte", "end_byte") if key in chosen)
                 and all(receipt[key] == chosen[key] for key in ("uri", "locator", "selection_sha256")))),

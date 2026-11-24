@@ -457,7 +457,9 @@ def _start_materials(manager, native_body, public_request, digest, resolution, c
     if attachment is not None:
         try:
             require(resolution["entry_id"] != private_oks.SOURCE_ID, "INVALID_PROJECT_PRIVATE", "Conflicting source identity.")
-            capture = private_oks.capture(catalog, attachment, native_body["question"])
+            fields = uci_topic_library.private_passage_fields(resolution)
+            scope = {"topic_fields": fields} if fields is not None else {}
+            capture = private_oks.capture(catalog, attachment, native_body["question"], **scope)
         except (OSError, ResearchError) as error:
             return {"schema_version": SCHEMA, "command": COMMAND, "request_id": native_body["request_id"], "project_id": None,
                     "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolution,

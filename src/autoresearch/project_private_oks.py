@@ -153,7 +153,7 @@ def commit_selection(root, attachment, launcher):
     (root / EXCERPT).write_bytes(attachment.excerpt)
 
 
-def capture(catalog, attachment, question):
+def capture(catalog, attachment, question, *, topic_fields=None):
     """Recall within one ephemeral private OKS root and retain the exact original in the owner project."""
     if isinstance(attachment, collections.Collection):
         return collections.capture(catalog, attachment, question)
@@ -167,7 +167,7 @@ def capture(catalog, attachment, question):
         selected = None
         if attachment.locator is None:
             candidates = passages.passages(attachment.raw)
-            chosen, automatic = passages.rank_candidates(catalog, root, candidates, _sha(attachment.raw), question)
+            chosen, automatic = passages.rank_candidates(catalog, root, candidates, _sha(attachment.raw), question, topic_fields=topic_fields)
             if chosen is None:
                 files = {ORIGINAL: attachment.raw}
                 receipt = {**attachment.summary(), "scope": "project_private", "source_id": SOURCE_ID, "oks_version": oks.OKS_VERSION,

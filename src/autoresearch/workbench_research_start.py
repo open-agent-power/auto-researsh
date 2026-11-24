@@ -12,6 +12,7 @@ from . import method_registry as registry, grouped_quality_adapter as grouped, u
 from . import workbench_prediction_experiment as prediction_experiment
 from . import project_private_oks as private_oks, workbench_private_csv as private_csv
 from . import project_private_csv_oks as private_csv_oks, workbench_private_csv_methods as csv_methods
+from . import uci_topic_library as uci_topic
 from . import m4_hourly_adapter as m4, m4_transport
 from . import workbench_recipe_batch as recipe_batch, workbench_research_library as library_start
 from .contracts import ResearchError, canonical, fingerprint, identifier
@@ -662,7 +663,8 @@ def original_body(manager, record):
             if is_pdf:
                 private_oks.pdf_capture.verify_selection(original, private, body["question"])
             elif "automatic_selection" in private:
-                private_oks.passages.verify(original, private, body["question"])
+                fields = uci_topic.private_passage_fields(intent["library"]["resolution"])
+                private_oks.passages.verify(original, private, body["question"], topic_fields=fields)
             if private.get("status") == "waiting":
                 attachment = private_oks.pdf_capture.Attachment(private["file_name"], original, None) if is_pdf else private_oks.Attachment(private["file_name"], original, None, None)
                 wire = attachment.wire()
