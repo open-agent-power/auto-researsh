@@ -555,7 +555,7 @@ Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py pro
 
 ### 同原件和额度的固定对照
 
-`POST /api/local-workbench/research-start-compare` 接收新 `request_id` 与收据已封存的 `adaptive_request_id`。这一步是单独确认的本机授权，会创建一个固定流程伴随项目。服务从原受理记录读取同一问题、原包、证据、工具与额度，在派发前核对两个项目的比较摘要。原项目的执行记录和用量继续保留。
+`POST /api/local-workbench/research-start-compare` 接收新 `request_id` 与收据已封存的 `adaptive_request_id`。这一步是单独确认的本机授权，会创建一个固定流程伴随项目。服务从原受理记录读取同一问题、原包、证据、工具与额度，在派发前核对两个项目的比较摘要。原项目的执行记录和用量继续保留。通过 UCI 公开目录找到的无分组数值对依次做表格质量核查、Pearson 相关和 UCI 原件核对。每一步都受原授权和额度限制。
 
 一个自主研究开始请求只有一个固定伴随请求。已受理时，原 `research-start/<request_id>.json` 返回 `comparison_request_id`。按此 ID 可读取固定臂的回执和工件，也可调用原 `research-start-resume` 恢复处于 `preparing` 或 `incomplete` 的固定臂。提交其他 ID 会返回 `COMPARISON_ALREADY_ACCEPTED`。规范比较摘要与至少一个已提交动作是配对条件。自主流程完成或因 `MISSING_EVIDENCE` 等待时可以确认固定伴随。两臂的具体执行、停止与用量以各自回执为准。
 

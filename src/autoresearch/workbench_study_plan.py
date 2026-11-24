@@ -14,6 +14,9 @@ from . import workbench_private_csv as private_csv, workbench_source_protocol as
 from . import private_csv_screening as screening, workbench_tabular_choice as tabular_choice
 
 
+UCI_FIXED_PROTOCOL = "uci-audit-pearson-original-v1"
+
+
 _GROUP = re.compile(r"\b(?:groups?|grouped|grouping|batches|batch|concentrat\w*)\b|分组|组别|批次|集中", re.I)
 _ASSOCIATION = re.compile(r"\b(?:correlat\w*|associations?|pearson)\b|相关|关联", re.I)
 # Certify only questions whose *entire* objective can be checked by the two registered observations.
@@ -111,23 +114,28 @@ def create(body, state, library, private=None):
     if private_gap:
         rule = None
     heading_goal = _structural_scope(base_question, source) or bool((library or {}).get("heading_collection", {}).get("unique_heading_words"))
-    match_pair = uci_topic_discovery.question_pair if inferred else private_csv.pearson_pair
+    fixed_tabular = body["mode"] == "fixed" and primary == tabular.TOOL_ID
+    match_pair = uci_topic_discovery.question_pair if inferred or (uci_library and fixed_tabular) else private_csv.pearson_pair
     pair = match_pair(question, state["source_scope"].get("numeric_columns", [])) if association_requested else None
     pair = pair if pair and state["source_scope"]["target_column"] in pair else None
     mixed_uci = private is not None and uci_library
     private_passage = mixed_uci and private.get("selection_sha256") is not None
-    fixed_tabular = body["mode"] == "fixed" and primary == tabular.TOOL_ID
+    fixed_uci_pair = bool(fixed_tabular and uci_library and private is None and pair
+                          and state["source_scope"].get("group_columns") == [])
+    if fixed_uci_pair:
+        group_requested = False
     checks = [primary]
-    if group_requested or fixed_tabular:
+    if group_requested or (fixed_tabular and not fixed_uci_pair):
         checks.append(grouped.TOOL_ID)
-    if association_requested and not fixed_tabular:
+    if association_requested and (not fixed_tabular or fixed_uci_pair):
         checks.append(registry.NUMERIC)
     if verify_source:
         checks.append(registry.SOURCE)
     return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
             "scope": "govinfo_heading_and_observed_counts" if heading_goal else "captured_pearson_pair" if pair else "reviewed_research_checks",
             **({"pearson_pair": pair} if pair else {}),
-            **({"uci_public_originals": True} if mixed_uci or inferred else {}),
+            **({"uci_public_originals": True} if mixed_uci or inferred or fixed_uci_pair else {}),
+            **({"fixed_protocol": UCI_FIXED_PROTOCOL} if fixed_uci_pair else {}),
             **({"method_selection": inferred} if inferred else {}),
             **({"uci_private_passage": {key: private[key] for key in ("sha256", "locator", "selection_sha256")}} if private_passage else {}),
             **({"source_protocol": rule} if rule else {}),

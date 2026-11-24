@@ -3,7 +3,8 @@ from types import SimpleNamespace
 
 from unittest.mock import patch
 
-from autoresearch import method_registry as registry, uci_topic_discovery as uci, workbench_study_plan as study
+from autoresearch import method_registry as registry, uci_topic_discovery as uci
+from autoresearch import workbench_recipe_batch as batch, workbench_study_plan as study
 
 
 class UCITopicDiscoveryTests(unittest.TestCase):
@@ -72,6 +73,47 @@ class UCITopicDiscoveryTests(unittest.TestCase):
             plan = study.create(body, state, library)
         self.assertFalse(plan["group_requested"])
         self.assertEqual(plan["checks"], [study.tabular.TOOL_ID, registry.NUMERIC, registry.SOURCE])
+
+    def test_fixed_public_numeric_pair_uses_audit_pearson_original_in_order(self):
+        methods = [study.tabular.TOOL_ID, registry.NUMERIC, registry.SOURCE]
+        state = {"source_snapshot_sha256": "a" * 64, "source_scope": {
+            "numeric_columns": ["overall_height", "heating_load"], "target_column": "heating_load", "group_columns": []},
+            "actions": []}
+        for question in (
+            "How strong is the sample linear association between Overall Height and Heating Load?",
+            "In public data, what is the Pearson correlation between Overall Height and Heating Load?",
+        ):
+            with self.subTest(question=question), patch.object(study.registry, "primary_id", return_value=methods[0]), \
+                    patch.object(study.registry, "source_id", return_value=registry.SOURCE), \
+                    patch.object(study.project_design, "current", return_value=None), \
+                    patch.object(batch, "compile_recipe", side_effect=lambda recipe, context: recipe):
+                body = {"question": question, "mode": "fixed", "evidence": {}, "knowledge_scope": None,
+                        "source_receipt_sha256s": ["b" * 64], "allowed_methods": methods}
+                library = {"schema_version": uci.SCHEMA, "method_selection": uci.select_linear_method(question), "source": {}}
+                plan = study.create(body, state, library)
+                self.assertEqual(plan["fixed_protocol"], study.UCI_FIXED_PROTOCOL)
+                self.assertEqual(plan["checks"], methods)
+                self.assertTrue(plan["uci_public_originals"])
+                self.assertEqual(plan["pearson_pair"], ["overall_height", "heating_load"])
+                record = {"body": body, "research_plan": plan}
+                actions = []
+                for wanted in methods:
+                    candidate = {"id": "candidate", "method_id": wanted, "evaluation_ref": "registered",
+                                 "parameters": {"receipt_snapshot_sha256": "b" * 64}}
+                    context = {"domain_scope": {"domain": "data", "contract": "tabular-quality-v1"},
+                               "conditions": [], "candidates": [candidate]}
+                    selected, stop = batch.step_choice({**state, "actions": actions}, record, context)
+                    self.assertIsNone(stop)
+                    self.assertEqual(selected["decision"]["ordered_methods"][0]["method_id"], wanted)
+                    if wanted == registry.NUMERIC:
+                        limited = {**record, "body": {**body, "allowed_methods": [methods[0], registry.SOURCE]}}
+                        _, denied = batch.step_choice({**state, "actions": actions}, limited, context)
+                        self.assertEqual(denied["code"], "NOT_AUTHORIZED")
+                    if wanted == registry.SOURCE:
+                        context.update(candidates=[], conditions=[{"method_id": wanted, "execution_blockers": ["BUDGET_EXHAUSTED"]}])
+                        _, denied = batch.step_choice({**state, "actions": actions}, record, context)
+                        self.assertEqual(denied["code"], "BUDGET_EXHAUSTED")
+                    actions.append({"command": wanted, "status": "completed"})
 
     def test_confirmed_private_selection_is_bound_to_uci_continuation_plan(self):
         question = "How strong is the linear association between Glazing Area and Cooling Load?"

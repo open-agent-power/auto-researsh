@@ -105,6 +105,13 @@ def step_choice(state, record, context):
     if first_analysis is not None and "research_plan" in record and body["mode"] == "adaptive":
         following = (experiment.choose_step(state, record, context) if experiment.is_active(state)
                      else study_plan.next_check(state, record, context, allowed_receipts))
+    if first_analysis is not None and record.get("research_plan", {}).get("fixed_protocol") == study_plan.UCI_FIXED_PROTOCOL:
+        if not any(action["command"] == registry.NUMERIC and action["status"] == "completed" for action in state["actions"]):
+            following = (registry.NUMERIC, "tabular-numeric-association",
+                         "The fixed UCI protocol measures Pearson correlation after the mandatory audit.")
+        else:
+            following = (source, SOURCE_REVIEW,
+                         "The fixed UCI protocol reads the authorized originals after the Pearson calculation.")
     if (first_analysis is not None and body["mode"] == "fixed"
             and record.get("research_plan", {}).get("scope") == study_plan.tabular_choice.FIXED_SCOPE
             and any(action["command"] == grouped.TOOL_ID and action["status"] == "completed" for action in state["actions"])):
