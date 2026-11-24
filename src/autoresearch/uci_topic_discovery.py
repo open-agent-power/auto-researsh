@@ -182,20 +182,37 @@ def _search_text(row):
     return (title + "\n\n" + abstract + "\n\n" + "\n".join(descriptions) + "\n").encode("utf-8")
 
 
+_EN_PUBLIC_SCOPE = re.compile(r"^(?:in|on) (?:a |the )?public (?:data|dataset|sample),\s*", re.I)
 _EN_LINEAR = re.compile(
-    r"(?:how strong is|what is) (?:the )?linear (?:association|relationship|correlation) between "
+    r"(?:how strong is|what is) (?:the )?(?:sample )?linear (?:association|relationship|correlation) between "
     r"([A-Za-z][\w -]{0,69}?) and ([A-Za-z][\w -]{0,69}?)"
-    r"(?: in (?:a|the) (?:public dataset|public data|dataset|sample))?[?.]?", re.I)
+    r"(?: in (?:(?:a|the) )?(?:public dataset|public data|dataset|sample))?[?.]?", re.I)
 _ZH_LINEAR = re.compile(
-    r"(?:在(?:公开数据集|公开样本|样本)(?:中)?[，,]\s*)?"
-    r"([\w -]{1,70}?)(?:和|与)([\w -]{1,70}?)的线性(?:关联|关系|相关(?:性)?)"
+    r"(?:(?:在)?(?:公开数据集?(?:的样本)?|公开样本|样本)(?:中|里)?[，,]\s*)?"
+    r"([\w -]{1,70}?)(?:和|与)([\w -]{1,70}?)的(?:样本)?线性(?:关联|关系|相关(?:性)?)"
     r"(?:有多强|强度如何|是多少)[？?。]?", re.I)
-_PUBLISHER_TERMS = {"玻璃面积": "Glazing Area", "窗玻璃面积": "Glazing Area", "制冷负荷": "Cooling Load", "冷负荷": "Cooling Load"}
+# Bilingual terms for the publisher's continuous Energy Efficiency variables.
+# OKS still has to recall the publication and confirm both documented column roles.
+_PUBLISHER_TERMS = {
+    "相对紧凑度": "Relative Compactness",
+    "表面积": "Surface Area",
+    "墙面积": "Wall Area",
+    "墙体面积": "Wall Area",
+    "屋顶面积": "Roof Area",
+    "整体高度": "Overall Height",
+    "建筑整体高度": "Overall Height",
+    "玻璃面积": "Glazing Area",
+    "窗玻璃面积": "Glazing Area",
+    "供暖负荷": "Heating Load",
+    "采暖负荷": "Heating Load",
+    "制冷负荷": "Cooling Load",
+    "冷负荷": "Cooling Load",
+}
 
 
 def select_linear_method(question):
     """Interpret only a bounded sample linear-association objective."""
-    match = _EN_LINEAR.fullmatch(question) or _ZH_LINEAR.fullmatch(question)
+    match = _EN_LINEAR.fullmatch(_EN_PUBLIC_SCOPE.sub("", question)) or _ZH_LINEAR.fullmatch(question)
     if not match:
         return None
     named = [name.strip() for name in match.groups()]
@@ -209,12 +226,12 @@ def select_linear_method(question):
 
 
 def supports_question(question):
-    return questions._pearson_names(question) is not None or select_linear_method(question) is not None
+    return questions._pearson_names(_EN_PUBLIC_SCOPE.sub("", question)) is not None or select_linear_method(question) is not None
 
 
 def question_pair(question, names):
     linear = select_linear_method(question)
-    return questions._match_pearson_columns(linear["terms"], names) if linear else questions.pearson_pair(question, names)
+    return questions._match_pearson_columns(linear["terms"], names) if linear else questions.pearson_pair(_EN_PUBLIC_SCOPE.sub("", question), names)
 
 
 def resolve_question(raw, question, catalog):
@@ -278,6 +295,8 @@ def _named_pair(candidate, question):
     if not names:
         return None
     pair = tuple(next(item for item in declared if item.description == name) for name in names)
+    if select_linear_method(question) and any(item.kind not in {"Continuous", "Real"} for item in pair):
+        return None
     return pair if {item.role for item in pair} == {"Feature", "Target"} else None
 
 

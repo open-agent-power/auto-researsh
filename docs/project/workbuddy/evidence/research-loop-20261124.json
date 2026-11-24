@@ -771,5 +771,33 @@
       "sha256": "221aa2ea7dc018c092ca665ee2fae439510e1985ab6e9d8b99c05419ab192d86",
       "actual_official_gets": 0
     }
+  },
+  "first_use_chinese_public_question": {
+    "question": "公开数据里，墙面积与制冷负荷的线性关系有多强？",
+    "untouched_first_occurrence": {
+      "basic_entry": "OKS_NO_MATCH",
+      "public_entry": "UCI_DIRECTORY_UNSUPPORTED_QUESTION",
+      "research_actions": 0
+    },
+    "verified_followup": {
+      "request_id": "local-research-start-8b6b3436-38f2-4802-aad9-93c9f9f180f4",
+      "actual_public_http_gets": 0,
+      "source_id": 242,
+      "official_columns": [
+        "X3",
+        "Y2"
+      ],
+      "record_pairs": 768,
+      "pearson_r": 0.42711699766713346,
+      "local_oks_lookups": 1,
+      "local_tools": 2,
+      "evidence_reads": 1,
+      "steps": 3,
+      "fit_attempts": 0,
+      "new_model_requests": 0,
+      "report_pdf_sha256": "f45a93a979985c118ba10fc04189f6f6c12ad7847ef0ffff85bd472b089894df",
+      "browser_reload_idempotent": true,
+      "real_human_trial": false
+    }
   }
 }

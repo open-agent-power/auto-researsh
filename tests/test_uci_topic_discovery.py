@@ -1,4 +1,5 @@
 import unittest
+from types import SimpleNamespace
 
 from unittest.mock import patch
 
@@ -19,6 +20,27 @@ class UCITopicDiscoveryTests(unittest.TestCase):
                 self.assertEqual(uci.question_pair(question, columns), columns[:2])
                 self.assertIsNone(uci.question_pair(question, columns[1:]))
 
+    def test_bilingual_publisher_terms_select_the_same_continuous_pair(self):
+        cases = (
+            ("公开数据里，墙面积与制冷负荷的线性关系有多强？", "Wall Area", "Cooling Load"),
+            ("在公开数据的样本中，墙面积与制冷负荷的样本线性关联有多强？", "Wall Area", "Cooling Load"),
+            ("In public data, how strong is the sample linear association between wall area and cooling load?", "Wall Area", "Cooling Load"),
+            ("在公开数据中，屋顶面积与采暖负荷的线性关联有多强？", "Roof Area", "Heating Load"),
+            ("建筑整体高度与供暖负荷的线性相关性是多少？", "Overall Height", "Heating Load"),
+        )
+        for question, predictor, target in cases:
+            with self.subTest(question=question):
+                columns = [predictor, target]
+                candidate = SimpleNamespace(variables=(
+                    uci.Variable("feature", predictor, "Feature", "Continuous", ""),
+                    uci.Variable("target", target, "Target", "Continuous", ""),
+                    uci.Variable("category", "Orientation", "Feature", "Integer", ""),
+                ))
+                self.assertEqual(uci.question_pair(question, columns), columns)
+                self.assertEqual(tuple(col.name for col in uci._named_pair(candidate, question)), ("feature", "target"))
+                encoded = f"How strong is the linear relationship between Orientation and {target}?"
+                self.assertIsNone(uci._named_pair(candidate, encoded))
+
     def test_causal_nonlinear_and_multiple_objectives_are_not_linear_intents(self):
         for question in (
             "Does Glazing Area cause Cooling Load?",
@@ -35,6 +57,9 @@ class UCITopicDiscoveryTests(unittest.TestCase):
         question = "What is the Pearson r between Glazing Area and Cooling Load?"
         self.assertTrue(uci.supports_question(question))
         self.assertIsNone(uci.select_linear_method(question))
+        with_scope = "In public data, what is the Pearson correlation between wall area and cooling load?"
+        self.assertTrue(uci.supports_question(with_scope))
+        self.assertEqual(uci.question_pair(with_scope, ["Wall Area", "Cooling Load"]), ["Wall Area", "Cooling Load"])
 
     def test_chinese_dataset_locative_does_not_request_grouping(self):
         question = "在公开数据集中，玻璃面积与制冷负荷的线性关联有多强？"

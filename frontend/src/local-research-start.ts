@@ -58,7 +58,8 @@ const topicEntry = "@topic", discoveryEntry = "@public-discovery";
 const uciDirectory = "uci-energy-directory";
 const privateCsvEntry = "@private-csv", privateCsvEncoding = "project-private-csv-v1";
 const fitMethods = new Set(["data.ridge-random-validation", "data.ridge-group-validation", "data.prediction-negative-control"]);
-const topicHint = "工作台按课题检索已核准的原件和配方。请授权本次研究需要的工具和原件读取。";
+const topicHint = "此入口检索本机已登记的原件和配方。";
+const publicTopicLabel = "按课题查找公开数据";
 const matbenchHint = "先复算 Matbench 钢材公开预测，再核查 Citrine v3 原件。工具调用和原件读取各至少 1 次，至少允许 2 次行动。保留五折评分和来源读取两项工具。";
 
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
@@ -246,7 +247,7 @@ export function createLocalResearchStart(host: Host): {
     libraryHint.textContent = discovery ? "从 UCI 能源公开目录查找两项测量，按课题选择分析方法并核对出版说明。需要两次工具、一次原件读取和至少三次行动。" +
       (hasPrivate && discoveryPrivate ? " 随附方法资料由本机检索相关段落。" : "")
       : missingNotesGrant ? "同时使用私表与方法资料需至少两次行动、一次原件读取，并允许来源读取工具。" : csvNotes && hasPrivate ? "方法资料与 CSV 一同保存在本项目。工作台按题检索原文并应用可核对的规则。" : hasPrivate && !privateSupported ? "此入口暂不支持私密资料。可更换资料入口，或移除附件后提交。"
-      : matbenchLibrary ? matbenchHint : uciLibrary ? "从 UCI 官方资料核验油耗预测。至少授权两次工具调用、两次行动，保留表格审计、随机交叉验证和来源读取工具。请在工具预算开放拟合次数，随机五折共需 10 次。" : topicHint;
+      : matbenchLibrary ? matbenchHint : uciLibrary ? "从 UCI 官方资料核验油耗预测。至少授权两次工具调用、两次行动，保留表格审计、随机交叉验证和来源读取工具。请在工具预算开放拟合次数，随机五折共需 10 次。" : topicHint + (discoverySource.source === uciDirectory ? " 想从公开目录找原件，请选「" + publicTopicLabel + "」。" : "");
     if (!libraryHint.hidden) entry.setAttribute("aria-describedby", libraryHint.id);
     else entry.removeAttribute("aria-describedby");
     csvField.hidden = csvHint.hidden = csvFile.disabled = !csv; csvFile.required = csv;
@@ -652,7 +653,7 @@ export function createLocalResearchStart(host: Host): {
       const previous = libraryKey ? entry.value : null;
       const defaultEntry = catalogAvailable ? topicEntry : csvEnabled ? privateCsvEntry : discoveryEnabled ? discoveryEntry : "";
       const items = [...(catalogAvailable ? [[topicEntry, "按课题从知识库检索"], ...choices] : []),
-        ...(discoveryEnabled ? [[discoveryEntry, "按课题摄取 UCI 公开数据"]] : []),
+        ...(discoveryEnabled ? [[discoveryEntry, publicTopicLabel]] : []),
         ...(csvEnabled ? [[privateCsvEntry, "上传项目私密 CSV"]] : []), ["", "上传已登记格式的资料包"]];
       libraryKey = choiceKey; entry.replaceChildren();
       for (const [id, label] of items) {
