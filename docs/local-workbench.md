@@ -16,6 +16,8 @@
 | 上传普通私密 CSV，在课题中写明 `What is the Pearson r between elapsed_hours and fill_volume_ml in this table?`，将两列名换成自己的表头 | 最多 3 项行动、2 次工具、0 次拟合 | 全表配对系数、有效及排除行数，常量或配对不足的具体原因 |
 | 上传普通私密 CSV，用 `Cross-validate a Ridge model using heating_degree_days and occupied_hours to predict daily_energy_kwh. Group by building.` 声明本表的列角色 | 最多 6 项行动、5 次工具、20 次预处理与估计量拟合尝试 | 随机与留组误差、折内均值基线及已保存预测的置乱对照 |
 
+「按课题摄取 UCI 公开数据」可输入 `在公开数据集中，玻璃面积与制冷负荷的线性关系有多强？`。工作台决定用 Pearson 系数并选择官方原表。需要至少三次行动、两次工具和一次原件读取；首次可授权最多三次公开取件。可在同一次提交附一份 UTF-8 私密文本或 Markdown，读证时分别核对出版说明和本机 OKS 找到的私密段落。私密材料无法定位时交付已计算的结果与待补的证据。 [评委上手](judge-quickstart.md)
+
 另可在一张表旁附上项目方案与多个批次原件。对“若零值率超过方案阈值，找出零值最多的批次并核对仪器原件”这类问题，选择「资料核查」可授权根据分组结果再查一次本项目资料。实际读证仍受本次上限约束。若两个批次同列首位，工作台保存计数和待澄清的批次。
 
 若预测变量缺失，可在原项目选择目标、特征及可选分组后继续。补充列角色沿用同一份表和剩余额度。完成的研究在总览提供回执、PDF、Markdown、报告 JSON、复现输入和本轮研究结果 JSON。带私密资料的报告和复现输入供拥有者在项目内使用。启用服务重启接续后，已明确完成的动作可作为恢复起点，遇到已派发但结果未知的操作会保留原执行及预留额度。 [实测与限制](project/workbuddy/research-loop-20261124.md)
@@ -538,6 +540,10 @@ Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py pro
 具备相同本机 OKS 配置的 POSIX 写宿主会公布 `research_start.public_discovery`。提交研究问题时可加 `public_discovery: {"source":"uci-energy-directory","max_http_gets":3}`。其中 GET 额度可设为 0 至 3，缓存命中无需外网请求。此入口的本机授权至少包含三个行动、两个工具调用、一个来源读取，以及 `data.tabular-quality-audit`、`data.numeric-association` 和 `research.source-selection`，拟合额度为 0。
 
 系统从固定 UCI 能源目录读取候选，并用本机原生 OKS 匹配课题。个人课题留在本机。支持明确写出模拟数据中两个数值列的 Pearson 相关问题。唯一匹配后核对 UCI 发布页的 DOI、CC BY 4.0 和列说明，再校验同一主机的 CSV 原件。结果回执保存候选数量、原件哈希和 HTTPS 用量。原件及报告可沿所属项目的批次工件入口下载。
+
+同一请求可以通过 `project_private` 附一份不超过 16 KiB 的 UTF-8 文本或 Markdown，字段为 `file_name` 和 `bytes_base64`。项目在独立本地 OKS 中按原题查找私密段落，命中后与公开原件一起在一次来源行动中读取。没有唯一命中时仍交付公开数据计算所得的相关系数，并把私密资料列为待补。包含附件的原件、回执和报告只在原项目内读取。
+
+可以直接问两个明确变量的样本线性关联有多强，例如「在公开数据集中，玻璃面积与制冷负荷的线性关联有多强？」。工作台根据该目标选择 Pearson r，在结果中保存方法及选择依据。因果、非线性或额外目标超出此入口的范围。
 
 查无匹配、范围之外和额度用尽会返回 `waiting` 及 `library.code`。项目建立前以原请求 ID 和原正文重提，可继续未尝试的步骤及回读已有的获准响应。每次 HTTPS 尝试在派发前记账，结果不明的已派发尝试保留原状态。同 ID 的问题或额度无法更改。项目建立后可用研究启动的原 ID 恢复入口。
 

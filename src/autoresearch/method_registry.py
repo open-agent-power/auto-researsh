@@ -14,6 +14,7 @@ LEGACY_SOURCE = "p02.source-mapping-check"
 PRIMARY = {module.TOOL_ID: module for module in (saved_oof_adapter, steel_audit_adapter, source_integrity_adapter, tabular_quality_adapter, retrieval_adapter, relevance_retrieval_adapter, scheduling_adapter, staged_relevance_adapter, m4_hourly_adapter, jobshop_adapter, matbench_steels_adapter, fairlearn_hmda_adapter)}
 WORKBOOK = workbook_projection_adapter.TOOL_ID
 NUMERIC = numeric_association_adapter.TOOL_ID
+COMMON_NUMERIC = numeric_association_adapter.CommonRows.TOOL_ID
 PREDICTIONS = {module.TOOL_ID: module for module in prediction_adapter.ADAPTERS}
 RIDGE = {module.TOOL_ID: module for module in ridge_validation_adapter.ADAPTERS}
 DIAGNOSTICS = {module.TOOL_ID: module for module in saved_oof_diagnostic_adapter.ADAPTERS}
@@ -30,7 +31,7 @@ SAVED_PAIR_KINDS = {retrieval_adapter.TOOL_ID: "citation_retrieval_pair",
                    staged_relevance_adapter.TOOL_ID: "staged_relevance_validation_pair",
                    scheduling_adapter.TOOL_ID: "weighted_interval_fixed_pair"}
 JOBSHOP_FOLLOWUP = jobshop_adapter.FOLLOWUP_TOOL_ID
-FOLLOWUP = {module.TOOL_ID: module for module in (grouped_quality_adapter, workbook_projection_adapter, numeric_association_adapter, jobshop_adapter.Followup)} | DESIGN_METHODS | DIAGNOSTICS | SAVED_PAIR_AUDITS | STAGED_FINALS
+FOLLOWUP = {module.TOOL_ID: module for module in (grouped_quality_adapter, workbook_projection_adapter, numeric_association_adapter, numeric_association_adapter.CommonRows, jobshop_adapter.Followup)} | DESIGN_METHODS | DIAGNOSTICS | SAVED_PAIR_AUDITS | STAGED_FINALS
 
 
 def primary_id(project):
@@ -57,7 +58,7 @@ def followup_ids(primary_method_id):
         return [JOBSHOP_FOLLOWUP]
     if primary_method_id in SAVED_PAIR_KINDS:
         return [key for key, parent in SAVED_PAIR_PARENTS.items() if parent == primary_method_id]
-    return [*DESIGN_METHODS, grouped_quality_adapter.TOOL_ID, WORKBOOK, NUMERIC, *DIAGNOSTICS] if primary_method_id == tabular_quality_adapter.TOOL_ID else []
+    return [*DESIGN_METHODS, grouped_quality_adapter.TOOL_ID, WORKBOOK, NUMERIC, COMMON_NUMERIC, *DIAGNOSTICS] if primary_method_id == tabular_quality_adapter.TOOL_ID else []
 
 
 def source_id(project):
@@ -87,6 +88,7 @@ def evaluation_ref(method_id):
             tabular_quality_adapter.TOOL_ID: "tabular-quality-v1",
             grouped_quality_adapter.TOOL_ID: "grouped-quality-profile-v1",
             NUMERIC: "numeric-association-v1",
+            COMMON_NUMERIC: "numeric-association-v1",
             WORKBOOK: "workbook-projection-v1",
             retrieval_adapter.TOOL_ID: "citation-retrieval-fixed-pair-v1",
             retrieval_adapter.AUDIT_TOOL_ID: "citation-retrieval-saved-error-audit-v1",

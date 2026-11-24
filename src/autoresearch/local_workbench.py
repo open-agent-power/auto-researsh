@@ -86,7 +86,7 @@ def recipe_batch_code_identity():
                         "recipe_policy": hashlib.sha256(Path(recipe_batch.__file__).read_bytes()).hexdigest(),
                         "material_locator": {Path(module.__file__).name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
                                              for module in (matbench_citrine, matbench_original_locator, matbench_objective, matbench_objective.verification,
-                                                            research_library, research_library.fairlearn, private_oks,
+                                                            research_library, research_library.fairlearn, research_library.jobshop, private_oks,
                                                             research_start.private_csv_oks, research_start.csv_methods,
                                                             private_oks.collections, private_oks.passages, private_oks.pdf_capture, recipe_batch.observed_record,
                                                             recipe_batch.study_plan.zero_objective, recipe_batch.study_plan.screening, recipe_batch.study_plan, recipe_batch.study_plan.protocol,
@@ -4046,7 +4046,7 @@ class LocalWorkbench:
                         if (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)
                                 or private_oks.is_private_project(con, state["id"])
                                 or (deferred_matbench is not None and body["mode"] == "adaptive")
-                                or resolution.get("schema_version") in (research_library.volume.SCHEMA, research_library.fairlearn.SCHEMA)):
+                                or resolution.get("schema_version") in (research_library.volume.SCHEMA, research_library.fairlearn.SCHEMA, research_library.jobshop.SCHEMA)):
                             private_source = research_library.private_source(accepted_start) or (library or {}).get("private_source")
                             if passage_parent_id:
                                 supplement = research_supply._load(con, start_request_id)["intent"]
@@ -4190,7 +4190,7 @@ class LocalWorkbench:
                                     reason = f"Zero-valued rows missing a group: {unassigned}. Supply their original grouping values."
                                     return self._finish_batch(record, state, "waiting", "PRIVATE_GROUP_VALUES_REQUIRED", reason,
                                                               missing_evidence=[reason], replayed=old is not None)
-                                if gap := record["research_plan"].get("private_gap"):
+                                if gap := outcome["findings"].get("private_gap"):
                                     return self._finish_batch(record, state, "waiting", gap["code"], gap["reason"],
                                                               missing_evidence=[gap["reason"]], replayed=old is not None)
                                 return self._finish_batch(record, state, "completed",

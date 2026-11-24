@@ -1110,6 +1110,8 @@ class ResearchProject:
                 predecessor = next((a for a in current["actions"] if a["id"] == parameters["based_on_action_id"]), None)
                 predecessor_method = ("data.ridge-random-validation" if registry.DIAGNOSTICS[method_id].check == "random_cv"
                                       else "data.ridge-group-validation") if method_id in registry.DIAGNOSTICS else primary_id
+                if method_id == registry.COMMON_NUMERIC:
+                    predecessor_method = registry.NUMERIC
                 if method_id == registry.JOBSHOP_FOLLOWUP and predecessor is not None and predecessor["command"] == method_id:
                     predecessor_method = method_id
                 require(predecessor is not None and predecessor["status"] == "completed"
@@ -1146,6 +1148,11 @@ class ResearchProject:
                 if method_id in registry.DIAGNOSTICS:
                     require(binding == project_design.current(project) and predecessor.get("design_binding") == binding,
                             "CONDITION_NOT_SATISFIED", "The saved CV must belong to the current frozen design.")
+                elif method_id == registry.COMMON_NUMERIC:
+                    from . import private_csv_screening as screening
+                    require(original.get("tool_id") == registry.NUMERIC
+                            and len(screening.distinct_samples(original["result"])) > 1,
+                            "EVIDENCE_CHANGED", "The saved pairwise result does not establish differing original row sets.")
                 elif method_id == registry.NUMERIC:
                     require(methods.numeric_feedback_eligible(original["result"]["scope"]),
                             "CONDITION_NOT_SATISFIED", "The verified original result does not qualify numeric association.")

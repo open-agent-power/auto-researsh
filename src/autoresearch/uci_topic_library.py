@@ -5,7 +5,8 @@ from binascii import Error as Base64Error
 import os
 import re
 
-from . import uci_directory_intake as journal, uci_topic_discovery as uci, workbench_private_csv as questions
+from . import project_private_oks as private_oks
+from . import uci_directory_intake as journal, uci_topic_discovery as uci
 from .contracts import ResearchError, fingerprint
 from .research_project import require
 
@@ -21,7 +22,7 @@ def discovery(catalog, enabled):
     if catalog is None or not enabled or os.name != "posix":
         return None
     return {"source": uci.PROVIDER, "label": "UCI public energy dataset directory", "max_http_gets": journal.MAX_GETS,
-            "allowed_methods": sorted(METHODS)}
+            "allowed_methods": sorted(METHODS), "project_private_text_enabled": True}
 
 
 def _waiting(body, code, *, ranked=None, usage=None):
@@ -41,13 +42,13 @@ def _scope(grant):
             "METHOD_NOT_AUTHORIZED", "Authorize the local table audit, Pearson calculation and exact source read without fitting.")
 
 
-def start(manager, body, digest, catalog):
+def resolve(manager, body, digest, catalog):
     """Resolve a public candidate under the manager's existing writer lock before accepting a project."""
     require(os.name == "posix", "UCI_DIRECTORY_HOST_UNSUPPORTED", "Public directory intake requires the POSIX acquisition journal.")
     _scope(body["authorization"])
     question = body["question"]
-    if questions._pearson_names(question) is None:
-        return _waiting(body, "UCI_DIRECTORY_UNSUPPORTED_QUESTION")
+    if not uci.supports_question(question):
+        return _waiting(body, "UCI_DIRECTORY_UNSUPPORTED_QUESTION"), None
     with journal.acquire(manager.root, request_id=body["request_id"], request_sha256=digest,
                          max_gets=body[FIELD]["max_http_gets"]) as intake:
         ranked = None
@@ -55,7 +56,7 @@ def start(manager, body, digest, catalog):
             directory_raw, directory_record, _ = intake.get(journal.Target("directory"), uci.directory)
             chosen, ranked = uci.resolve_question(directory_raw, question, catalog)
             if chosen is None:
-                return _waiting(body, ranked["code"], ranked=ranked, usage=intake.usage())
+                return _waiting(body, ranked["code"], ranked=ranked, usage=intake.usage()), None
             candidate, pair = chosen
             number, slug = str(candidate.dataset_id), candidate.slug
             publication_raw, publication_record, (_, publication) = intake.get(journal.Target("publication", number, slug),
@@ -63,16 +64,18 @@ def start(manager, body, digest, catalog):
             _, table_record, (packet, evidence, source) = intake.get(journal.Target("table", number, slug),
                 lambda raw: uci.materials(raw, candidate, pair, publication, publication_raw))
         except ResearchError as error:
-            return _waiting(body, error.code, ranked=ranked, usage=intake.usage())
+            return _waiting(body, error.code, ranked=ranked, usage=intake.usage()), None
         receipt = {"schema_version": uci.SCHEMA, "status": "ready", "provider": uci.PROVIDER,
                    "question": question, "lookup_count": 1, "entry_id": f"uci-public-{number}", "directory": ranked,
                    "source": source, "public_acquisition": {**intake.usage(), "assets": {
                        "directory": directory_record, "publication": publication_record, "table": table_record}}}
+        if method := uci.select_linear_method(question):
+            receipt["method_selection"] = method
         receipt["resolution_sha256"] = fingerprint(receipt)
     native = {"request_id": body["request_id"], "question": question, "authorization": body["authorization"],
               "source": {"sha256": source["packet_sha256"], "packet_base64": b64encode(packet).decode("ascii")},
               "evidence": evidence, "knowledge_scope": None}
-    return manager._start_research(native, library={"request": body, "request_sha256": digest, "resolution": receipt}, writer_held=True)
+    return receipt, native
 
 
 def _require(condition):
@@ -85,9 +88,13 @@ def _sha(value):
 
 def validate(value, receipt, selected):
     request = value["request"]
-    _require(set(value) == {"request", "request_sha256", "resolution"} and journal.valid_grant(request.get(FIELD))
+    private = value.get("private_source")
+    method = uci.select_linear_method(request["question"])
+    _require((private is None or private.get("status") in {"selected", "waiting"} and private.get("source_id") == private_oks.SOURCE_ID)
+             and journal.valid_grant(request.get(FIELD))
              and set(receipt) == {"schema_version", "status", "provider", "question", "lookup_count", "entry_id", "directory", "source",
-                                  "public_acquisition", "resolution_sha256"} and receipt["status"] == "ready"
+                                  "public_acquisition", "resolution_sha256"} | ({"method_selection"} if method else set())
+             and receipt.get("method_selection") == method and receipt["status"] == "ready"
              and receipt["provider"] == uci.PROVIDER and receipt["question"] == request["question"] and receipt["lookup_count"] == 1
              and receipt["resolution_sha256"] == fingerprint({key: value for key, value in receipt.items() if key != "resolution_sha256"}))
     source = receipt["source"]

@@ -115,24 +115,41 @@ function showScreening(container: HTMLElement, findings: Obj): void {
   if (winners.length) container.append(el("p", "recipe-batch-observation", winners.length === 1
     ? "与 " + screen.target + " 的样本线性关联最强的是 " + winners[0] + "。"
     : "与 " + screen.target + " 的样本线性关联并列居首的字段为 " + winners.join("、") + "。"));
-  const rows = el("ul", "recipe-batch-evidence");
-  for (const value of screen.candidates) {
-    const row = object(value);
-    if (typeof row.predictor !== "string" || typeof row.n !== "number") continue;
-    const valueText = typeof row.pearson_r === "number" ? "r = " + shortNumber(row.pearson_r)
-      : pearsonReasons[String(row.reason)] ?? "相关系数未定义";
-    rows.append(el("li", "", row.predictor + " · " + valueText + " · 有效配对 " + row.n + " 行"));
+  const addRows = (values: unknown[]) => {
+    const rows = el("ul", "recipe-batch-evidence");
+    for (const value of values) {
+      const row = object(value);
+      if (typeof row.predictor !== "string" || typeof row.n !== "number") continue;
+      const valueText = typeof row.pearson_r === "number" ? "r = " + shortNumber(row.pearson_r)
+        : pearsonReasons[String(row.reason)] ?? "相关系数未定义";
+      rows.append(el("li", "", row.predictor + " · " + valueText + " · 有效配对 " + row.n + " 行"));
+    }
+    if (rows.childElementCount) container.append(rows);
+  };
+  const common = object(screen.common_sample), pairwise = object(screen.pairwise);
+  if (typeof common.n === "number") {
+    const basis = common.status === "reused_identical_pairs" ? "各字段使用同一批行，沿用首轮" : "已在共同完整行重新计算";
+    container.append(el("p", "detail-note", basis + " · " + common.n + " 行 · 排除 " + String(common.excluded) + " 行"));
+  } else if (common.status) {
+    container.append(el("p", "detail-note", "共同完整行比较尚未完成。"));
   }
-  if (rows.childElementCount) container.append(rows);
-  if (screen.same_paired_rows === false) container.append(el("p", "detail-note", "不同字段的完整配对覆盖不同原表行。"));
+  addRows(screen.candidates);
+  if (common.status && common.status !== "reused_identical_pairs" && Array.isArray(pairwise.candidates)) {
+    container.append(el("p", "detail-note", "首轮按各字段的完整配对计算。"));
+    addRows(pairwise.candidates);
+  }
+  if (!common.status && screen.same_paired_rows === false) container.append(el("p", "detail-note", "不同字段的完整配对覆盖不同原表行。"));
 }
 
-function showDiscoveredDataset(container: HTMLElement, library: Obj): void {
+function showDiscoveredDataset(container: HTMLElement, library: Obj, findings: Obj): void {
   if (library.provider !== "uci-energy-directory") return;
   const source = object(library.source), directory = object(library.directory);
   if (typeof source.title !== "string" || typeof source.dataset_id !== "number" || typeof source.rows !== "number") return;
   container.append(el("p", "recipe-batch-observation", "从公开目录选中 " + source.title + "，原表 " + source.rows + " 行。"
     + (typeof directory.candidate_count === "number" ? "检索目录中的 " + directory.candidate_count + " 项。" : "")));
+  const method = object(findings.method_selection);
+  if (method.method_id === "data.numeric-association" && method.basis === "sample_linear_association" && method.action_id)
+    container.append(el("p", "detail-note", "按课题选择 Pearson 系数，衡量两项测量在原表样本中的线性关联。"));
   const columns = Array.isArray(source.columns) ? source.columns.map(object).filter(col => typeof col.source_name === "string" && typeof col.description === "string") : [];
   if (columns.length) container.append(el("p", "detail-note", "出版说明的字段为 "
     + columns.map(col => String(col.source_name) + " " + String(col.description)).join("、") + "。"));
@@ -145,7 +162,19 @@ function showDiscoveredDataset(container: HTMLElement, library: Obj): void {
   }
 }
 
-function showHoldoutComparison(container: HTMLElement, findings: Obj): void {
+function savedOriginalLink(receipt: Obj, action: unknown, source: unknown, label: string): HTMLAnchorElement | null {
+  const batch = receipt.batch_request_id;
+  const identity = /^[a-zA-Z0-9_.:-]{1,160}$/;
+  if (typeof batch !== "string" || typeof action !== "string" || typeof source !== "string"
+      || !identity.test(batch) || !identity.test(action) || !identity.test(source)) return null;
+  const link = el("a", "text-button", label);
+  link.href = "/api/local-workbench/recipe-batch/" + encodeURIComponent(batch)
+    + "/originals/" + encodeURIComponent(action) + "/" + encodeURIComponent(source);
+  link.download = "";
+  return link;
+}
+
+function showHoldoutComparison(container: HTMLElement, findings: Obj, receipt: Obj): void {
   const comparison = object(findings.holdout_comparison);
   if (!Object.keys(comparison).length) return;
   for (const [key, label] of [["historical_taiwan_uci", "台湾信用违约"], ["delaware_hmda_2019", "2019 特拉华房贷拒绝"]]) {
@@ -158,15 +187,14 @@ function showHoldoutComparison(container: HTMLElement, findings: Obj): void {
     if (statements.length && typeof cohort.rows === "number")
       container.append(el("p", "recipe-batch-observation", label + "（留出 " + cohort.rows + " 条）。" + statements.join("，") + "。"));
   }
-  const citation = Array.isArray(findings.originals) ? findings.originals.map(object) : [];
-  if (!citation.length) return;
-  for (const [id, name] of [["hmda-validation", "查阅 HMDA 公开数据"], ["uci-credit-historical", "查阅台湾旧研究汇总"]]) {
-    const ref = citation.find(item => item.source_id === id);
-    const url = ref?.url;
-    if (typeof url !== "string" || !url.startsWith("https://")) continue;
-    const link = el("a", "text-button", name);
-    link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
-    container.append(link);
+  const citations = Array.isArray(findings.originals) ? findings.originals.map(object) : [];
+  const steps = Array.isArray(object(receipt.batch).steps) ? (object(receipt.batch).steps as unknown[]).map(object) : [];
+  const sourceAction = steps.find(step => step.method_id === "research.source-selection" && step.status === "completed");
+  const child = object(object(object(sourceAction?.parent).result).child);
+  for (const [source, label] of [["hmda-validation", "下载 HMDA 验证汇总原件"], ["uci-credit-historical", "下载台湾旧研究汇总原件"]]) {
+    if (!citations.some(ref => ref.source_id === source && typeof ref.source_sha256 === "string")) continue;
+    const link = savedOriginalLink(receipt, child.id, source, label);
+    if (link) container.append(link);
   }
 }
 
@@ -224,6 +252,22 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
     for (const gap of stop.missing_evidence) if (typeof gap === "string") container.append(el("p", "detail-note", "还需补充 · " + gap));
   }
   const outcome = object(batch.outcome), findings = object(outcome.findings), heading = object(findings.heading);
+  if (outcome.scope === "ortools_minimal_jobshop_availability") {
+    const scheduling = object(findings.jobshop_availability), citation = object(scheduling.citation);
+    const release = Object.entries(object(scheduling.machine_available_at)), locator = object(citation.locator);
+    const [machine, ready] = release[0] ?? [];
+    if (release.length === 1 && typeof ready === "number" && typeof scheduling.makespan === "number"
+        && typeof scheduling.baseline_makespan === "number" && typeof scheduling.solver_calls === "number"
+        && (scheduling.decision === "keep" || scheduling.decision === "reschedule")
+        && locator.kind === "text_lines" && typeof locator.value === "string") {
+      const conflicts = Array.isArray(scheduling.conflicts) ? scheduling.conflicts.length : 0;
+      const decision = scheduling.decision === "keep" ? "原排程可沿用" : "原排程有 " + conflicts + " 处冲突，已重排";
+      container.append(el("p", "recipe-batch-observation", "机器 " + machine + " 从时刻 " + ready + " 可用时，" + decision
+        + "。最优工期 " + scheduling.makespan + "，原工期 " + scheduling.baseline_makespan
+        + "，新增求解 " + scheduling.solver_calls + " 次。"));
+      container.append(el("p", "detail-note", "工序依据 · OR-Tools 官方示例第 " + locator.value + " 行。"));
+    }
+  }
   if (outcome.scope === "matbench_largest_error_archive_fields") {
     const original = object(findings.matbench_original_fields), citation = object(original.citation);
     const locator = object(citation.locator), fields = object(original.fields);
@@ -231,6 +275,8 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
         && typeof citation.record_json_pointer === "string" && locator.kind === "text_lines" && typeof locator.value === "string") {
       container.append(el("p", "recipe-batch-observation", "最大留出误差样本 " + citation.row_id
         + " 对应 Citrine v3 原档 " + citation.record_json_pointer + "，第 " + locator.value + " 行。"));
+      const cite = savedOriginalLink(receipt, citation.action_id, citation.source_id, "下载核对过的 Citrine 原档");
+      if (cite) container.append(cite);
       const temperature = object(fields.temperature), yieldStrength = object(fields.yield_strength);
       if (typeof temperature.value === "string" && typeof temperature.unit === "string") {
         container.append(el("p", "recipe-batch-observation", "原档温度 · " + temperature.value + " " + temperature.unit + "。"));
@@ -251,9 +297,9 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
     container.append(el("p", "recipe-batch-observation", "直接段落数为零的条目中，计数居首的分组 " + leader.recorded_labels.join(" / ")
       + " 占 " + String(leader.count) + " / " + String(paragraphGroup.total) + " 条（按原表分组）。"));
   showStatistics(container, findings, stop.code);
-  showHoldoutComparison(container, findings);
+  showHoldoutComparison(container, findings, receipt);
   showScreening(container, findings);
-  showDiscoveredDataset(container, object(receipt.library));
+  showDiscoveredDataset(container, object(receipt.library), findings);
   showGroupOriginal(container, receipt, findings);
   showComparisons(container, outcome);
   const sourceChecks = object(outcome.objective).original_evidence;
@@ -263,6 +309,25 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
     if (locator.kind === "text_lines" && typeof locator.value === "string")
       container.append(el("p", "recipe-batch-observation", "已核对 UCI 数据集原始说明，第 " + locator.value + " 行。"));
   }
+}
+
+function showAllowance(container: HTMLElement, batch: Obj, followup: boolean): void {
+  const budget = object(batch.budget), usage = object(batch.usage);
+  const count = (used: unknown, limit: unknown): string => typeof used === "number" && typeof limit === "number"
+    ? used + " / " + limit : "";
+  const tools = count(budget.local_tool_calls_used ?? usage.local_tool_calls, budget.local_tool_call_limit);
+  const reads = count(budget.evidence_reads_used ?? usage.evidence_reads, budget.evidence_read_limit);
+  if (!tools || !reads) return;
+  const counters = el("dl", "recipe-batch-metrics");
+  const metrics = [[followup ? "累计工具调用" : "工具调用", tools], [followup ? "累计原件读取" : "原件读取", reads]];
+  const fits = count(budget.fit_attempts_used, budget.fit_limit);
+  if (fits && (Number(budget.fit_limit) > 0 || Number(budget.fit_attempts_used) > 0)) metrics.push(["拟合尝试", fits]);
+  for (const [label, amount] of metrics) {
+    const item = el("div", ""); item.append(el("dt", "", label), el("dd", "", amount)); counters.append(item);
+  }
+  container.append(counters);
+  if (Number(budget.local_tool_calls_reserved) > 0 || Number(budget.evidence_reads_reserved) > 0 || Number(budget.fits_reserved) > 0)
+    container.append(el("p", "detail-note", "有已预留额度等待运行回执。"));
 }
 
 export function renderResearchDelivery(container: HTMLElement, receipt: Obj, activeProjectId: string, containsPrivateMaterial = false): boolean {
@@ -280,6 +345,7 @@ export function renderResearchDelivery(container: HTMLElement, receipt: Obj, act
   const privateProject = containsPrivateMaterial || !!(receipt.private_source || object(receipt.library).private_source || object(receipt.selection).project_private_csv);
   if (privateProject) container.append(el("p", "detail-note", "本项目的成果文件可能包含私密资料引文。"));
   renderResearchFindings(container, receipt);
+  showAllowance(container, object(receipt.batch), typeof receipt.adaptive_request_id === "string" && typeof receipt.kind === "string");
   const downloads = object(delivery.downloads), actions = el("div", "local-actions");
   for (const [file, title] of Object.entries(names)) {
     if (status !== "available" && file !== "research-result.json") continue;

@@ -32,6 +32,21 @@
 
 四个基准情境各有独立项目。FT06 的沿用与重排分别为 55 和 56，LA01 为 666 和 667，全部与前轮独立基准对上。四项原请求在两个进程重放结果一致，再从未装 OR-Tools 的本机环境重放四次，保存状态均一致。FT06 两个情境分别导出报告，清单中文件长度与哈希均通过。该轮证据在 `runs/ortools-jobshop-orlib-20261122/native`。 [执行配方](../../../examples/research-recipes/jobshop-availability.json)
 
+## 从问题自动启动公开样例
+
+在本机目录启用官方最小 Job Shop 示例后，从项目总览保留默认「按课题从知识库检索」，填写「在 OR-Tools 官方最小作业车间示例，若机器 1 从时刻 2 起可用，原排程能否沿用，以及最优总工期为多少？」并授权 1 次工具、1 次原件读取和 2 次行动。资料库自动匹配官方原件和两个已审核配方。先核对已保存排程是否与本题设备可用时刻冲突，再读取官方脚本第 28–32 行核对 8 道工序，最后交付同一运行的结论 JSON、PDF、Markdown、完整报告 JSON 和复现输入。
+
+原排程的最优工期为 11。设备从时刻 2 可用时，原排程有 1 处冲突，一次 OR-Tools CP-SAT 求解认证新最优工期为 12。设备从时刻 0 可用时，沿用工期 11，新增求解 0 次。设备时刻由题目提供，示例工序来自 Apache-2.0 官方源文件。此入口只覆盖官方最小示例与一台设备的显式可用时刻。
+
+从已有官方源码准备本机资料目录。可加 `--base-catalog` 把现有核准条目复制进新目录。用安装了 `ortools==9.14.6206` 和报告依赖的本机环境启动；新求解需要该固定求解器，回读已完成结果无需安装求解器。
+
+```bash
+python scripts/prepare_ortools_jobshop_catalog.py --original /path/to/minimal_jobshop_sat.py \
+  --output /path/to/new-local-catalog --oks /path/to/oks
+autoresearch-workbench --root /path/to/workbench --enable-local-actions \
+  --research-catalog /path/to/new-local-catalog/catalog.json --oks-executable /path/to/oks
+```
+
 ## 同项目接续新观测
 
 `scheduling.jobshop-observed-availability` 使用新读到的结构化设备观测接续本项目最近的完成排程。将 `jobshop-machine-observation-v1` JSON 作为证据原件登记，选区 ID 为 `jobshop-machine-observation`，内容包含 `schedule_action_id`、`schedule_result_sha256` 和 `machine_available_at`。最后一项只填写本次明确观测的机器时刻，未列设备沿用当前约束。原登记、读取、控制器选择及求解各有回执。沿用路径核验保存排程可行性，约束放宽时重新求解最优值。

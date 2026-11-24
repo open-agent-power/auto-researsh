@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import tempfile
 
-from . import fairlearn_hmda_catalog as fairlearn
+from . import fairlearn_hmda_catalog as fairlearn, jobshop_catalog as jobshop
 from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import method_registry as registry, grouped_quality_adapter as grouped, uci_auto_mpg as uci
 from . import workbench_prediction_experiment as prediction_experiment
@@ -28,7 +28,7 @@ MAX_START_BYTES = 12 * 1024 * 1024
 M4_SCHEMA = "m4-hourly-source-v1"
 ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench, hmda.SOURCE_SCHEMA: hmda,
           M4_SCHEMA: m4}
-TOOLS = {tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, m4.TOOL_ID, grouped.TOOL_ID, registry.NUMERIC, *registry.RIDGE, "data.prediction-negative-control", registry.SOURCE}
+TOOLS = {jobshop.adapter.TOOL_ID, tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, m4.TOOL_ID, grouped.TOOL_ID, registry.NUMERIC, registry.COMMON_NUMERIC, *registry.RIDGE, "data.prediction-negative-control", registry.SOURCE}
 READ_LIMIT = 8
 
 
@@ -62,12 +62,16 @@ def select_source(raw, expected_sha256, *, encoding=None):
         limit = reviewed[1]
     envelope = parse_json(raw, maximum=limit, code="INVALID_SOURCE")
     schema = envelope.get("schema_version")
-    adapter = ROUTES.get(schema) if type(schema) is str else None
+    nested = envelope.get("input")
+    jobshop_source = type(nested) is dict and nested.get("schema_version") == jobshop.INPUT_SCHEMA
+    if jobshop_source:
+        schema = jobshop.INPUT_SCHEMA
+    adapter = jobshop.adapter if jobshop_source else ROUTES.get(schema) if type(schema) is str else None
     require(adapter is not None and (adapter is m4) == gzip_transport,
             "UNREVIEWED_SOURCE", "No reviewed primary recipe supports this source schema and transport.")
     # A source's native loader authenticates the whole packet, including its
     # schema, scoped fields, original bytes and snapshot identity.
-    verified = adapter.load_source(raw)
+    verified = jobshop.load_source(raw) if jobshop_source else adapter.load_source(raw)
     selection = {"method_id": adapter.TOOL_ID, "recipe_id": recipe_batch.PRIMARY_RECIPES[adapter.TOOL_ID],
             "evaluation_ref": registry.evaluation_ref(adapter.TOOL_ID), "source_schema": schema,
             "source_sha256": expected_sha256, "source_snapshot_sha256": verified["snapshot_sha256"],
@@ -420,6 +424,9 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
         require(mode == "adaptive", "INVALID_REQUEST", "A library intake binds the original adaptive study.")
         library_start.validate_metadata(library, request_id=request_id, question=body["question"], selected=selected)
         library_start.check_original(body, library)
+    if selected["method_id"] == jobshop.adapter.TOOL_ID:
+        require((library or {}).get("resolution", {}).get("schema_version") == jobshop.SCHEMA or adaptive_request_id is not None,
+                "UNREVIEWED_SOURCE", "Start the approved OR-Tools example through the local research library.")
     matbench_library = library_start.matbench_library(library)
     private = (library or {}).get("private_source")
     private_profile = selected.get("project_private_csv")
@@ -447,6 +454,11 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
             if old is None and steel_folds is not None:
                 try:
                     matbench.require_scorer(steel_folds)
+                except ResearchError as error:
+                    raise PreflightRejected(error.code, str(error)) from error
+            if old is None and selected["method_id"] == jobshop.adapter.TOOL_ID:
+                try:
+                    jobshop.check_solver(jobshop.load_source(raw))
                 except ResearchError as error:
                     raise PreflightRejected(error.code, str(error)) from error
             if old is None and selected["method_id"] == m4.TOOL_ID:

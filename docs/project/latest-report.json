@@ -1384,9 +1384,9 @@
     "schema_version": "project-progress-report-v2",
     "timezone": "Asia/Shanghai",
     "start_time": "2026-11-24T12:28:00+08:00",
-    "checkpoint_time": "2026-11-24T14:27:46+08:00",
+    "checkpoint_time": "2026-11-24T14:41:54+08:00",
     "next_alignment": "2026-11-24T15:28:00+08:00",
-    "live_candidate_at_checkpoint": "9e60b1c72a0269dbd7e3114febfc614a0ffb3e6f",
+    "live_candidate_at_checkpoint": "5422b9e14d7fc36a391cd535e42583fcceab7018",
     "previous_full_reference": {
       "commit": "e36d0dfb8214e1dfe2318f91f0395a3185cce9a2",
       "passed": 2406,
@@ -1422,6 +1422,33 @@
       "report": "workbuddy/evidence/uci-energy-efficiency-research-report.pdf",
       "compare": "workbuddy/evidence/uci-horsepower-fixed-adaptive.png"
     },
-    "platform_boundary": "Cloud computer loopback Workbench tested. A new AgentArts account-region trace and settlement are not confirmed."
+    "platform_boundary": "Cloud computer loopback Workbench tested. A new AgentArts account-region trace and settlement are not confirmed.",
+    "natural_question": {
+      "source_candidates": 11,
+      "source_id": 242,
+      "locale": [
+        "en",
+        "zh"
+      ],
+      "method": "Pearson r",
+      "source_fits": 0,
+      "model_calls": 0
+    },
+    "common_row_comparison": {
+      "within_project": true,
+      "aligned_tools_used": 2,
+      "different_rows_tools_used": 3,
+      "common_rows_in_recompute_case": 4,
+      "first_winner": "pressure",
+      "common_winner": "temperature",
+      "fit_attempts": 0
+    },
+    "jobshop": {
+      "baseline_makespan": 11,
+      "disrupted_makespan": 12,
+      "scheduled_conflicts": 1,
+      "solver_calls_disrupted": 1,
+      "solver_calls_unchanged": 0
+    }
   }
 }

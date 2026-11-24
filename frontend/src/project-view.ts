@@ -26,6 +26,7 @@ const methodNames: Record<string, string> = {
   "data.tabular-quality-audit": "表格质量与分组核对",
   "data.grouped-quality-profile": "分组质量画像",
   "data.numeric-association": "数值关联分析",
+  "data.numeric-common-association": "共同完整行数值关联",
   "data.prediction-baseline": "保存预测与公平基线比较",
   "data.prediction-grouped": "保存预测的分组验证",
   "data.prediction-sensitivity": "保存预测的敏感性检查",
@@ -212,6 +213,10 @@ function qualityRecordLocations(examples: Obj[]): HTMLElement {
   return wrap;
 }
 
+function associationScope(association: Obj): string {
+  return association.comparison_basis === "common_complete_rows" ? "共同完整行" : "全样本";
+}
+
 function associationReason(value: unknown): string {
   const reasons: Record<string, string> = { insufficient_pairs: "成对有效记录不足", constant_target: "目标字段为常量",
     constant_predictor: "预测字段为常量", constant_both: "两个字段均为常量" };
@@ -395,16 +400,19 @@ function comparison(action: Obj, project: Obj): HTMLElement {
     const wrap = el("div", "project-tabular-quality"), counts = el("dl", "detail-dl");
     for (const [label, value] of [["原记录", summary.rows], ["完整分组记录", summary.complete_group_rows],
       ["分组不完整记录", summary.incomplete_group_rows], ["完整组数", summary.group_count]] as [string, unknown][]) field(counts, label, numeric(value));
-    wrap.append(el("p", "detail-note", "结果用于描述已保存记录中的线性关联。有效 n 按两字段均为有限数值的记录计算，排除数对应本项计算。临床、因果和独立性判断仍需研究设计与来源证据。"), counts);
-    for (const pair of overall) wrap.append(el("p", "detail-note", "全样本中，" + associationSummary(pair, association.target_column)));
+    const sampleScope = associationScope(association);
+    const basis = sampleScope === "共同完整行" ? "有效 n 只包括目标及所有比较字段均为有效数值的记录。"
+      : "有效 n 按两字段均为有限数值的记录计算，排除数对应本项计算。";
+    wrap.append(el("p", "detail-note", basis + "临床、因果和独立性判断仍需研究设计与来源证据。"), counts);
+    for (const pair of overall) wrap.append(el("p", "detail-note", associationScope(association) + "中，" + associationSummary(pair, association.target_column)));
     wrap.append(el("p", "detail-note", groupColumns.length
       ? "分组字段为 " + groupColumns.join("、") + "。分组序号沿保存顺序，原字段值可按下方CSV坐标核对。"
       : "本次未声明分组字段。"));
-    const scopes: { label: string; pairs: Obj[] }[] = [{ label: "全样本", pairs: overall },
+    const scopes: { label: string; pairs: Obj[] }[] = [{ label: sampleScope, pairs: overall },
       ...groups.map((group, index) => ({ label: "完整组" + String(index + 1), pairs: objects(group.associations) }))];
     if (typeof incomplete.rows === "number" && incomplete.rows > 0)
       scopes.push({ label: "分组不完整记录", pairs: objects(incomplete.associations) });
-    wrap.append(resultTable("全样本与分组的成对描述性关联", ["范围", "字段对", "有效 n", "排除记录", "Pearson r", "计算状态或原因"],
+    wrap.append(resultTable(sampleScope + (groups.length ? "与分组的描述性关联" : "的描述性关联"), ["范围", "字段对", "有效 n", "排除记录", "Pearson r", "计算状态或原因"],
       scopes.flatMap(scope => scope.pairs.map(pair => {
         const computed = typeof pair.pearson_r === "number" && Number.isFinite(pair.pearson_r);
         return [scope.label, string(pair.predictor) + " / " + string(association.target_column), numeric(pair.n), numeric(pair.excluded),
@@ -689,7 +697,7 @@ function savedFindings(project: Obj): HTMLElement {
     panel.append(el("h3", "", "最近完成：" + method(latest.command)));
     const association = objects(latest.observations).find(item => item.kind === "numeric_association");
     if (association) {
-      for (const pair of objects(association.overall)) panel.append(el("p", "project-progress-copy", "全样本中，" + associationSummary(pair, association.target_column)));
+      for (const pair of objects(association.overall)) panel.append(el("p", "project-progress-copy", associationScope(association) + "中，" + associationSummary(pair, association.target_column)));
       for (const [index, group] of objects(association.groups).entries())
         for (const pair of objects(group.associations)) panel.append(el("p", "project-progress-copy", `原记录分组 ${index + 1} 中，` + associationSummary(pair, association.target_column)));
       const incomplete = object(association.incomplete_group);
@@ -874,7 +882,7 @@ export function progressFeedback(action: Obj, source: boolean): string {
   const association = observations.find(item => item.kind === "numeric_association");
   if (association) {
     const pairs = objects(association.overall);
-    return pairs.length ? "全样本中，" + associationSummary(pairs[0], association.target_column)
+    return pairs.length ? associationScope(association) + "中，" + associationSummary(pairs[0], association.target_column)
       + (pairs.length > 1 ? "其余字段及分组结果见实验页。" : "分组结果和来源坐标见实验页。")
       : "已保存数值关联观察，具体指标及不可计算原因见实验页。";
   }

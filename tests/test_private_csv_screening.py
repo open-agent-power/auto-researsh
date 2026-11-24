@@ -10,6 +10,7 @@ from unittest.mock import patch
 from autoresearch import private_csv_screening as screening, project_private_csv_oks as cards
 from autoresearch import numeric_association_adapter as association, tabular_quality_adapter as audit
 from autoresearch import workbench_private_csv as private_csv
+from autoresearch.contracts import fingerprint
 from autoresearch.local_workbench import LocalWorkbench
 import test_local_research_start as fixtures
 
@@ -100,6 +101,49 @@ class PrivateScreeningTests(unittest.TestCase):
         self.assertEqual(qualified["stop"]["code"], "RESEARCH_OBJECTIVE_MET")
         self.assertEqual(qualified["outcome"]["findings"]["pearson_screening"]["winners"], ["a"])
 
+    def test_common_rows_recompute_only_when_saved_row_sets_differ(self):
+        question = QUESTION + " Recompute using the same rows complete across the target and all declared comparison fields."
+        methods = [*METHODS, screening.COMMON_TOOL]
+        # Equal marginal counts with differing coordinates require the third check.
+        different = TABLE.replace("1.5,3,1.5", "1.5,,1.5").replace("2.0,4,3.0", "2.0,4,")
+        matching = TABLE.replace("1.5,3,1.5,7", "1.5,,,").replace("2.0,4,3.0,7", "2.0,,,")
+        for label, table, steps, mode in (("different", different, methods, "recomputed"),
+                                          ("matching", matching, METHODS, "reused_identical_pairs")):
+            with self.subTest(label=label):
+                body = request("common-" + label, table=table, question=question, max_tools=3, methods=methods)
+                batch = self.start(body)["batch"]
+                result = batch["outcome"]["findings"]["pearson_screening"]
+                self.assertEqual([step["method_id"] for step in batch["steps"]], steps)
+                self.assertEqual(result["winners"], ["a"])
+                self.assertEqual(result["common_sample"], {"status": mode, "n": 3, "excluded": 2,
+                                                            "row_sha256": fingerprint([3, 4, 5])})
+                if label == "different":
+                    prior = result["pairwise"]
+                    self.assertEqual(batch["steps"][2]["parameters"], {"based_on_action_id": prior["association_action_id"],
+                                                                      "based_on_result_sha256": prior["association_result_sha256"]})
+                    self.assertEqual(len({row["pair_sample_sha256"] for row in prior["candidates"]}), 3)
+
+    def test_common_rows_budget_and_insufficient_pair_evidence(self):
+        question = QUESTION + " Recompute using the same rows complete across all declared comparison fields."
+        different = TABLE.replace("1.5,3,1.5", "1.5,,1.5").replace("2.0,4,3.0", "2.0,4,").replace("3.5,7,7.1", "3.5,,")
+        methods = [*METHODS, screening.COMMON_TOOL]
+        for label, limit, allowed, status in (("method-denied", 3, METHODS, "not_authorized"),
+                                               ("action-cap", 2, methods, "not_authorized"),
+                                               ("two-rows", 3, methods, "recomputed")):
+            with self.subTest(label=label):
+                body = request("common-" + label, table=different, question=question, max_tools=limit, methods=allowed)
+                batch = self.start(body)["batch"]
+                result = batch["outcome"]["findings"]["pearson_screening"]
+                self.assertEqual(result["common_sample"]["status"], status)
+                self.assertEqual(batch["usage"]["local_tool_calls"], 3 if label == "two-rows" else 2)
+                self.assertEqual(result["winners"], [])
+                self.assertTrue(result["pairwise"]["candidates"])
+                if label == "two-rows":
+                    self.assertEqual(result["common_sample"]["row_sha256"], fingerprint([4, 5]))
+                    self.assertTrue(all(row["reason"] == "insufficient_pairs" for row in result["candidates"]))
+                else:
+                    self.assertEqual(result["candidates"], [])
+
     def test_missing_roles_card_or_tool_preserves_audit(self):
         cases = [(request("missing-field", question=QUESTION.replace("flow", "absent")), ()),
                  (request("one-authorized-tool", methods=METHODS[:1], max_tools=1), ()),
@@ -117,5 +161,7 @@ class PrivateScreeningTests(unittest.TestCase):
                           "本表中，哪个数值列与`样本流量`的样本相关最强？"):
             with self.subTest(statement=statement):
                 self.assertEqual(screening.request(statement)["requested_target"], "样本流量")
+        common = "哪一数值列和流量的样本线性关联最强？用同一批在所有已声明比较字段都完整的记录重新计算并决定赢家。"
+        self.assertEqual(screening.request(common)["comparison_basis"], screening.COMMON_BASIS)
         self.assertFalse(screening.request(QUESTION + " Does it cause the target?")["bounded_question"])
         self.assertIsNone(screening.request("What is Pearson r between a and flow?"))

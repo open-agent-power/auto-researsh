@@ -715,5 +715,61 @@
     "model_requests": 0,
     "fixture": "synthetic_local_metrology",
     "raw_private_content_included": false
+  },
+  "natural_question_mixed_sources": {
+    "request_id": "local-research-start-48de65ee-1848-4001-a497-df3fc0701ef3",
+    "project_id": "project-da27287d93dd4fa7bfc91eff2d77d8e9",
+    "original_public_uid": 242,
+    "official_archive_sha256": "db44dbe453acd464b5cf65be2fb01a28aa9c5b2630300e65fbe28cde35f5d96f",
+    "private_synthetic_original_sha256": "0d91e4f443dee6f5c20163d5ac027191425ca085cc195e7ba38435d032bf6b62",
+    "originals_verified": true,
+    "usage": {
+      "evidence_reads": 1,
+      "local_tool_calls": 2
+    },
+    "official_https_gets": 0,
+    "native_post_count": 1,
+    "five_delivery_sha256": {
+      "research-result.json": "782dff301dbdd4497f419c9deb931df4d023b8078514310c1239e5a6d2d7beeb",
+      "report.json": "08ee1898ffe1c0e2640babd561bb12b99765c95c17648d700d4cb08eec9c91e4",
+      "report.md": "e3ebab70564cdd3c4d956c3f84dc8fc5769f90d39a2b430a2319c8f55a4b3e96",
+      "report.pdf": "0c826e52372e35a608bbb815e5fc1582e291615c75f1b191651916dc75c7bcf2",
+      "input.json": "f64e16e9d16b420dc05bb07631800d06fbe307c4a492c4a12725514fdeeeffec"
+    }
+  },
+  "archived_original_web_readback": {
+    "steel": {
+      "http_download_sha256": "32603701bf9291cd525deee61e789a1c653c0932927dcec044c2947968cde7c5",
+      "tool_calls": "1 / 1",
+      "reads": "1 / 1",
+      "posts": 0
+    },
+    "fairness": {
+      "http_download_sha256": "d99232ab5be8bc04659a771062801ed39c21e770f049ecf35f6f2fc717576450",
+      "tool_calls": "1 / 1",
+      "reads": "1 / 1",
+      "posts": 0,
+      "old_original_sha256": "96cf4843a666d9ee3809be99e4fb68008dcf41135468c38c191a5aeee5dc8469"
+    },
+    "supplement": {
+      "http_download_sha256": "6ad81f753424a7120395e990b33fde7efc56b3a2161d4372eb4ae519e826c654",
+      "tool_calls": "2 / 3",
+      "reads": "2 / 2",
+      "posts": 0
+    }
+  },
+  "video": {
+    "private_observed_original": {
+      "bytes": 416266,
+      "duration_seconds": 35.583333,
+      "sha256": "3ff2a0a0a362397fbfa94b5c9a79d6f4401afdfedd27cda0405773f2e5255321",
+      "private_fixture_kind": "synthetic"
+    },
+    "uci_energy_discovery": {
+      "bytes": 427396,
+      "duration_seconds": 32.333333,
+      "sha256": "221aa2ea7dc018c092ca665ee2fae439510e1985ab6e9d8b99c05419ab192d86",
+      "actual_official_gets": 0
+    }
   }
 }

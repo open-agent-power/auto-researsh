@@ -825,7 +825,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                 message = "Local command rejected; saved inputs and execution history were preserved."
                 if error.code == "WORKBENCH_RESTART_REQUIRED":
                     message = _RESTART_REQUIRED_MESSAGE
-                elif details and error.code == "MATBENCH_SCORER_UNAVAILABLE":
+                elif details and error.code in ("MATBENCH_SCORER_UNAVAILABLE", "JOBSHOP_SOLVER_UNAVAILABLE"):
                     message = str(error)
                 return self.project_error(status, error.code, message, **details)
             except (TimeoutError, ConnectionError):

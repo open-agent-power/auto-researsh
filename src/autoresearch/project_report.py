@@ -778,6 +778,12 @@ _ASSOCIATION_NOTICE = ("仅描述本次捕获记录中字段的线性关联。�
                        "原件、完整组、前序检查和排除计数保留在行动JSON。")
 
 
+def _association_basis(result):
+    common = result.get("comparison_basis") == "common_complete_rows"
+    return ("共同完整行", "前序各列配对", "在目标及所有声明比较字段均为有限有效值的原始记录上重新计算。") if common else (
+        "全样本", "前序质量检查", _ASSOCIATION_NOTICE)
+
+
 def _association_notes(report):
     return [{"action_id": entry["action_id"], "result": entry["tool_result"]["result"]}
             for entry in report["action_results"] if entry["status"] == "completed"
@@ -1041,7 +1047,7 @@ def _prediction_detail_lines(note):
 def _association_rows(result):
     reasons = {"insufficient_pairs": "有效对少于3", "constant_target": "目标为常量",
                "constant_predictor": "字段为常量", "constant_both": "目标与字段均为常量"}
-    scopes = [("全样本", result["overall"])]
+    scopes = [(_association_basis(result)[0], result["overall"])]
     for index, group in enumerate(result["groups"][:8], 1):
         coordinate = group["first_coordinate"]
         scopes.append(("组" + str(index) + " · 起始记录" + str(coordinate["logical_record"]), group["associations"]))
@@ -1301,10 +1307,11 @@ def _markdown(report, *, cover=None):
                       "", "完整groups、各列集中份额/top_groups、全量计数及前序身份见本行动的JSON；未改写主方法原profile或来源记录，不推断组间独立性、目标含义或训练资格。", ""])
     for note in _association_notes(report):
         result = note["result"]
-        lines.extend(["## 后续分析：数值关联", "", "目标字段 " + _text(result["target_column"], 120),
-                      "", "行动 " + note["action_id"] + "，前序质量检查 " + result["predecessor"]["based_on_action_id"],
+        basis, predecessor, notice = _association_basis(result)
+        lines.extend(["## 后续分析：数值关联" + (" · " + basis if basis != "全样本" else ""), "", "目标字段 " + _text(result["target_column"], 120),
+                      "", "行动 " + note["action_id"] + "，" + predecessor + " " + result["predecessor"]["based_on_action_id"],
                       "", _markdown_table(_ASSOCIATION_HEADERS, _association_rows(result)),
-                      "", "摘要最多8个完整组及每组8个字段，完整结果见JSON。", "", _ASSOCIATION_NOTICE, ""])
+                      "", "摘要最多8个完整组及每组8个字段，完整结果见JSON。", "", notice, ""])
     for note in _workbook_projection_notes(report):
         result = note["result"]
         lines.extend(["## 后续方法：工作簿候选投影核对", "", "行动：" + note["action_id"] + "；前序绑定：" + canonical(result["predecessor"]),
@@ -1564,13 +1571,14 @@ def _pdf(report, *, invariant=None, cover=None):
         story.append(p("完整groups、集中份额、前序结果SHA与原观察见JSON。此后续方法不覆盖原profile，不批准目标、单位、领域结论或训练资格。", small, 250))
     for note in _association_notes(report):
         result = note["result"]
-        h("后续分析 · 数值关联")
+        basis, predecessor, notice = _association_basis(result)
+        h("后续分析 · 数值关联" + (" · " + basis if basis != "全样本" else ""))
         story.append(p("目标字段 " + _text(result["target_column"], 120)))
-        story.append(p("行动 " + note["action_id"] + "，前序质量检查 "
+        story.append(p("行动 " + note["action_id"] + "，" + predecessor + " "
                        + result["predecessor"]["based_on_action_id"], small, 240))
         table(_ASSOCIATION_HEADERS, _association_rows(result), [.24, .15, .10, .10, .14, .27])
         story.append(p("摘要最多8个完整组及每组8个字段，完整结果见JSON。", small))
-        story.append(p(_ASSOCIATION_NOTICE, small, 650))
+        story.append(p(notice, small, 650))
     projection_notes = _workbook_projection_notes(report)
     if projection_notes:
         story.append(PageBreak())

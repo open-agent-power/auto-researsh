@@ -8,7 +8,11 @@
 
 UCI 能源目录实跑只输入「What is the Pearson r between Glazing Area and Cooling Load?」和预算，即从公开目录确认原表、计算并交付。另一项油耗研究使用相同问题、公开原件与额度并排展示固定及自主流程。 [能源研究 PDF](docs/project/workbuddy/evidence/uci-energy-efficiency-research-report.pdf) · [固定与自主对照](docs/project/workbuddy/evidence/uci-horsepower-fixed-adaptive.png)
 
+[公开数据发现实录](docs/project/workbuddy/evidence/uci-energy-discovery.mp4)和[从实测结果查项目原件实录](docs/project/workbuddy/evidence/private-observed-original.mp4)均从普通表单执行，并展示下载的报告首页。
+
 ## 第一次打开工作台
+
+[评委 2 分钟上手](docs/judge-quickstart.md)提供可直接粘贴的公开课题、合成私表和原件，以及材料、公平性和固定对照的实际入口。
 
 在已克隆的仓库根目录使用 Python 3.11 或更高版本和本机 OKS 0.6.23。工作台需要 `sources` 依赖，PDF 生成和解析另需 `reports`。 [OKS 安装](docs/local-workbench.md#从一个课题运行到报告)
 

@@ -1,5 +1,7 @@
 # 接口索引
 
+研究库启动用 `public_discovery` 传 UCI 固定目录和 0 至 3 个 HTTPS GET 的原授权，等待原因回读在 `library.code`。 [UCI 接口](../../docs/local-workbench.md#uci-公开能源目录)
+
 Job Shop 续作沿原 `register-evidence` 和 `advance-recipe`，观测选择 ID 为 `jobshop-machine-observation`，JSON 绑定上一次排程 ID 和结果 SHA-256。 [字段与执行示例](../../docs/project/workbuddy/w04-ortools-jobshop-20261122.md#同项目接续新观测)
 
 M4 Hourly 通过 `run_research_project.py prepare-source/create/advance-recipe` 进入原项目。宿主 `--input` 指向已存在的官方预测归档，执行无路径或维度参数，报告保存来源和指标。 [命令示例](../../docs/project/workbuddy/local-loop-20261122.md#m4-官方评分进入项目控制器)

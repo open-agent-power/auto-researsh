@@ -1,5 +1,7 @@
 # 知识、数据与记忆索引
 
+固定 UCI 公开能源目录提供原生 OKS 本机候选召回，唯一匹配后核对发布页许可与原列，绑定 CSV 原件并计算 Pearson 相关。 [资料范围](../../docs/local-workbench.md#uci-公开能源目录)
+
 GovInfo 教育卷沿 § 32.4 的引用查 § 32.3。本机 OKS 检索命中 Raw 和配方 Wiki，工作台从固定年度 XML 对照原句。可复制的本机入口和平台接续见[教育卷演示](../../docs/project/workbuddy/govinfo-education-demo-20261122.md)。
 
 S057 plan-only opt-in `staged_retrieval_adverse_query`复用原v3供原query、完整保存rank/qrels/metrics及每臂top3节选，4selector/64KiB不扩，旧wire保持；recipe两入口拒绝，Host/Markdown/PDF报告只身份摘要。原source CODE_CHANGED不绕、0真实模型。见[材料合同](../../docs/host-model-selection.md#staged开发验证查询材料)。

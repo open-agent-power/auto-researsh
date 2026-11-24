@@ -175,12 +175,16 @@ def capture(entry, question, owner_digest):
     if not columns or len(columns) > 32:
         raise ResearchError("UNSUPPORTED_SCOPE", "The private numeric audit needs 1..32 named numeric columns with observed values.")
     target = roles["target"] if roles["target"] in columns and not gaps else None
+    description = "Original uploaded bytes. Column roles originate in the project's question."
+    if screening:
+        description = (private_csv_screening.COMMON_PROVENANCE if screening["comparison_basis"] == private_csv_screening.COMMON_BASIS
+                       else private_csv_screening.PROVENANCE)
     spec = {"schema_version": "tabular-quality-spec-v1", "file": name, "dataset_label": "Project-private CSV",
             "source_url": BOUND_URI + owner_digest, "license_note": "Project owner supplied original for local use only.",
             "sample_unit": "one CSV record", "group_columns": roles["groups"], "key_columns": [], "numeric_columns": columns,
             "target_column": target, "target_unit": "unspecified source units" if target else None,
             "delimiter": ",", "missing_tokens": MISSING,
-            "provenance": {"origin_sha256": digest, "description": (private_csv_screening.PROVENANCE if screening else "Original uploaded bytes. Column roles originate in the project's question.")}}
+            "provenance": {"origin_sha256": digest, "description": description}}
     spec_raw = canonical(spec).encode()
     packet = {"schema_version": "tabular-quality-source-v1", "spec_source": tabular._asset("spec.json", spec_raw),
               "source": tabular._asset(name, raw), "spec": spec, "scope": tabular._scope(spec, digest)}

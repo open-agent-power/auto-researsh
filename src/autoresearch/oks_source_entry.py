@@ -13,6 +13,7 @@ from xml.etree import ElementTree
 
 from . import matbench_citrine as citrine, matbench_original_locator as locator, matbench_steels_adapter as matbench
 from . import govinfo_public_ingest as govinfo_public, fairlearn_hmda_catalog as fairlearn
+from . import jobshop_catalog as jobshop
 from . import tabular_quality_adapter as tabular, uci_auto_mpg as uci, workbench_recipe_batch as recipes
 from .contracts import ResearchError, fingerprint, identifier
 from .research_project import require
@@ -206,6 +207,10 @@ class LocalOKSSourceCatalog:
                 elif kind == "fairlearn-hmda":
                     entry = fairlearn.Entry(**fields)
                     require(name == fairlearn.ENTRY_ID and fairlearn.configured(entry), "OKS_INVALID_CATALOG", "Use the pinned Fairlearn holdout materials and cards.")
+                elif kind == "ortools-jobshop":
+                    entry = jobshop.Entry(**fields)
+                    require(name == jobshop.ENTRY_ID and jobshop.configured(entry), "OKS_INVALID_CATALOG",
+                            "Use the pinned OR-Tools original and local recipe cards.")
                 else:
                     require(kind == "govinfo", "OKS_INVALID_CATALOG", "Choose a reviewed catalog entry kind.")
                     entry = GovInfoEntry(**fields)
@@ -308,6 +313,9 @@ class LocalOKSSourceCatalog:
             elif isinstance(entry, fairlearn.Entry):
                 in_scope = fairlearn.matches(question)
                 detail = {"schema_version": fairlearn.SCHEMA, "required_dataset": "hmda_delaware_2019"}
+            elif isinstance(entry, jobshop.Entry):
+                in_scope = jobshop.scenario(question) is not None
+                detail = {"schema_version": jobshop.SCHEMA, "required_dataset": jobshop.ENTRY_ID}
             else:
                 in_scope = _check_scope(question, entry)
                 detail = {"required_section": entry.section}
@@ -342,6 +350,9 @@ class LocalOKSSourceCatalog:
             if any(isinstance(entry, uci.Entry) for entry in scoped.values()) and uci.topic_roles(question):
                 query = uci.TOPIC_QUERY
                 receipt["local_query"] = query
+            if any(isinstance(entry, jobshop.Entry) for entry in scoped.values()):
+                query = jobshop.TOPIC_QUERY
+                receipt["local_query"] = query
             recall = self._recall(query)
             if entry_id is None:
                 matches = []
@@ -366,6 +377,9 @@ class LocalOKSSourceCatalog:
             if isinstance(entry, fairlearn.Entry):
                 receipt["schema_version"] = fairlearn.SCHEMA
                 return self._resolved_fairlearn(entry, receipt, recall)
+            if isinstance(entry, jobshop.Entry):
+                receipt["schema_version"] = jobshop.SCHEMA
+                return self._resolved_jobshop(entry, receipt, recall)
             return self._resolved(entry, receipt, recall)
         except ResearchError as error:
             return Resolution({**receipt, "status": "waiting", "code": error.code}, raw_recall=recall)
@@ -448,6 +462,18 @@ class LocalOKSSourceCatalog:
         prior = self._file(entry.prior_path, entry.prior_sha256, fairlearn.PRIOR_BYTES, "assets")
         ready = {**receipt, "status": "ready", "source": fairlearn.reference(prior), "reviewed_recipes": refs}
         return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, fairlearn.materials(packet, prior), recall)
+
+    def _resolved_jobshop(self, entry, receipt, recall):
+        hits = [hit for hit in recall["episodic"] if _hit("episodic", hit, entry.raw_reference_path)
+                and hit.get("type") == "raw" and hit.get("source_path") == entry.raw_reference_path]
+        require(len(hits) == 1 and jobshop.TOPIC_QUERY.casefold() in str(hits[0].get("snippet", "")).casefold(),
+                "OKS_SOURCE_MISSING", "The local OR-Tools reference did not match its reviewed source.")
+        self._file(entry.raw_reference_path, entry.raw_reference_sha256, MAX_CARD_BYTES, "raw")
+        cards = self._matched_recipes(entry.recipe_cards, recall, jobshop.RECIPES[0])
+        raw = self._file(entry.archive_path, entry.archive_sha256, jobshop.ARCHIVE_BYTES, "assets")
+        study = jobshop.materials(receipt["question"], raw)
+        ready = {**receipt, "status": "ready", "source": jobshop.reference(receipt["question"]), "reviewed_recipes": cards}
+        return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, study, recall)
 
     def _resolved_matbench(self, entry, receipt, recall):
         matches = [item for item in recall["episodic"] if _hit("episodic", item, entry.raw_reference_path)

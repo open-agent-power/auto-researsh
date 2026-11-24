@@ -245,6 +245,21 @@ def _domain_methods(project, need):
                 parameters.update(origin)
             reason = "Compare the unchanged CSV against saved workbook cells from its declared, captured origin; retain all unmatched or ambiguous projection candidates."
             missing = ["completed quality feedback and a captured XLSX matching the submitted origin SHA"]
+        elif method_id == registry.COMMON_NUMERIC:
+            from . import private_csv_screening as screening
+            predecessor = next((action for action in reversed(project.get("actions", []))
+                                if action["command"] == registry.NUMERIC and action["status"] == "completed"), None)
+            observed = next((item for item in (predecessor or {}).get("observations", [])
+                             if item.get("kind") == "numeric_association"), None)
+            requested = screening.request(project.get("registration", {}).get("goal") or "") or {}
+            opted_in = (project.get("source_provenance", {}).get("description") == screening.COMMON_PROVENANCE
+                        and requested.get("comparison_basis") == screening.COMMON_BASIS)
+            eligible = bool(opted_in and observed and screening.common_eligible({"profile": profile}, observed)
+                            and len(screening.distinct_samples(observed)) > 1)
+            parameters = ({"based_on_action_id": predecessor["id"], "based_on_result_sha256": predecessor["result_sha256"]}
+                          if eligible else {})
+            reason = "Recompute on the same complete original records only when the authorized pairwise row sets differ."
+            missing = ["explicit common-row scope and a completed, eligible pairwise screen with differing paired rows"]
         elif method_id == registry.NUMERIC:
             eligible = numeric_feedback_eligible(project.get("source_scope", {}))
             reason = "Describe pairwise finite numeric associations after saved quality feedback; target and grouping declarations remain unverified."
@@ -311,6 +326,7 @@ def _domain_choice(project, options, knowledge):
                                if method_id == registry.WORKBOOK else
                                "Saved quality feedback and declared numeric fields qualify descriptive Pearson associations; no causal or clinical conclusion is implied."
                                if method_id == registry.NUMERIC else
+                               option["reasons"][0] if method_id == registry.COMMON_NUMERIC else
                                "The completed fixed pair qualifies its saved-only adverse-result audit; no reranking, re-solving or additional fit is proposed."
                                if method_id in registry.SAVED_PAIR_AUDITS else
                                "The validation-selected strategy is frozen; evaluate its preregistered final package once through the original budget."

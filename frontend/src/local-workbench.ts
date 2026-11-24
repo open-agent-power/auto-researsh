@@ -43,6 +43,8 @@ const methodNames: Record<string, string> = {
   "data.tabular-quality-audit": "核对表格质量、重复与声明分组",
   "data.grouped-quality-profile": "查看零值与缺失集中于哪些组",
   "data.numeric-association": "查看数值字段与目标的关联",
+  "data.numeric-common-association": "在共同完整行复算数值关联",
+  "scheduling.jobshop-availability": "核对机器可用时刻与作业排程",
   "materials.matbench-steels-published-score": "复算 Matbench 官方五折预测误差",
   "data.fairlearn-hmda-saved-score": "复算 Fairlearn HMDA 留出误差和分组差距",
   "forecast.m4-hourly-recompute": "复算 M4 Hourly 官方发布预测",

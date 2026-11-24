@@ -12,7 +12,7 @@ import re
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
-from . import oks_source_entry as oks, tabular_quality_adapter as tabular, workbench_private_csv as questions
+from . import numeric_association_adapter, oks_source_entry as oks, tabular_quality_adapter as tabular, workbench_private_csv as questions
 from .contracts import ResearchError, canonical, fingerprint
 from .research_project import require
 from .research_recipe import parse_json
@@ -182,8 +182,45 @@ def _search_text(row):
     return (title + "\n\n" + abstract + "\n\n" + "\n".join(descriptions) + "\n").encode("utf-8")
 
 
+_EN_LINEAR = re.compile(
+    r"(?:how strong is|what is) (?:the )?linear (?:association|relationship|correlation) between "
+    r"([A-Za-z][\w -]{0,69}?) and ([A-Za-z][\w -]{0,69}?)"
+    r"(?: in (?:a|the) (?:public dataset|public data|dataset|sample))?[?.]?", re.I)
+_ZH_LINEAR = re.compile(
+    r"(?:在(?:公开数据集|公开样本|样本)(?:中)?[，,]\s*)?"
+    r"([\w -]{1,70}?)(?:和|与)([\w -]{1,70}?)的线性(?:关联|关系|相关(?:性)?)"
+    r"(?:有多强|强度如何|是多少)[？?。]?", re.I)
+_PUBLISHER_TERMS = {"玻璃面积": "Glazing Area", "窗玻璃面积": "Glazing Area", "制冷负荷": "Cooling Load", "冷负荷": "Cooling Load"}
+
+
+def select_linear_method(question):
+    """Interpret only a bounded sample linear-association objective."""
+    match = _EN_LINEAR.fullmatch(question) or _ZH_LINEAR.fullmatch(question)
+    if not match:
+        return None
+    named = [name.strip() for name in match.groups()]
+    if any(not name or re.search(r"\band\b|(?:以及|和|与)", name, re.I) for name in named):
+        return None
+    terms = [_PUBLISHER_TERMS.get(name, name) for name in named]
+    if questions._key(terms[0]) == questions._key(terms[1]):
+        return None
+    return {"method_id": numeric_association_adapter.TOOL_ID, "statistic": "pearson_r",
+            "basis": "sample_linear_association", "terms": terms}
+
+
+def supports_question(question):
+    return questions._pearson_names(question) is not None or select_linear_method(question) is not None
+
+
+def question_pair(question, names):
+    linear = select_linear_method(question)
+    return questions._match_pearson_columns(linear["terms"], names) if linear else questions.pearson_pair(question, names)
+
+
 def resolve_question(raw, question, catalog):
     rows = directory(raw)
+    linear = select_linear_method(question)
+    query = " ".join(linear["terms"]) if linear else question
     catalog._check_executable()
     sources = {f"raw/uci-{row['ID']}.md": _search_text(row) for row in rows}
     with TemporaryDirectory(prefix="autoresearch-uci-directory-") as name:
@@ -192,12 +229,12 @@ def resolve_question(raw, question, catalog):
         for path, content in sources.items():
             (root / path).write_bytes(content)
         command = [str(catalog.executable), "recall", "--search-backend", "native", "--goal", "none",
-                   "--limit", str(oks.RECALL_LIMIT), "--format", "json", "--", question]
+                   "--limit", str(oks.RECALL_LIMIT), "--format", "json", "--", query]
         reply = parse_json(oks._bounded_command(command, root, byte_limit=oks.MAX_RECALL_BYTES), maximum=oks.MAX_RECALL_BYTES,
                            code="UCI_DIRECTORY_RECALL_FAILED")
     hits = reply.get("episodic") if type(reply) is dict else None
     require(type(hits) is list and len(hits) <= oks.RECALL_LIMIT and reply.get("schema_version") == "recall-response/v1"
-            and reply.get("query") == question and reply.get("knowledge") == [] and type(reply.get("goal")) is dict
+            and reply.get("query") == query and reply.get("knowledge") == [] and type(reply.get("goal")) is dict
             and reply["goal"].get("mode") == "none"
             and reply.get("limit") == oks.RECALL_LIMIT, "UCI_DIRECTORY_RECALL_FAILED", "The local publisher directory recall is invalid.")
     verified = []
@@ -215,7 +252,7 @@ def resolve_question(raw, question, catalog):
         names = [item["description"].strip() for item in fields
                  if type(item) is dict and _clean(item.get("description"), 80)
                  and item.get("type") in _NUMERIC_TYPES and item.get("role") in {"Feature", "Target"}]
-        if questions.pearson_pair(question, names):
+        if question_pair(question, names):
             pairs.append(row["ID"])
         if (candidate := _candidate(row)) is not None:
             eligible[row["ID"]] = candidate
@@ -237,7 +274,7 @@ def resolve_question(raw, question, catalog):
 
 def _named_pair(candidate, question):
     declared = [item for item in candidate.variables if item.description]
-    names = questions.pearson_pair(question, [item.description for item in declared])
+    names = question_pair(question, [item.description for item in declared])
     if not names:
         return None
     pair = tuple(next(item for item in declared if item.description == name) for name in names)

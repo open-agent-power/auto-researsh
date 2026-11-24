@@ -45,7 +45,7 @@ def _pearson(pairs):
     return max(-1.0, min(1.0, value)), None
 
 
-def _associations(records, positions, spec, *, include_coverage=False):
+def _associations(records, positions, spec, *, include_coverage=False, common_rows=None):
     missing = set(spec["missing_tokens"])
     target = positions[spec["target_column"]]
     associations = []
@@ -53,7 +53,8 @@ def _associations(records, positions, spec, *, include_coverage=False):
         if name == spec["target_column"]:
             continue
         pairs, logical_rows = [], []
-        for logical_row, (row, _) in enumerate(records, 1):
+        sample = enumerate(records, 1) if common_rows is None else common_rows
+        for logical_row, (row, _) in sample:
             predictor, outcome = _finite(row[positions[name]], missing), _finite(row[target], missing)
             if predictor is not None and outcome is not None:
                 pairs.append((predictor, outcome))
@@ -96,12 +97,24 @@ def _group_results(records, positions, spec):
 
 
 def execute(payload, parameters) -> dict:
+    return _execute(payload, parameters, TOOL_ID)
+
+
+def _execute(payload, parameters, tool_id) -> dict:
     """ResearchProject verifies the saved quality predecessor before dispatch."""
     predecessor = grouped._parameters(parameters)
     spec, _, (header, records, physical_end) = tabular._checked(payload)
     if spec["target_column"] is None or len(spec["numeric_columns"]) < 2:
         raise ResearchError("UNSUPPORTED_SCOPE", "Declare a numeric target and at least one other numeric column.")
     positions = {name: index for index, name in enumerate(header)}
+    common_rows = None
+    if tool_id == screening.COMMON_TOOL:
+        tabular._require(spec["provenance"]["description"] == screening.COMMON_PROVENANCE and not spec["group_columns"],
+                         "UNSUPPORTED_SCOPE", "Only explicitly scoped private CSV screening supports this common-row check.")
+        missing = set(spec["missing_tokens"])
+        indexes = [positions[name] for name in spec["numeric_columns"]]
+        common_rows = [(logical_row, record) for logical_row, record in enumerate(records, 1)
+                       if all(_finite(record[0][index], missing) is not None for index in indexes)]
     groups, incomplete = _group_results(records, positions, spec)
     summary = {"rows": len(records), "complete_group_rows": len(records) - len(incomplete),
                "incomplete_group_rows": len(incomplete), "group_count": len(groups)}
@@ -115,17 +128,19 @@ def execute(payload, parameters) -> dict:
     analysis = {"summary": summary, "target_column": spec["target_column"],
                 "predictor_columns": [name for name in spec["numeric_columns"] if name != spec["target_column"]],
                 "group_columns": copy.deepcopy(spec["group_columns"]),
-                "overall": _associations(records, positions, spec, include_coverage=screening.screened_spec(spec)), "groups": groups,
+                "overall": _associations(records, positions, spec, include_coverage=screening.screened_spec(spec), common_rows=common_rows), "groups": groups,
                 "incomplete_group": {"rows": len(incomplete),
                                      "associations": _associations(incomplete, positions, spec) if incomplete else []}}
+    if common_rows is not None:
+        analysis["comparison_basis"] = screening.COMMON_BASIS
     result = {"schema_version": "numeric-association-v1", "source_snapshot_sha256": payload["snapshot_sha256"],
               "scope": scope, "predecessor": predecessor, **analysis, "scientific_validation": False}
-    observation = {"producer": TOOL_ID, "kind": "numeric_association", **copy.deepcopy(analysis),
+    observation = {"producer": tool_id, "kind": "numeric_association", **copy.deepcopy(analysis),
                    "scope": copy.deepcopy(scope), "predecessor": copy.deepcopy(predecessor),
                    "evidence_refs": [copy.deepcopy(reference)],
                    "interpretation_status": "descriptive_association_not_causation_or_clinical_validation",
                    "scientific_validation": False}
-    return {"schema_version": "numeric-association-result-v1", "tool_id": TOOL_ID, "adapter_version": ADAPTER_VERSION,
+    return {"schema_version": "numeric-association-result-v1", "tool_id": tool_id, "adapter_version": ADAPTER_VERSION,
             "status": "completed", "observations": [observation],
             "metrics": [{"name": name, "value": summary[name], "unit": "count"} for name in summary],
             "evidence_refs": [reference], "result": result, "failure": None,
@@ -133,8 +148,12 @@ def execute(payload, parameters) -> dict:
 
 
 def next_decision(result) -> dict:
+    return _next_decision(result, TOOL_ID)
+
+
+def _next_decision(result, tool_id) -> dict:
     try:
-        tabular._require(result["tool_id"] == TOOL_ID and result["status"] == "completed"
+        tabular._require(result["tool_id"] == tool_id and result["status"] == "completed"
                          and result["scientific_validation"] is False and result["new_fits"] == 0 and result["model_calls"] == 0
                          and result["result"]["schema_version"] == "numeric-association-v1",
                          "INVALID_RESULT", "A completed descriptive numeric association result is required.")
@@ -142,10 +161,12 @@ def next_decision(result) -> dict:
                     "Interpret saved pairwise exclusions and group coding against original records before drawing research conclusions."]
         if result["result"]["summary"]["incomplete_group_rows"]:
             required.append("Resolve grouping fields for the separately recorded incomplete-group rows.")
-        return {"policy_ref": {"id": TOOL_ID, "version": ADAPTER_VERSION}, "project_status": "waiting",
+        reason = ("Common-row Pearson associations and exclusions are saved;" if tool_id == screening.COMMON_TOOL
+                  else "Pairwise Pearson associations and exclusions are saved;")
+        return {"policy_ref": {"id": tool_id, "version": ADAPTER_VERSION}, "project_status": "waiting",
                 "next_action": {"kind": "evidence_task", "method_id": "research.source-selection", "execution_status": "not_executed",
                                 "required_evidence": required},
-                "reason": "Pairwise Pearson associations and exclusions are saved; sampling uncertainty, causal and clinical meaning remain unconfirmed.",
+                "reason": reason + " sampling uncertainty, causal and clinical meaning remain unconfirmed.",
                 "source_snapshot_sha256": result["result"]["source_snapshot_sha256"],
                 "predecessor": copy.deepcopy(result["result"]["predecessor"]),
                 "evidence_refs": copy.deepcopy(result["evidence_refs"]), "scientific_validation": False, "new_fits": 0, "model_calls": 0}
@@ -153,3 +174,17 @@ def next_decision(result) -> dict:
         raise
     except (KeyError, TypeError, ValueError):
         raise ResearchError("INVALID_RESULT", "Malformed numeric association feedback.") from None
+
+
+class CommonRows:
+    TOOL_ID = screening.COMMON_TOOL
+    ADAPTER_VERSION = ADAPTER_VERSION
+    code_identity = staticmethod(code_identity)
+
+    @staticmethod
+    def execute(payload, parameters):
+        return _execute(payload, parameters, screening.COMMON_TOOL)
+
+    @staticmethod
+    def next_decision(result):
+        return _next_decision(result, screening.COMMON_TOOL)

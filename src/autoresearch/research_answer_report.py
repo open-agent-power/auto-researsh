@@ -94,6 +94,15 @@ def _screening(finding):
     if not finding:
         return []
     lines = _pearson({"target": finding["target"], "overall": finding["candidates"]})
+    common = finding.get("common_sample")
+    if common:
+        pairwise = _pearson({"target": finding["target"], "overall": finding["pairwise"]["candidates"]})
+        if "n" in common:
+            basis = "各字段已采用同一批行，直接沿用结果。" if common["status"] == "reused_identical_pairs" else "从原表重新计算共同完整行。"
+            lines = [basis + f"共同配对 {common['n']} 行，排除 {common['excluded']} 行。", *lines,
+                     "首轮各字段分别使用自己的完整配对。", *pairwise]
+        else:
+            lines = ["共同完整行比较尚未得到结果。以下为首轮各字段的配对。", *pairwise]
     winners = finding["winners"]
     if winners:
         labels = "、".join(winners)
@@ -113,6 +122,9 @@ def _screening(finding):
 def _findings(report, outcome):
     rows, quotes = [], []
     findings = outcome.get("findings") or {}
+    method = findings.get("method_selection") or {}
+    if method.get("basis") == "sample_linear_association" and method.get("statistic") == "pearson_r":
+        rows.append("工作台根据课题中的样本线性关联目标，选择了 Pearson r。")
     rows.extend(_pearson(findings.get("pearson")))
     rows.extend(_screening(findings.get("pearson_screening")))
     new = findings.get("hmda_held_out")
@@ -158,6 +170,21 @@ def _findings(report, outcome):
         require(exact is not None, "EVIDENCE_CHANGED", "The conclusion's heading does not match one saved original selection.")
         rows.append("条文 § " + heading["section"] + " 的归档标题为「" + heading["text"] + "」。")
         quotes.append({**exact, "label": "公开归档标题"})
+    jobshop = findings.get("jobshop_availability")
+    if jobshop:
+        cite = jobshop["citation"]
+        exact = _selection(report, actions=[jobshop["original_action_id"]], source_sha=cite["source_sha256"],
+                           locator=cite["locator"], receipt_sha=cite["receipt_snapshot_sha256"], selection_id=cite["selection_id"])
+        require(exact is not None and all(jobshop[key] in outcome["action_ids"] for key in ("schedule_action_id", "original_action_id")),
+                "EVIDENCE_CHANGED", "The Job Shop answer must match the saved schedule and official job routes.")
+        machine, ready = next(iter(jobshop["machine_available_at"].items()))
+        rows.append(f"官方 OR-Tools 样例共有 {jobshop['operations']} 道工序，原最优工期为 {jobshop['baseline_makespan']}。")
+        if jobshop["decision"] == "keep":
+            rows.append(f"机器 {machine} 从时刻 {ready} 可用时，原排程满足约束，沿用工期 {jobshop['makespan']}，新增求解 0 次。")
+        else:
+            rows.append(f"机器 {machine} 从时刻 {ready} 可用时，原排程有 {len(jobshop['conflicts'])} 处冲突。"
+                        f"一次 CP-SAT 重排认证新最优工期为 {jobshop['makespan']}。")
+        quotes.append({**exact, "label": "OR-Tools 官方示例工序"})
     matbench = findings.get("matbench_original_fields")
     if matbench:
         cite = matbench["citation"]
@@ -220,11 +247,19 @@ def _findings(report, outcome):
     private_passage = (outcome.get("private_passage") or {}).get("observation")
     if private_passage:
         original_refs.append((private_passage, "补充的项目私密原文"))
+    for item in findings.get("uci_public_originals", []):
+        label = "UCI 官方 CSV 原件" if item["citation"]["selection_id"].endswith("-original") else "UCI 官方发布与许可说明"
+        original_refs.append((item, label))
+    private_context = findings.get("uci_private_passage")
+    if private_context:
+        original_refs.append((private_context, "随附的项目私密方法资料"))
+        rows.append("已核对随附方法资料的原文选区，并将它与公开表格计算的相关系数分别列出。")
     for item, label in original_refs:
         cite = item["citation"]
         exact = _selection(report, actions=[item["action_id"]], source_sha=cite["source_sha256"], locator=cite["locator"],
                            receipt_sha=cite["receipt_snapshot_sha256"], selection_id=cite["selection_id"])
-        require(exact is not None, "EVIDENCE_CHANGED", "The prediction conclusion cites a selection different from its saved original.")
+        require(exact is not None and ("selection_sha256" not in item or sha256(exact["text"].encode()).hexdigest() == item["selection_sha256"]),
+                "EVIDENCE_CHANGED", "The original citation differs from its saved selection.")
         quotes.append({**exact, "label": label})
     return rows, quotes
 

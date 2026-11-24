@@ -200,7 +200,8 @@ export function createLocalResearchStart(host: Host): {
     const eligibleEntries = byTopic ? entries : selected ? [selected] : [];
     const supports = (item: Obj, key: string) => typeof item[key] === "boolean" ? item[key] === true : typeof object(item.scope).section === "string";
     const csvNotes = csv && object(config.private_csv).method_notes_enabled === true;
-    const privateSupported = csvNotes || config.project_private_enabled === true && eligibleEntries.some(item => supports(item, "project_private_enabled"));
+    const discoveryPrivate = discovery && discoverySource.project_private_text_enabled === true;
+    const privateSupported = discoveryPrivate || csvNotes || config.project_private_enabled === true && eligibleEntries.some(item => supports(item, "project_private_enabled"));
     const publicEntries = eligibleEntries.filter(item => supports(item, "public_intake_enabled"));
     const publicSupported = config.public_intake_enabled === true && publicEntries.length > 0;
     const providers = new Set(publicEntries.map(item => object(item.scope).dataset === "uci_auto_mpg" ? "UCI" : typeof object(item.scope).section === "string" ? "GovInfo" : ""));
@@ -208,14 +209,14 @@ export function createLocalResearchStart(host: Host): {
     publicLabel.textContent = "允许从" + (provider ? " " + provider + " 官方归档" : "匹配条目的核准官方来源") + "摄取缺少的公开原件（最多一次网络请求）";
     const uciLibrary = object(selected?.scope).dataset === "uci_auto_mpg";
     const privateCount = privateFile.files?.length ?? 0, hasPrivate = privateCount > 0;
-    const collectionLimit = Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1);
+    const collectionLimit = discovery ? 1 : Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1);
     privateFile.multiple = collectionLimit > 1 && privateSupported;
     const followupEligible = csvNotes && Number(object(config.private_csv).max_private_followup_lookups) === 1 && privateCount >= 3
       && privateCount <= collectionLimit && Array.from(privateFile.files ?? []).every(file => /\.(?:txt|md)$/i.test(file.name));
     followupField.hidden = followupAllowance.disabled = followupPresetNote.hidden = !followupEligible;
     if (!followupEligible) followupAllowance.checked = false;
     const pdfEnabled = config.project_private_pdf_enabled === true && eligibleEntries.some(item => item.project_private_pdf_enabled === true);
-    const isPdf = /\.pdf$/i.test(privateFile.files?.[0]?.name ?? ""), autoPassages = csvNotes || config.project_private_auto_passages === true;
+    const isPdf = /\.pdf$/i.test(privateFile.files?.[0]?.name ?? ""), autoPassages = discoveryPrivate || csvNotes || config.project_private_auto_passages === true;
     privateFile.accept = pdfEnabled ? ".txt,.md,.pdf" : ".txt,.md";
     privateField.querySelector("small")!.textContent = pdfEnabled ? "仅在本项目使用。文本或 Markdown 上限 16 KiB，带文本层的 PDF 上限 128 KiB、16 页。" : "仅在本机原项目内使用。支持 16 KiB 内的 UTF-8 文本或 Markdown。";
     if (privateFile.multiple) privateField.querySelector("small")!.textContent += " 可同时选择最多 " + String(collectionLimit) + " 份不同文本，总计 16 KiB。";
@@ -224,7 +225,7 @@ export function createLocalResearchStart(host: Host): {
     privateRange.querySelector("small")!.textContent = isPdf ? "可指定物理页码或页内字符范围，例如 2:0-15。页内字符从 0 起，包含起点，截止位置不计入。"
       : autoPassages ? "留空由项目知识库按课题召回段落。指定范围时最多 256 行。" : "从第 1 行起，可选择最多 256 行。";
     privateField.hidden = !privateSupported && !hasPrivate; privateFile.disabled = !privateSupported;
-    privateOptions.hidden = !hasPrivate; privateRange.hidden = privateCount > 1; privateLines.disabled = !hasPrivate || privateCount > 1 || !privateSupported;
+    privateOptions.hidden = !hasPrivate; privateRange.hidden = discovery || privateCount > 1; privateLines.disabled = discovery || !hasPrivate || privateCount > 1 || !privateSupported;
     publicField.hidden = publicGrant.disabled = !publicSupported;
     for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) {
       checkbox.disabled = discovery ? !discoveryMethods.includes(checkbox.value)
@@ -238,7 +239,8 @@ export function createLocalResearchStart(host: Host): {
       || uciLibrary && (capTools.valueAsNumber < 2 || capActions.valueAsNumber < 2 || !(fitLimit.valueAsNumber > 0)
         || !chosen.has("data.tabular-quality-audit") || !chosen.has("data.ridge-random-validation") || !chosen.has(sourceMethod));
     libraryHint.hidden = !discovery && !byTopic && !matbenchLibrary && !uciLibrary && !hasPrivate;
-    libraryHint.textContent = discovery ? "按给定的两项测量，从 UCI 能源公开目录找合适的原表，计算样本 Pearson 系数并核对出版说明。需要两次工具、一次原件读取和至少三次行动。"
+    libraryHint.textContent = discovery ? "从 UCI 能源公开目录查找两项测量，按课题选择分析方法并核对出版说明。需要两次工具、一次原件读取和至少三次行动。" +
+      (hasPrivate && discoveryPrivate ? " 随附方法资料由本机检索相关段落。" : "")
       : missingNotesGrant ? "同时使用私表与方法资料需至少两次行动、一次原件读取，并允许来源读取工具。" : csvNotes && hasPrivate ? "方法资料与 CSV 一同保存在本项目。工作台按题检索原文并应用可核对的规则。" : hasPrivate && !privateSupported ? "此入口暂不支持私密资料。可更换资料入口，或移除附件后提交。"
       : matbenchLibrary ? matbenchHint : uciLibrary ? "从 UCI 官方资料核验油耗预测。至少授权两次工具调用、两次行动，保留表格审计、随机交叉验证和来源读取工具。请在工具预算开放拟合次数，随机五折共需 10 次。" : topicHint;
     if (!libraryHint.hidden) entry.setAttribute("aria-describedby", libraryHint.id);
@@ -248,7 +250,8 @@ export function createLocalResearchStart(host: Host): {
     source.disabled = original.disabled = knowledgeHash.disabled = !source.required;
     const attached = source.required && !!original.files?.length;
     for (const control of originalFields) { control.disabled = !attached; control.required = attached; }
-    submit.disabled = fields.disabled || incompatibleGrant || hasPrivate && !privateSupported || !chosen.size || !question.value.trim() || source.required && !source.files?.length || csv && !csvFile.files?.length;
+    const invalidDiscoveryFile = discovery && hasPrivate && (privateCount !== 1 || !/\.(txt|md)$/i.test(privateFile.files?.[0]?.name ?? ""));
+    submit.disabled = fields.disabled || incompatibleGrant || invalidDiscoveryFile || hasPrivate && !privateSupported || !chosen.size || !question.value.trim() || source.required && !source.files?.length || csv && !csvFile.files?.length;
     submit.textContent = allowOriginalRetry ? "用原资料重试同一请求" : "授权并开始研究";
     check.hidden = !marker || terminal; check.disabled = busy || config.enabled !== true;
     newAfterPublicFailure.hidden = !marker?.publicFailure || terminal; newAfterPublicFailure.disabled = busy || locked;
@@ -278,15 +281,18 @@ export function createLocalResearchStart(host: Host): {
       return hit.matches_observed_group === true && doc && range.kind === "text_lines" && /^[1-9][0-9]*(?:-[1-9][0-9]*)?$/.test(string(range.value))
         ? [{ ...doc, line: string(range.value) }] : [];
     }) : [];
-    const observedEnabled = object(config.private_csv).observed_record_supply_enabled === true && collection && heldCandidates.length > 0
+    const spareRead = Number(authorization.max_actions) > steps.length
+      && Number(authorization.max_evidence_reads) > Number(usage.evidence_reads);
+    const observedEnabled = collection && heldCandidates.length > 0
       && followup.status === "PRIVATE_RECORD_AMBIGUOUS" && followup.lookup_count === 1 && hashPattern.test(lookupSha)
-      && (requestPattern.test(observedRequestId) || object(batch.stop).code === followup.status
-        && Number(authorization.max_actions) > steps.length && Number(authorization.max_evidence_reads) > Number(usage.evidence_reads));
+      && (requestPattern.test(observedRequestId) || object(config.private_csv).observed_record_supply_enabled === true
+        && object(batch.stop).code === followup.status && spareRead);
     const passageRequestId = string(record.passage_supply_request_id);
-    const passageEnabled = config.project_private_passage_supply_enabled === true && privateSource.status === "waiting" && (!collection || config.project_private_collection_passage_supply_enabled === true && passageDocuments.length >= 2)
+    const passageSupported = config.project_private_passage_supply_enabled === true
+      && (!collection || config.project_private_collection_passage_supply_enabled === true && passageDocuments.length >= 2);
+    const passageEnabled = privateSource.status === "waiting"
       && ["PROJECT_PRIVATE_NO_MATCH", "PROJECT_PRIVATE_AMBIGUOUS"].includes(string(autoSelection.code))
-      && (requestPattern.test(passageRequestId) || object(batch.stop).code === autoSelection.code
-        && Number(authorization.max_actions) > steps.length && Number(authorization.max_evidence_reads) > Number(usage.evidence_reads));
+      && (requestPattern.test(passageRequestId) || passageSupported && object(batch.stop).code === autoSelection.code && spareRead);
     const names = (value: unknown): string[] => Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
     supply.update({ adaptiveId: marker?.id ?? "", projectId: string(receipt.project_id), activeProjectId: projectId,
       sourceSha256: string(observedEnabled ? followup.manifest_sha256 : passageEnabled ? privateSource.sha256 : rolesEnabled ? privateCsv.sha256 : sourceScope.source_sha256),
@@ -434,7 +440,7 @@ export function createLocalResearchStart(host: Host): {
         store(null); notFound = false;
         switch (library.code) {
           case "UCI_DIRECTORY_UNSUPPORTED_QUESTION":
-            status.textContent = "请在课题中写明要计算 Pearson 相关系数的两项测量。"; break;
+            status.textContent = "请明确两项测量和要回答的样本线性关联问题。"; break;
           case "UCI_DIRECTORY_NO_MATCH":
           case "UCI_DIRECTORY_SCOPE_UNSUPPORTED":
             status.textContent = "UCI 能源目录暂无同时支持这两项测量、具备开放许可和可执行配方的原表。"; break;
@@ -546,12 +552,12 @@ export function createLocalResearchStart(host: Host): {
     const submittedQuestion = question.value.trim(), knowledge = knowledgeHash.value.trim();
     const csvNotes = csv && object(config.private_csv).method_notes_enabled === true;
     const privateAttachments = (entryId || csvNotes) && !privateFile.disabled ? Array.from(privateFile.files ?? []) : [];
-    const privateSelection = privateLines.value, acquirePublic = !publicGrant.disabled && publicGrant.checked;
+    const privateSelection = discovery ? "" : privateLines.value, acquirePublic = !publicGrant.disabled && publicGrant.checked;
     busy = true; controls();
     try {
       const privateInput = privateAttachments.length ? { project_private: await readProjectPrivateFiles(privateAttachments, privateSelection, host.encode,
-        csvNotes || config.project_private_auto_passages === true, privateFile.accept.includes(".pdf"),
-        Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1)) } : {};
+        discovery || csvNotes || config.project_private_auto_passages === true, privateFile.accept.includes(".pdf"),
+        discovery ? 1 : Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1)) } : {};
       const body: Obj = entryId ? { request_id: id, question: submittedQuestion,
         ...(entryId === topicEntry || discovery ? {} : { entry_id: entryId }), authorization, ...privateInput,
         ...(discovery ? { public_discovery: { source: uciDirectory, max_http_gets: discoveryCap.valueAsNumber } } : {}),
@@ -627,7 +633,7 @@ export function createLocalResearchStart(host: Host): {
     const catalogAvailable = choices.length > 0;
     const privateCsv = object(config.private_csv), csvEnabled = privateCsv.encoding === privateCsvEncoding && Number(privateCsv.max_bytes) > 0;
     csvHint.textContent = "仅保存在本机原项目内。可上传 " + String(Number(privateCsv.max_bytes) / 1024)
-      + " KiB 内带表头的 CSV。预测课题请写明目标列、特征列和需要按组验证的列，拟合次数在工具预算中设置。";
+      + " KiB 内带表头的 CSV。比较目标关联时可在课题中要求按共同完整行重新计算，再勾选该工具并允许至少三次行动和工具调用。预测课题请写明目标列、特征列和需要按组验证的列。";
     const discoveryEnabled = object(config.public_discovery).source === uciDirectory;
     const choiceKey = JSON.stringify([choices, csvEnabled, discoveryEnabled]);
     libraryField.hidden = !catalogAvailable && !csvEnabled && !discoveryEnabled;
@@ -652,7 +658,7 @@ export function createLocalResearchStart(host: Host): {
     if (optionsKey !== JSON.stringify(methods)) {
       optionsKey = JSON.stringify(methods); chosen.clear(); methodList.replaceChildren();
       for (const id of methods) {
-        const row = el("label", "local-checkbox"), checkbox = el("input"); checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = checkbox.defaultChecked = !fitMethods.has(id);
+        const row = el("label", "local-checkbox"), checkbox = el("input"); checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = checkbox.defaultChecked = !fitMethods.has(id) && id !== "data.numeric-common-association";
         if (checkbox.checked) chosen.add(id);
         checkbox.addEventListener("change", () => { if (checkbox.checked) chosen.add(id); else chosen.delete(id); controls(); });
         row.append(checkbox, el("span", "", host.methodTitle(id))); methodList.append(row);

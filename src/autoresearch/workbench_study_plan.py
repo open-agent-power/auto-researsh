@@ -3,12 +3,12 @@
 import copy
 import re
 
-from . import fairlearn_hmda_catalog as fairlearn
+from . import fairlearn_hmda_catalog as fairlearn, jobshop_catalog as jobshop
 
 from . import grouped_quality_adapter as grouped, method_registry as registry, tabular_quality_adapter as tabular
 from hashlib import sha256
 from .contracts import fingerprint
-from . import project_private_oks
+from . import project_private_oks, uci_topic_discovery
 from . import project_design, project_private_csv_oks, workbench_prediction_experiment as prediction
 from . import workbench_private_csv as private_csv, workbench_source_protocol as protocol, private_zero_objective as zero_objective
 from . import private_csv_screening as screening, workbench_tabular_choice as tabular_choice
@@ -72,8 +72,14 @@ def create(body, state, library, private=None):
                 "scope": fairlearn.SCOPE, "verify_source": True, "catalog_source": source,
                 **({"holdout_objective": objective} if objective else {}),
                 "checks": [primary, registry.SOURCE], "source_snapshot_sha256": state["source_snapshot_sha256"]}
-    group_requested = primary == tabular.TOOL_ID and bool(_GROUP.search(question))
-    association_requested = primary == tabular.TOOL_ID and bool(_ASSOCIATION.search(question))
+    uci_library = (library or {}).get("schema_version") == uci_topic_discovery.SCHEMA
+    if (library or {}).get("schema_version") == jobshop.SCHEMA:
+        return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
+                "scope": jobshop.SCOPE, "verify_source": True, "catalog_source": source,
+                "checks": [primary, registry.SOURCE], "source_snapshot_sha256": state["source_snapshot_sha256"]}
+    inferred = library.get("method_selection") if uci_library else None
+    group_requested = primary == tabular.TOOL_ID and inferred is None and bool(_GROUP.search(question))
+    association_requested = primary == tabular.TOOL_ID and bool(inferred or _ASSOCIATION.search(question))
     verify_source = bool(library or body["evidence"] or body["knowledge_scope"] or body["source_receipt_sha256s"])
     private_gap = None
     if private and private.get("status") == "waiting":
@@ -105,8 +111,11 @@ def create(body, state, library, private=None):
     if private_gap:
         rule = None
     heading_goal = _structural_scope(base_question, source) or bool((library or {}).get("heading_collection", {}).get("unique_heading_words"))
-    pair = private_csv.pearson_pair(question, state["source_scope"].get("numeric_columns", [])) if association_requested else None
+    match_pair = uci_topic_discovery.question_pair if inferred else private_csv.pearson_pair
+    pair = match_pair(question, state["source_scope"].get("numeric_columns", [])) if association_requested else None
     pair = pair if pair and state["source_scope"]["target_column"] in pair else None
+    mixed_uci = private is not None and uci_library
+    private_passage = mixed_uci and private.get("status") == "selected"
     fixed_tabular = body["mode"] == "fixed" and primary == tabular.TOOL_ID
     checks = [primary]
     if group_requested or fixed_tabular:
@@ -118,6 +127,9 @@ def create(body, state, library, private=None):
     return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
             "scope": "govinfo_heading_and_observed_counts" if heading_goal else "captured_pearson_pair" if pair else "reviewed_research_checks",
             **({"pearson_pair": pair} if pair else {}),
+            **({"uci_public_originals": True} if mixed_uci or inferred else {}),
+            **({"method_selection": inferred} if inferred else {}),
+            **({"uci_private_passage": {key: private[key] for key in ("sha256", "locator", "selection_sha256")}} if private_passage else {}),
             **({"source_protocol": rule} if rule else {}),
             **({"private_gap": private_gap} if private_gap else {}),
             "group_requested": group_requested, "association_requested": association_requested,
@@ -139,8 +151,12 @@ def bind_private_recipe(plan, receipt, profile):
         zero_objective.bind(plan, profile)
     if project_private_csv_oks.is_screening_receipt(receipt):
         if selection["selected"] == screening.RECIPE:
-            plan.update(scope=screening.SCOPE, pearson_screening=profile["pearson_screening"],
-                        association_requested=True, group_requested=False, checks=[plan["primary"], registry.NUMERIC])
+            contract = profile["pearson_screening"]
+            checks = [plan["primary"], registry.NUMERIC]
+            if contract["comparison_basis"] == screening.COMMON_BASIS:
+                checks.append(registry.COMMON_NUMERIC)
+            plan.update(scope=screening.SCOPE, pearson_screening=contract,
+                        association_requested=True, group_requested=False, checks=checks)
         else:
             plan.update(scope="private_csv_audit_checkpoint", association_requested=False, verify_source=False,
                         checks=[plan["primary"]])
@@ -217,11 +233,24 @@ def next_check(state, record, context, receipts):
     declared = plan.get("private_passage_declaration")
     if declared and not private_passage_observation(declared, _observed_sources(state, receipts)):
         return registry.SOURCE, "cited-document-source-review", "Read the newly identified passage from the original private source."
+    if plan["scope"] == jobshop.SCOPE and not _observed_sources(state, receipts):
+        score = _completed(state, plan["primary"])
+        if score:
+            observation = next(item for item in score["observations"] if item["kind"] == "machine_availability")
+            observed = observation["values"]
+            return (registry.SOURCE, "cited-document-source-review",
+                    f"The availability check recorded {len(observed['conflicts'])} conflicts and a makespan of {observed['makespan']}. "
+                    "Read the official job routes for the resulting schedule.")
     if plan["primary"] != tabular.TOOL_ID:
         return None
     audit = _audit(state, plan)
-    if "pearson_screening" in plan and not _completed(state, registry.NUMERIC):
-        return screening.after_audit(plan, audit)
+    if contract := plan.get("pearson_screening"):
+        if not _completed(state, registry.NUMERIC):
+            return screening.after_audit(plan, audit)
+        if contract["comparison_basis"] == screening.COMMON_BASIS:
+            return registry.COMMON_NUMERIC, screening.COMMON_RECIPE, (
+                "The saved pairwise screen used different original row sets. Recompute once on the rows "
+                "complete across the target and every declared numeric comparison field.")
     if "source_protocol" in plan:
         rule = protocol.evaluate(plan["source_protocol"], _observed_sources(state, receipts), audit)
         if contract := plan.get("private_zero_objective"):
@@ -252,6 +281,8 @@ def assessment(state, record, receipts, *, partial_zero=False):
     if "observed_declaration" in plan:
         from . import workbench_observed_record_supply
         return workbench_observed_record_supply.assessment(record, _observed_sources(state, receipts))
+    if plan["scope"] == jobshop.SCOPE:
+        return jobshop.outcome(state, plan, _observed_sources(state, receipts))
     if plan["scope"] == fairlearn.SCOPE:
         return fairlearn.outcome(state, plan, _observed_sources(state, receipts))
     primary = _completed(state, plan["primary"])
@@ -264,10 +295,21 @@ def assessment(state, record, receipts, *, partial_zero=False):
         if action is None:
             return None
         observation = next(item for item in action["observations"] if item.get("kind") == "numeric_association")
-        result = screening.outcome(contract, audit, observation, primary, action)
+        if contract["comparison_basis"] == screening.COMMON_BASIS:
+            grant, budget = record["body"], state["budget"]
+            can_recompute = (registry.COMMON_NUMERIC in grant["allowed_methods"]
+                             and len(record["steps"]) < grant["max_actions"]
+                             and budget["local_tool_calls_used"] + budget["local_tool_calls_reserved"]
+                             < budget["local_tool_call_limit"]
+                             and not plan.get("private_gap"))
+            result = screening.common_assessment(contract, audit, observation, primary, action,
+                                                 _completed(state, registry.COMMON_NUMERIC), can_recompute)
+        else:
+            result = screening.outcome(contract, audit, observation, primary, action)
         if result and plan.get("private_gap"):
             result["status"] = "checkpoint"
             result["findings"]["pearson_screening"]["missing_evidence"].append(plan["private_gap"]["reason"])
+            result["findings"]["pearson_screening"]["winners"] = []
         return result
     reads = _observed_sources(state, receipts)
     declared = plan.get("private_passage_declaration")
@@ -324,6 +366,8 @@ def assessment(state, record, receipts, *, partial_zero=False):
                                    "action_id": association["id"], "citation": obs["evidence_refs"][0]}
             if requested_pair and len(pairs) == 1 and pairs[0]["n"] + pairs[0]["excluded"] == obs["summary"]["rows"]:
                 complete = True
+                if inferred := plan.get("method_selection"):
+                    findings["method_selection"] = {**inferred, "action_id": association["id"]}
     if cited:
         findings["heading"] = {"section": source["section"], "text": source["quote"], "citation": cited}
     if audit:
@@ -345,6 +389,25 @@ def assessment(state, record, receipts, *, partial_zero=False):
             return None
         findings["zero_threshold"] = result
         complete = not result["unassigned_zero_count"] and (not result["exceeds"] or result["grouped"])
+    if plan.get("uci_public_originals") or plan.get("uci_mixed_sources"):
+        expected = ((f"uci-dataset-{source['dataset_id']}-original", source["raw_sha256"], source["original_locator"]),
+                    (f"uci-dataset-{source['dataset_id']}-license", source["publication_sha256"], source["publication_locator"]))
+        findings["uci_public_originals"] = [
+            {"action_id": action["id"], "citation": ref}
+            for selection_id, source_sha, locator in expected
+            for action in reads for obs in action["observations"] if obs.get("kind") == "source_observed"
+            for ref in obs["evidence_refs"] if ref["selection_id"] == selection_id
+            and ref["source_sha256"] == source_sha and ref["locator"] == locator
+        ]
+        complete = complete and len(findings["uci_public_originals"]) == len(expected)
+    if private_passage := plan.get("uci_private_passage"):
+        observed = private_passage_observation(private_passage, reads)
+        if observed is None:
+            findings["private_gap"] = {"code": "PRIVATE_PASSAGE_UNVERIFIED", "source_sha256": private_passage["sha256"],
+                                       "reason": "The numerical result is saved. The selected private passage has not been verified."}
+            complete = False
+        else:
+            findings["uci_private_passage"] = {**observed, "selection_sha256": private_passage["selection_sha256"]}
     if plan.get("private_gap"):
         findings["private_gap"] = plan["private_gap"]
         complete = False

@@ -5,7 +5,7 @@ from binascii import Error as Base64Error
 from hashlib import sha256
 import re
 
-from . import fairlearn_hmda_catalog as fairlearn
+from . import fairlearn_hmda_catalog as fairlearn, jobshop_catalog as jobshop
 
 from . import govinfo_public_ingest as public, method_registry as registry, uci_auto_mpg as uci
 from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
@@ -48,6 +48,9 @@ def discover(catalog):
         elif isinstance(item, fairlearn.Entry):
             descriptor = {"label": "Fairlearn · Delaware HMDA 2019", "scope": {"dataset": "hmda_delaware_2019"},
                           "project_private_enabled": False, "project_private_pdf_enabled": False}
+        elif isinstance(item, jobshop.Entry):
+            descriptor = {"label": "OR-Tools · 官方最小作业车间排程", "scope": {"dataset": jobshop.ENTRY_ID},
+                          "project_private_enabled": False, "project_private_pdf_enabled": False}
         else:
             descriptor = {"label": f"GovInfo CFR {item.edition}, Title {item.title}, § {item.section}",
                           "scope": {"edition": item.edition, "title": item.title, "volume": item.volume, "section": item.section}}
@@ -70,7 +73,7 @@ def _request(body):
     if "entry_id" in body:
         identifier(body["entry_id"], "entry_id")
     if uci_topic_library.FIELD in body:
-        require(not set(body) & {"entry_id", "project_private", PUBLIC_INTAKE, topic.RETAIN}
+        require(not set(body) & {"entry_id", PUBLIC_INTAKE, topic.RETAIN}
                 and uci_directory_intake.valid_grant(body[uci_topic_library.FIELD]),
                 "INVALID_REQUEST", "Directory intake accepts its approved source and one 0–3 GET grant.")
     if PUBLIC_INTAKE in body:
@@ -117,11 +120,13 @@ def validate_metadata(value, *, request_id, question, selected):
     is_uci = receipt.get("schema_version") == uci.SCHEMA
     is_hmda = receipt.get("schema_version") == fairlearn.SCHEMA
     is_volume = receipt.get("schema_version") == volume.SCHEMA
+    is_jobshop = receipt.get("schema_version") == jobshop.SCHEMA
     source_fields = {"raw_reference", "native_packet", "original", "companion"} if is_matbench else {"source"}
     if is_volume:
         source_fields.add("heading_collection")
     if "local_query" in receipt:
-        _metadata_error(is_uci and uci.topic_roles(question) is not None and receipt["local_query"] == uci.TOPIC_QUERY)
+        _metadata_error((is_uci and uci.topic_roles(question) is not None and receipt["local_query"] == uci.TOPIC_QUERY)
+                        or (is_jobshop and jobshop.scenario(question) is not None and receipt["local_query"] == jobshop.TOPIC_QUERY))
         source_fields.add("local_query")
     acquired = PUBLIC_ACQUISITION in receipt
     if acquired:
@@ -129,7 +134,7 @@ def validate_metadata(value, *, request_id, question, selected):
         source_fields.add(PUBLIC_ACQUISITION)
     _metadata_error(set(receipt) == {"schema_version", "entry_id", "question", "oks_version", "lookup_limit_per_channel",
                     "lookup_count", "status", "reviewed_recipes", "resolution_sha256"} | source_fields)
-    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA, uci.SCHEMA, volume.SCHEMA, fairlearn.SCHEMA}
+    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA, uci.SCHEMA, volume.SCHEMA, fairlearn.SCHEMA, jobshop.SCHEMA}
                     and receipt["status"] == "ready" and type(receipt["entry_id"]) is str
                     and ("entry_id" not in request or receipt["entry_id"] == request["entry_id"])
                     and receipt["question"] == question
@@ -140,6 +145,12 @@ def validate_metadata(value, *, request_id, question, selected):
                     and fingerprint({key: item for key, item in receipt.items() if key != "resolution_sha256"}) == receipt["resolution_sha256"])
     if is_matbench:
         _validate_matbench_resolution(receipt, selected)
+    elif is_jobshop:
+        _metadata_error(private is None and not acquired and PUBLIC_INTAKE not in request
+                        and receipt["entry_id"] == jobshop.ENTRY_ID
+                        and selected["method_id"] == jobshop.adapter.TOOL_ID and selected["recipe_id"] == jobshop.RECIPES[0]
+                        and receipt["source"] == jobshop.reference(question)
+                        and selected["source_sha256"] == receipt["source"]["native_packet_sha256"])
     elif is_hmda:
         _metadata_error(private is None and not acquired and receipt["entry_id"] == fairlearn.ENTRY_ID
                         and selected["source_sha256"] == fairlearn.PACKET_SHA and selected["recipe_id"] == fairlearn.RECIPES[0])
@@ -173,6 +184,9 @@ def validate_metadata(value, *, request_id, question, selected):
                             and _sha(item["card_sha256"]) and type(item["uri"]) is str
                             and type(item["rank"]) is int and 1 <= item["rank"] <= 4 for item in recipes)
                     and tuple(row["recipe_id"] for row in recipes) == expected)
+    if is_jobshop:
+        _metadata_error(all(row["uri"] == "oks://" + jobshop.card_path(row["recipe_id"])
+                            and row["card_sha256"] == jobshop.digest(jobshop.card_bytes(row["recipe_id"])) for row in recipes))
     if is_hmda:
         _metadata_error(all(row["uri"] == "oks://" + fairlearn.card_path(row["recipe_id"])
                             and row["card_sha256"] == fairlearn.digest(fairlearn.card_bytes(row["recipe_id"])) for row in recipes))
@@ -252,6 +266,10 @@ def check_original(body, metadata):
     _metadata_error(body["request_id"] == request["request_id"] and body["question"] == request["question"]
                     and body["authorization"] == request["authorization"])
     if resolution["schema_version"] == uci_topic_library.SCHEMA:
+        if private is not None:
+            evidence = body["evidence"]
+            _check_private(evidence, metadata, public_count=2)
+            body = {**body, "evidence": {**evidence, "sources": evidence["sources"][:2], "selections": evidence["selections"][:2]}}
         uci_topic_library.check_original(body, resolution)
         return
     if matbench_library(metadata):
@@ -261,6 +279,9 @@ def check_original(body, metadata):
         else:
             _metadata_error(body["knowledge_scope"] is None)
             _check_private(body["evidence"], metadata, public_count=0)
+        return
+    if resolution["schema_version"] == jobshop.SCHEMA:
+        _metadata_error(private is None and jobshop.retained(body) == resolution["source"])
         return
     if resolution["schema_version"] == fairlearn.SCHEMA:
         _metadata_error(private is None and fairlearn.retained(body) == resolution["source"])
@@ -317,6 +338,8 @@ def _check_private(evidence, metadata, *, public_count):
 
 
 def _entry_authorized(entry, grant):
+    if isinstance(entry, jobshop.Entry):
+        return jobshop.adapter.TOOL_ID in grant["allowed_methods"] and grant["max_actions"] >= 2
     if isinstance(entry, fairlearn.Entry):
         return fairlearn.hmda.TOOL_ID in grant["allowed_methods"] and grant["max_actions"] >= 2
     if isinstance(entry, uci.Entry):
@@ -330,7 +353,7 @@ def _check_grant(native, grant, attachment):
     native.validate_grant(grant)
     allowed = grant["allowed_methods"]
     require(grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed
-            and bool({tabular.TOOL_ID, matbench.TOOL_ID, fairlearn.hmda.TOOL_ID}.intersection(allowed)), "METHOD_NOT_AUTHORIZED",
+            and bool({tabular.TOOL_ID, matbench.TOOL_ID, fairlearn.hmda.TOOL_ID, jobshop.adapter.TOOL_ID}.intersection(allowed)), "METHOD_NOT_AUTHORIZED",
             "A library study requires an authorized primary method and source read.")
     require(attachment is None or grant["max_actions"] >= 2, "METHOD_NOT_AUTHORIZED",
             "A private attachment requires the source read after the analysis.")
@@ -346,6 +369,9 @@ def start(manager, body, *, catalog, topic_revision=None, startup_catalog=None):
         attachment = None
         if "project_private" in body:
             value = body["project_private"]
+            if uci_topic_library.FIELD in body:
+                require(type(value) is dict and set(value) == {"file_name", "bytes_base64"} and not pdf_capture.is_upload(value),
+                        "INVALID_PROJECT_PRIVATE", "Use one UTF-8 text or Markdown original for automatic passage search.")
             attachment = (private_oks.collections.parse(value) if type(value) is dict and "documents" in value
                           else private_oks.parse_attachment(value))
     except ResearchError as error:
@@ -380,7 +406,10 @@ def start(manager, body, *, catalog, topic_revision=None, startup_catalog=None):
             uci_directory_intake.check_binding(manager.root, request_id, digest)
             if uci_topic_library.FIELD in body:
                 native.validate_grant(grant)
-                return uci_topic_library.start(manager, body, digest, catalog)
+                receipt, native_body = uci_topic_library.resolve(manager, body, digest, catalog)
+                if native_body is None:
+                    return receipt
+                return _start_materials(manager, native_body, public_request, digest, receipt, catalog, attachment)
             if retained:
                 _check_grant(native, grant, attachment)
                 catalog_sha = topic.catalog_identity(catalog)
@@ -413,26 +442,33 @@ def start(manager, body, *, catalog, topic_revision=None, startup_catalog=None):
         if resolved.materials is None:
             return {"schema_version": SCHEMA, "command": COMMAND, "request_id": request_id, "project_id": None,
                     "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolved.receipt}
+        if resolved.receipt["schema_version"] == jobshop.SCHEMA and (attachment is not None or PUBLIC_INTAKE in body):
+            raise native.PreflightRejected("JOBSHOP_CATALOG_SCOPE", "The approved Job Shop study uses its locally saved public original.")
         if resolved.receipt["schema_version"] == fairlearn.SCHEMA and attachment is not None:
             raise native.PreflightRejected("PROJECT_PRIVATE_SCOPE", "This catalog study accepts its two fixed public aggregate originals.")
-        metadata = {"request": public_request, "request_sha256": digest, "resolution": resolved.receipt}
-        native_body = resolved.start_body(request_id, body["authorization"])
-        private_options = {}
-        if attachment is not None:
-            try:
-                require(resolved.receipt["entry_id"] != private_oks.SOURCE_ID, "INVALID_PROJECT_PRIVATE", "Conflicting source identity.")
-                capture = private_oks.capture(catalog, attachment, body["question"])
-            except (OSError, ResearchError) as error:
-                return {"schema_version": SCHEMA, "command": COMMAND, "request_id": request_id, "project_id": None,
-                        "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolved.receipt,
-                        "private_source": {"scope": "project_private", "status": "waiting",
-                                           "code": getattr(error, "code", "PROJECT_PRIVATE_CAPTURE_FAILED")}}
-            if capture.receipt.get("status") != "waiting":
-                source, selection = (capture.selected or attachment).evidence()
-                original = native_body["evidence"] or {"sources": [], "selections": [], "remaining_questions": []}
-                native_body = {**native_body, "knowledge_scope": None, "evidence": {**original,
-                              "sources": [*original["sources"], source], "selections": [*original["selections"], selection]}}
-            metadata["private_source"] = capture.receipt
-            private_options["private_assets"] = capture
-        return manager._start_research(native_body, library=metadata, **private_options,
-                                       writer_held=True, matbench_assets=resolved.matbench_assets)
+        native_body = resolved.start_body(request_id, grant)
+        return _start_materials(manager, native_body, public_request, digest, resolved.receipt, catalog, attachment,
+                                matbench_assets=resolved.matbench_assets)
+
+
+def _start_materials(manager, native_body, public_request, digest, resolution, catalog, attachment, *, matbench_assets=None):
+    metadata = {"request": public_request, "request_sha256": digest, "resolution": resolution}
+    private_options = {}
+    if attachment is not None:
+        try:
+            require(resolution["entry_id"] != private_oks.SOURCE_ID, "INVALID_PROJECT_PRIVATE", "Conflicting source identity.")
+            capture = private_oks.capture(catalog, attachment, native_body["question"])
+        except (OSError, ResearchError) as error:
+            return {"schema_version": SCHEMA, "command": COMMAND, "request_id": native_body["request_id"], "project_id": None,
+                    "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolution,
+                    "private_source": {"scope": "project_private", "status": "waiting",
+                                       "code": getattr(error, "code", "PROJECT_PRIVATE_CAPTURE_FAILED")}}
+        if capture.receipt.get("status") != "waiting":
+            source, selection = (capture.selected or attachment).evidence()
+            original = native_body["evidence"] or {"sources": [], "selections": [], "remaining_questions": []}
+            native_body = {**native_body, "knowledge_scope": None, "evidence": {**original,
+                          "sources": [*original["sources"], source], "selections": [*original["selections"], selection]}}
+        metadata["private_source"] = capture.receipt
+        private_options["private_assets"] = capture
+    return manager._start_research(native_body, library=metadata, **private_options,
+                                   writer_held=True, matbench_assets=matbench_assets)
