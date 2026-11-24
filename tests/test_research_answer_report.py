@@ -36,3 +36,18 @@ def test_conditional_pearson_cover_reports_branch_and_preserves_undefined_result
     assert "条件未触发，工作台执行了 Pearson 相关分析" in text
     assert text.count("样本 Pearson r") == 1
     assert "无法计算（比较字段在可用样本中为常量）" in text
+
+def test_conditional_group_cover_shows_saved_counts_and_marks_truncation():
+    for counts, grouped_total, affected, expected in (
+        ([2, 1, 1], 4, 3, "各分组的记录数为 2、1、1。"),
+        ([3, 2, 2, 1, 1], 10, 6, "仅展示 5/6 个分组的记录数为 3、2、2、1、1。"),
+    ):
+        outcome = conditional_outcome("data.grouped-quality-profile", {"zero": grouped_total})
+        outcome["findings"]["conditional_quality"].update(
+            concentration={"zero": {"total": grouped_total, "affected_groups": affected, "top_groups": [
+                {"count": count, "group_id": f"private-label-{index}"} for index, count in enumerate(counts)]}},
+            ungrouped_counts={"zero": 0})
+        rows, _ = _findings({}, outcome)
+        text = "\n".join(rows)
+        assert expected in text
+        assert "private-label-" not in text

@@ -123,7 +123,17 @@ def _conditional_quality(outcome):
                 or not 0 <= unassigned <= count or not 0 <= affected <= count - unassigned
                 or entry.get("total") != count - unassigned):
             return []
-        rows.append(f"{events[event]}记录涉及 {affected} 个已记录分组，另有 {unassigned} 条缺少分组值。")
+        line = f"{events[event]}记录涉及 {affected} 个已记录分组，另有 {unassigned} 条缺少分组值。"
+        top = entry.get("top_groups")
+        if type(top) is list and 0 < len(top) <= min(5, affected):
+            displayed = [group.get("count") if type(group) is dict else None for group in top]
+            if all(type(value) is int and value > 0 for value in displayed):
+                omitted = affected - len(displayed)
+                remaining = count - unassigned - sum(displayed)
+                if (omitted == 0 and remaining == 0) or (omitted > 0 and remaining >= omitted):
+                    label = f"仅展示 {len(displayed)}/{affected} 个分组" if omitted else "各分组"
+                    line += f"{label}的记录数为 " + "、".join(map(str, displayed)) + "。"
+        rows.append(line)
     return rows
 
 

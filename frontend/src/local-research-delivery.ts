@@ -20,14 +20,26 @@ const conditionLabels: Record<string, string> = { empty: "空值", declared_miss
 function showStatistics(container: HTMLElement, findings: Obj, stopCode: unknown): void {
   const conditional = object(findings.conditional_quality);
   const counts = object(conditional.observed_counts), concentration = object(conditional.concentration);
+  const ungrouped = object(conditional.ungrouped_counts);
   if (typeof conditional.column === "string" && typeof conditional.group_column === "string" && typeof conditional.action_id === "string") {
     const grouped = conditional.selected_method_id === "data.grouped-quality-profile";
     const pearsonSelected = conditional.selected_method_id === "data.numeric-association";
     const observations: string[] = [];
     for (const [kind, label] of Object.entries(conditionLabels)) {
-      const count = counts[kind], groups = object(concentration[kind]).affected_groups;
+      const count = counts[kind], detail = object(concentration[kind]), groups = detail.affected_groups;
       if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) continue;
-      observations.push(label + " " + count + " 个" + (grouped && typeof groups === "number" && count > 0 ? "，涉及 " + groups + " 个分组" : ""));
+      let display = label + " " + count + " 个";
+      if (grouped && count > 0 && typeof groups === "number" && Number.isSafeInteger(groups) && groups > 0) {
+        display += "，涉及 " + groups + " 个分组";
+        const saved = Array.isArray(detail.top_groups) ? detail.top_groups.map(row => object(row).count) : [];
+        if (saved.length && saved.length <= groups && saved.every((value): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0)
+            && saved.reduce((total, value) => total + value, 0) <= count)
+          display += "（" + (saved.length < groups ? "前 " + saved.length + " 组" : "各组") + "计数 " + saved.join("、") + "）";
+      }
+      const unassigned = ungrouped[kind];
+      if (grouped && typeof unassigned === "number" && Number.isSafeInteger(unassigned) && unassigned > 0 && unassigned <= count)
+        display += "，其中 " + unassigned + " 条缺少分组值";
+      observations.push(display);
     }
     if (observations.length && (grouped || pearsonSelected))
       container.append(el("p", "recipe-batch-observation", "审计记录 " + conditional.column + " 的" + observations.join("、")
