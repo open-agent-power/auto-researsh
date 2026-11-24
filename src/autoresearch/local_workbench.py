@@ -4043,7 +4043,8 @@ class LocalWorkbench:
                             _, original_start = research_start._load(con, accepted_start["adaptive_request_id"], linked=True)
                             library = original_start.get("library")
                         resolution = (library or {}).get("resolution") or {}
-                        if (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)
+                        if (body["max_actions"] > 2 or (library is None and recipe_batch.study_plan.conditional_quality(body, state))
+                                or recipe_batch.experiment.is_active(state)
                                 or private_oks.is_private_project(con, state["id"])
                                 or (deferred_matbench is not None and body["mode"] == "adaptive")
                                 or resolution.get("schema_version") in (research_library.volume.SCHEMA, research_library.fairlearn.SCHEMA, research_library.jobshop.SCHEMA)):

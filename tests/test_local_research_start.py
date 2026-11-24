@@ -253,6 +253,46 @@ class LocalResearchStartTests(unittest.TestCase):
         replay = self.post("research-start-resume", {"request_id": body["request_id"]})
         self.assertEqual(replay, {**result, "replayed": True})
 
+    def test_two_action_conditional_study_runs_only_the_audit_selected_method(self):
+        packet, _ = self.capture("id,batch,x,y\na,G,NA,1\nb,G,1,2\nc,H,2,4\nd,H,3,6\n")
+        raw = canonical(packet).encode()
+        group = "data.grouped-quality-profile"
+        association = "data.numeric-association"
+        for condition, expected, counts in (
+            ("x values are missing", group, {"empty": 0, "declared_missing": 1}),
+            ("zero x values occur", association, {"zero": 0}),
+        ):
+            with self.subTest(condition=condition):
+                body = self.body(f"conditional-{expected}", raw=raw, with_evidence=False)
+                body.update(question=f"Are x and y associated in this captured table? If {condition}, "
+                                     "profile groups. Otherwise estimate their Pearson correlation.",
+                            knowledge_scope=None)
+                body["authorization"].update(max_tool_calls=2, max_evidence_reads=0,
+                                             allowed_methods=[tabular.TOOL_ID, group, association])
+                result = self.post("research-start", body)
+                batch = result["batch"]
+                self.assertEqual([step["method_id"] for step in batch["steps"]], [tabular.TOOL_ID, expected])
+                self.assertEqual(batch["usage"], {"local_tool_calls": 2, "evidence_reads": 0})
+                self.assertEqual(batch["stop"]["code"], "RESEARCH_OBJECTIVE_MET")
+                observed = batch["outcome"]["findings"]["conditional_quality"]
+                self.assertEqual(observed["observed_counts"], counts)
+                self.assertEqual(observed["selected_method_id"], expected)
+                self.assertEqual(observed["action_id"], batch["steps"][1]["response"]["result"]["child"]["id"])
+                self.assertEqual(self.post("research-start-resume", {"request_id": body["request_id"]}),
+                                 {**result, "replayed": True})
+
+    def test_conditional_study_does_not_certify_an_unbound_population(self):
+        body = self.body("conditional-unbound", with_evidence=False)
+        body.update(question="Are x and y associated in cases from Japan after weighting? "
+                             "If zero x values occur, profile groups. Otherwise estimate their Pearson correlation.",
+                    knowledge_scope=None)
+        body["authorization"].update(max_tool_calls=2, max_evidence_reads=0, allowed_methods=[
+            tabular.TOOL_ID, "data.grouped-quality-profile", "data.numeric-association"])
+        batch = self.post("research-start", body)["batch"]
+        self.assertNotIn("conditional_quality", batch.get("research_plan") or {})
+        self.assertNotIn("conditional_quality", (batch.get("outcome") or {}).get("findings", {}))
+        self.assertNotEqual(batch["stop"]["code"], "RESEARCH_OBJECTIVE_MET")
+
     def test_missing_evidence_stop_can_be_compared_with_one_fixed_companion(self):
         body = self.body("missing", with_evidence=False)
         body["authorization"]["max_tool_calls"] = 2

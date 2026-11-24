@@ -15,8 +15,24 @@ const splitNames: Record<string, string> = { random_cv: "随机划分", group_cv
 const pearsonReasons: Record<string, string> = {
   insufficient_pairs: "有效数值配对不足", constant_both: "两个字段均为常量", constant_predictor: "特征列为常量", constant_target: "目标列为常量",
 };
+const conditionLabels: Record<string, string> = { empty: "空值", declared_missing: "标记缺失值", zero: "零值" };
 
 function showStatistics(container: HTMLElement, findings: Obj, stopCode: unknown): void {
+  const conditional = object(findings.conditional_quality);
+  const counts = object(conditional.observed_counts), concentration = object(conditional.concentration);
+  if (typeof conditional.column === "string" && typeof conditional.group_column === "string" && typeof conditional.action_id === "string") {
+    const grouped = conditional.selected_method_id === "data.grouped-quality-profile";
+    const pearsonSelected = conditional.selected_method_id === "data.numeric-association";
+    const observations: string[] = [];
+    for (const [kind, label] of Object.entries(conditionLabels)) {
+      const count = counts[kind], groups = object(concentration[kind]).affected_groups;
+      if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) continue;
+      observations.push(label + " " + count + " 个" + (grouped && typeof groups === "number" && count > 0 ? "，涉及 " + groups + " 个分组" : ""));
+    }
+    if (observations.length && (grouped || pearsonSelected))
+      container.append(el("p", "recipe-batch-observation", "审计记录 " + conditional.column + " 的" + observations.join("、")
+        + (grouped ? "。按 " + conditional.group_column + " 核查分布。" : "。按课题条件计算 Pearson 相关。")));
+  }
   const pearson = object(findings.pearson), rows = Array.isArray(pearson.overall) ? pearson.overall.map(object) : [];
   for (const row of rows) {
     if (typeof row.predictor !== "string" || typeof pearson.target !== "string" || typeof row.n !== "number" || typeof row.excluded !== "number") continue;

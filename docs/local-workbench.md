@@ -553,6 +553,8 @@ Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py pro
 
 原件上限为 128 KiB、16 个物理页，选区文本上限为 16 KiB。本机解析加密 PDF 或没有可用文本层时会给出停点。工作台保留完整原件哈希及已选页的文本哈希。所属项目激活后，`GET /api/local-workbench/research-start/<原请求 ID>/private-original` 下载相同 PDF 字节。私密原件和页索引留在项目范围内，公开资料库和公共下载范围沿用原授权。
 
+封存表格声明一个分组列和两个数值列时，可以用明确的英文条件指定下一步，例如 `If x values are missing, profile groups. Otherwise estimate their Pearson correlation.` 工作台先审计指定数值列，再从分组核查和 Pearson 相关中执行命中的一项。回执保存审计计数和所选动作，执行受原工具和行动额度约束。
+
 ### 同原件和额度的固定对照
 
 `POST /api/local-workbench/research-start-compare` 接收新 `request_id` 与收据已封存的 `adaptive_request_id`。这一步是单独确认的本机授权，会创建一个固定流程伴随项目。服务从原受理记录读取同一问题、原包、证据、工具与额度，在派发前核对两个项目的比较摘要。原项目的执行记录和用量继续保留。通过 UCI 公开目录找到的无分组数值对依次做表格质量核查、Pearson 相关和 UCI 原件核对。每一步都受原授权和额度限制。

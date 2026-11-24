@@ -65,10 +65,55 @@ def _structural_scope(question, source):
                 (len(clauses) == 1 or (len(clauses) == 2 and _GROUP_CLAUSE.fullmatch(clauses[1]))))
 
 
+_CONDITIONAL_QUALITY = re.compile(
+    r"(?:(?P<intro>[^.?!;]+)\?\s*)?if (?P<condition>[^,.!?;]+),\s*"
+    r"(?P<group>[^.?!;,]+)[.;,]\s*otherwise (?P<association>[^.?!;]+)[.?!]?", re.I)
+
+
+def conditional_quality(body, state):
+    """Recognize the explicit, exclusive branches that the captured schema can answer."""
+    scope = state["source_scope"]
+    columns = scope.get("numeric_columns", [])
+    groups = scope.get("group_columns", [])
+    if (body["mode"] != "adaptive" or body.get("max_actions", 0) < 2 or registry.primary_id(state) != tabular.TOOL_ID
+            or body.get("evidence") or body.get("knowledge_scope") or body.get("source_receipt_sha256s")
+            or len(columns) != 2 or len(groups) != 1 or scope.get("target_column") not in columns):
+        return None
+    match = _CONDITIONAL_QUALITY.fullmatch(body["question"].strip())
+    if match is None:
+        return None
+    condition, group, association = (private_csv._key(match[key]) for key in ("condition", "group", "association"))
+    first, second = map(private_csv._key, columns)
+    if intro := match["intro"]:
+        pair = rf"(?:{re.escape(first)} and {re.escape(second)}|{re.escape(second)} and {re.escape(first)})"
+        if not re.fullmatch(rf"are {pair} associated(?: in this (?:captured |sealed )?table)?", private_csv._key(intro)):
+            return None
+    if not re.fullmatch(r"(?:estimate|calculate|compute|report) (?:their |the )?(?:pearson (?:correlation(?: coefficient)?|r)|association)", association):
+        return None
+    group_name = re.escape(private_csv._key(groups[0]))
+    for column in columns:
+        field = re.escape(private_csv._key(column))
+        if re.fullmatch(rf"(?:{field} values are missing|missing {field}(?: values)?(?: occur)?)", condition):
+            event, kinds = "missing", ["empty", "declared_missing"]
+        elif re.fullmatch(rf"(?:zero {field}(?: values)?(?: occur)?|{field} values are zero)", condition):
+            event, kinds = "zero", ["zero"]
+        else:
+            continue
+        if re.fullmatch(rf"(?:profile groups|(?:first )?investigate how the {event} values concentrate by {group_name} groups)", group):
+            return {"column": column, "group_column": groups[0], "events": kinds, "pair": columns}
+    return None
+
+
 def create(body, state, library, private=None):
     question = body["question"]
     primary = registry.primary_id(state)
     source = (library or {}).get("source")
+    if library is None and private is None and (conditional := conditional_quality(body, state)):
+        return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
+                "scope": "conditional_group_or_pearson", "conditional_quality": conditional,
+                "pearson_pair": conditional["pair"], "checks": [primary, grouped.TOOL_ID, registry.NUMERIC],
+                "group_requested": False, "verify_source": False, "catalog_source": None,
+                "source_snapshot_sha256": state["source_snapshot_sha256"]}
     if (library or {}).get("schema_version") == fairlearn.SCHEMA:
         objective = fairlearn.bounded.objective(question) if not private else None
         return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
@@ -221,6 +266,14 @@ def _has_group_event(audit, question):
     return any(col["counts"].get(kind, 0) > 0 for col in (named or columns) for kind in kinds)
 
 
+def _conditional_branch(plan, audit):
+    condition = plan["conditional_quality"]
+    counts = next(column["counts"] for column in audit["profile"]["numeric_columns"] if column["name"] == condition["column"])
+    matched = {event: counts[event] for event in condition["events"]}
+    method = grouped.TOOL_ID if any(matched.values()) else registry.NUMERIC
+    return method, matched
+
+
 def _observed_sources(state, receipts):
     return [a for a in state["evidence_actions"] if a["status"] == "completed" and a["receipt_snapshot_sha256"] in receipts]
 
@@ -252,6 +305,11 @@ def next_check(state, record, context, receipts):
     if plan["primary"] != tabular.TOOL_ID:
         return None
     audit = _audit(state, plan)
+    if "conditional_quality" in plan:
+        method, counts = _conditional_branch(plan, audit)
+        if method == grouped.TOOL_ID:
+            return method, "tabular-group-first", f"The audit recorded {sum(counts.values())} matching values. Check their groups."
+        return method, "tabular-numeric-association", "The audit found no values matching the condition. Calculate Pearson correlation."
     if contract := plan.get("pearson_screening"):
         if not _completed(state, registry.NUMERIC):
             return screening.after_audit(plan, audit)
@@ -329,18 +387,20 @@ def assessment(state, record, receipts, *, partial_zero=False):
     rule = protocol.evaluate(plan["source_protocol"], reads, audit) if "source_protocol" in plan else None
     if rule and rule["status"] != "evaluated":
         return None
+    conditional = plan.get("conditional_quality")
+    selected_method, matched_counts = _conditional_branch(plan, audit) if conditional else (None, {})
     fixed_group = record["body"]["mode"] == "fixed" and grouped.TOOL_ID in plan["checks"]
     zero_contract = plan.get("private_zero_objective")
     grouped_rule = rule and rule["group_check_required"] and (
         not zero_contract or state["source_scope"]["group_columns"] == [zero_contract["group_column"]])
-    if fixed_group or (plan["group_requested"] and _has_group_event(audit, plan["question"])) or grouped_rule:
+    if selected_method == grouped.TOOL_ID or fixed_group or (plan["group_requested"] and _has_group_event(audit, plan["question"])) or grouped_rule:
         result = _completed(state, grouped.TOOL_ID)
         if result is None:
-            if not partial_zero:
+            if conditional or not partial_zero:
                 return None
         else:
             checked.append(result)
-    if registry.NUMERIC in plan["checks"]:
+    if registry.NUMERIC in plan["checks"] and selected_method != grouped.TOOL_ID:
         result = _completed(state, registry.NUMERIC)
         if result is None:
             return None
@@ -376,6 +436,20 @@ def assessment(state, record, receipts, *, partial_zero=False):
                 complete = True
                 if inferred := plan.get("method_selection"):
                     findings["method_selection"] = {**inferred, "action_id": association["id"]}
+    if conditional:
+        selected = _completed(state, selected_method)
+        outcome = {"column": conditional["column"], "group_column": conditional["group_column"],
+                   "observed_counts": matched_counts, "selected_method_id": selected_method, "action_id": selected["id"]}
+        if selected_method == grouped.TOOL_ID:
+            obs = selected["observations"][0]
+            column = next(item for item in obs["summary"]["numeric_columns"] if item["name"] == conditional["column"])
+            outcome["concentration"] = {event: column["concentration"][event] for event in matched_counts}
+            outcome["ungrouped_counts"] = {event: column["incomplete_group_totals"][event] for event in matched_counts}
+            complete = all(column["totals"][event] == count and outcome["ungrouped_counts"][event] == 0
+                           for event, count in matched_counts.items())
+        else:
+            complete = complete and findings["pearson"]["overall"][0]["pearson_r"] is not None
+        findings["conditional_quality"] = outcome
     if cited:
         findings["heading"] = {"section": source["section"], "text": source["quote"], "citation": cited}
     if audit:

@@ -6,6 +6,7 @@ from math import isfinite
 import re
 
 from . import fairlearn_holdout_objective as holdout
+from . import grouped_quality_adapter as grouped, method_registry as registry
 from .contracts import canonical
 from .research_project import require
 
@@ -90,6 +91,42 @@ def _pearson(finding):
     return lines
 
 
+def _conditional_quality(outcome):
+    if outcome.get("scope") != "conditional_group_or_pearson":
+        return []
+    finding = (outcome.get("findings") or {}).get("conditional_quality")
+    if type(finding) is not dict or finding.get("action_id") not in outcome.get("action_ids", []):
+        return []
+    field, dimension = finding.get("column"), finding.get("group_column")
+    counts, method = finding.get("observed_counts"), finding.get("selected_method_id")
+    if (type(field) is not str or not field or type(dimension) is not str or not dimension
+            or type(counts) is not dict or set(counts) not in ({"zero"}, {"empty", "declared_missing"})
+            or any(type(value) is not int or value < 0 for value in counts.values())):
+        return []
+    events = {"zero": "零值", "empty": "空白", "declared_missing": "声明缺失"}
+    observed = "、".join(f"{label} {counts[event]} 条" for event, label in events.items() if event in counts)
+    if method == registry.NUMERIC and not any(counts.values()):
+        return [f"审计在 {field} 中记录了{observed}。条件未触发，工作台执行了 Pearson 相关分析。"]
+    if method != grouped.TOOL_ID or not any(counts.values()):
+        return []
+    concentration, ungrouped = finding.get("concentration"), finding.get("ungrouped_counts")
+    if (type(concentration) is not dict or type(ungrouped) is not dict
+            or set(concentration) != set(counts) or set(ungrouped) != set(counts)):
+        return []
+    rows = [f"审计在 {field} 中记录了{observed}。条件触发，工作台按 {dimension} 执行了分组核查。"]
+    for event, count in counts.items():
+        if not count:
+            continue
+        entry, unassigned = concentration[event], ungrouped[event]
+        affected = entry.get("affected_groups") if type(entry) is dict else None
+        if (type(affected) is not int or type(unassigned) is not int
+                or not 0 <= unassigned <= count or not 0 <= affected <= count - unassigned
+                or entry.get("total") != count - unassigned):
+            return []
+        rows.append(f"{events[event]}记录涉及 {affected} 个已记录分组，另有 {unassigned} 条缺少分组值。")
+    return rows
+
+
 def _screening(finding):
     if not finding:
         return []
@@ -125,6 +162,8 @@ def _findings(report, outcome):
     method = findings.get("method_selection") or {}
     if method.get("basis") == "sample_linear_association" and method.get("statistic") == "pearson_r":
         rows.append("工作台根据课题中的样本线性关联目标，选择了 Pearson r。")
+    conditional = _conditional_quality(outcome)
+    rows.extend(conditional)
     rows.extend(_pearson(findings.get("pearson")))
     rows.extend(_screening(findings.get("pearson_screening")))
     new = findings.get("hmda_held_out")
@@ -218,7 +257,7 @@ def _findings(report, outcome):
             rows.append(f"核对了 {total} 条记录。零值计数按全部记录计算，{data}。")
         else:
             rows.append(f"核对了 {total} 条记录。")
-    grouped = findings.get("grouped_zeros") or {}
+    grouped = {} if conditional else (findings.get("grouped_zeros") or {})
     fields = [rule["field"]] if rule and rule.get("field") in grouped else list(grouped)[:1]
     for field in fields:
         entry = grouped[field]
