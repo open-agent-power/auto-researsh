@@ -29,3 +29,13 @@ docker buildx imagetools inspect --raw \
 ```
 
 完整候选文件名、发行哈希、元数据哈希和筛选结果保存在 `/workspace/scratch/p4-arm64-dependency-audit/verification/pypi-arm64.json`，SHA-256 为 `7913dfb4e42fdd66e94f607f304ca197fac390ddd3aceb3b394ae56a6f002be1`。同目录保存基础镜像索引、ARM64 配置和本机架构观察。没有拉取新镜像或运行 ARM64 容器。
+
+## 11 月 24 日本机模拟实跑
+
+在同一 x86_64 云电脑上，用 Debian 已核验的 QEMU 7.2.22 运行来自官网 OCI 子镜像的 AArch64 CPython 3.12.16。匹配四层的下载摘要和解压摘要，原生 `_sqlite3`、`_hashlib`、NumPy 2.5.4、SciPy 1.18.1 和 scikit-learn 1.9.1 的 AArch64 扩展均实际加载。验证了 SQLite 查询、SHA-256、BLAS 点积和哈希调用。59 个已审 pin 按发行哈希实际安装，再装入应用 `d932304` 的相同 wheel。所有验证项目都在独立临时目录，识别依赖和回路未消耗拟合或付费模型。
+
+原锁支撑 SDK 进程开始监听。另走 UCI 安装路径时，旧包因传递导入缺 `h5py` 停止，原错误留存。官方已有 pin `h5py==3.16.0` 的 AArch64 wheel 为 5,198,852 字节，SHA-256 为 `ff24039e2573297787c3063df64b60aab0591980ac898329a08b0320e0cf2527`。离线补上该 pin 后，真实 ARM 版解析器通过中英文样本线性提问、变量校验及因果和非线性负例。修正同步到运行锁。
+
+锁修正后，以同一实际安装运行两次 AgentArts SDK 0.1.8 进程。两个 `/ping` 均正常，按相同请求创建或重放同一个本地 Matbench campaign，并读回同样的状态。两个进程的传输 ID 不同，应用记录和 SQLite SHA `3cc92685473cc47dea7897b2eab2b2456ef01df865421b3bc0e9551936e0d75e` 完全一致。仅使用本机回环，共零次拟合、零次云平台调用。真实原生 ARM64 构建器、完整 Docker 构建、SWR 推送、AgentArts 在线调用与 Trace 仍待验。 [现行锁](../../../agentarts/requirements-runtime.lock)
+
+本机执行、原失败、原生扩展及双进程回执归档于云电脑 `/workspace/scratch/auto-research-live-20261124/evidence/arm64-emulated-d932304.tar.xz`，SHA-256 为 `0975343295a141642f30d17054668e5cba09cc865fd3beb3f6c0c8188939c1e6`。
