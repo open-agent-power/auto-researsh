@@ -5,6 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
+import unicodedata
 from xml.etree import ElementTree
 
 from . import govinfo_public_ingest as public
@@ -26,6 +27,8 @@ METHODS = {
 
 def requested_section(question):
     """An automatically selected title needs both a public corpus and a single unambiguous coordinate."""
+    if _TITLE_INTENT.fullmatch(_tidy_question(_PUBLIC_CONTEXT.sub(" ", question))):
+        return None  # Coordinates inside title wording are not the section being requested.
     if not re.search(r"\b(?:title\s*17|17\s*c\.?\s*f\.?\s*r\.?)\b|(?:CFR\s*)?第\s*17\s*篇", question, re.I):
         return None
     if not re.search(r"\b(?:heading|reserved)\b|标题|保留", question, re.I):
@@ -62,37 +65,105 @@ _TITLE_INTENT = re.compile(
 _CONTAINS_HEADING = re.compile(r"(?:mentions|contains|提到|包含|含有)$", re.I)
 
 
-def requested_heading(question, *, with_rule=False):
-    """A question asks where wording appears in headings, without knowing any section number."""
-    remaining, count = _PUBLIC_CONTEXT.subn(" ", question)
-    if count != 1 or COORD.search(remaining):
+_QUOTES = (("“", "”"), ('"', '"'), ("‘", "’"), ("'", "'"), ("「", "」"), ("『", "』"))
+_QUOTE_VARIANTS = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'"})
+_QUOTED_TITLE = "\x00"
+
+
+def _tidy_question(question):
+    return " ".join(question.strip(" ,，。?.？").split()).strip(" ,，")
+
+
+def _title_intent(question):
+    outside, count = _PUBLIC_CONTEXT.subn(" ", question)
+    if count != 1 or COORD.search(outside):
         return None
-    remaining = " ".join(remaining.strip(" ,，。?.？").split())
-    match = _TITLE_INTENT.fullmatch(remaining.strip(" ,，"))
+    return _TITLE_INTENT.fullmatch(_tidy_question(outside))
+
+
+def _intent_parts(match):
+    phrase = match["english_title"] or match["chinese_title"]
+    intent = match["english_intent"] or match["chinese_intent"]
+    return phrase, "contains" if _CONTAINS_HEADING.search(intent) else "exact"
+
+
+def _literal_title(text):
+    normalized = unicodedata.normalize("NFKC", text).translate(_QUOTE_VARIANTS).casefold()
+    return " ".join(normalized.split()).removesuffix(".").rstrip()
+
+
+def _quote_bounds(question, left, right):
+    start = question.find(left)
+    if start < 0:
+        return None
+    depth = 1
+    for index in range(start + 1, len(question)):
+        char = question[index]
+        if char == right:
+            if right in ("'", "’") and question[index-1].isalnum() and question[index+1:index+2].isalnum():
+                continue  # An apostrophe within a word belongs to the title.
+            depth -= 1
+            if depth == 0:
+                return start, index
+        elif char == left:
+            depth += 1
+    return None
+
+
+def _heading_request(question):
+    if _QUOTED_TITLE in question:
+        return None
+    for left, right in _QUOTES:
+        span = _quote_bounds(question, left, right)
+        if span is None:
+            continue
+        start, end = span
+        match = _title_intent(question[:start] + _QUOTED_TITLE + question[end+1:])
+        if match is None:
+            continue
+        phrase, rule = _intent_parts(match)
+        if phrase != _QUOTED_TITLE:
+            continue
+        title = question[start+1:end].strip()
+        if 1 <= len(title) <= 256 and title.isprintable() and any(char.isalnum() for char in title):
+            return _literal_title(title), rule, "literal"
+        return None
+    match = _title_intent(question)
     if match is None:
         return None
-    phrase = (match["english_title"] or match["chinese_title"]).strip().strip('"“”‘’').strip(" .")
-    # Match published English headings. Neither freely generated terms nor private attachments go into public GETs.
+    phrase, rule = _intent_parts(match)
+    phrase = phrase.strip().strip(" .")
+    if phrase.startswith(tuple(left for left, _ in _QUOTES)):
+        return None
     if not re.fullmatch(r"[A-Za-z][A-Za-z ,’'&/-]{2,149}", phrase) or re.search(r"\b(?:and (?:does|do|what|why|how|who|when|where|which|whether|is|are|can|must|will)|is this|explain)\b", phrase, re.I):
         return None
-    words = " ".join(re.findall(r"[a-z]+", phrase.lower()))
-    if with_rule:
-        intent = match["english_intent"] or match["chinese_intent"]
-        return words, "contains" if _CONTAINS_HEADING.search(intent) else "exact"
-    return words
+    return _word_sequence(phrase), rule, "words"
 
 
-def _title_words(quote):
+def requested_heading(question, *, with_rule=False):
+    """Interpret a title lookup within one corpus, allowing literal punctuation only inside a complete quotation."""
+    parsed = _heading_request(question)
+    return (parsed[:2] if with_rule else parsed[0]) if parsed else None
+
+
+def _word_sequence(text, *, legacy=False):
+    return " ".join(re.findall(r"[a-z]+" if legacy else r"[a-z0-9]+", text.lower()))
+
+
+def _title_text(quote, normalization):
     title = quote.split(" ", 3)[-1]
-    return " ".join(re.findall(r"[a-z]+", title.lower()))
+    if normalization == "literal":
+        return _literal_title(title)
+    return _word_sequence(title, legacy=normalization == "legacy")
 
 
 def _matches_title(phrase, title, rule):
-    return title == phrase if rule == "exact" else f" {phrase} " in f" {title} "
+    return title == phrase if rule == "exact" else bool(re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", title))
 
 
-def _matching_headings(phrase, headings, *, rule):
-    return [number for number, raw in headings.items() if _matches_title(phrase, _title_words(raw.decode()), rule)]
+def _matching_headings(phrase, headings, *, rule, normalization="words"):
+    return [number for number, raw in headings.items() if _matches_title(phrase, _title_text(raw.decode(), normalization), rule)]
+
 
 def key(section):
     return "cfr17s" + section.replace(".", "p")
@@ -161,7 +232,7 @@ def resolve(catalog, base, section, request, public_intake, *, heading=None):
     receipt = {**request, "schema_version": SCHEMA, "entry_id": entry_id}
     recall = None
     try:
-        title_query = requested_heading(request["question"], with_rule=True) if heading is not None else None
+        title_query = _heading_request(request["question"]) if heading is not None else None
         require((section is not None and requested_section(request["question"]) == section)
                 or (title_query is not None and title_query[0] == heading), "OKS_QUESTION_SCOPE_MISMATCH",
                 "The requested coordinate is outside this volume.")
@@ -181,7 +252,7 @@ def resolve(catalog, base, section, request, public_intake, *, heading=None):
         first_uris = []
         if heading is not None:
             first_uris = [hit.get("uri") for hit in recall["episodic"] if hit.get("type") == "raw"]
-            matching = _matching_headings(heading, headings, rule=title_query[1])
+            matching = _matching_headings(heading, headings, rule=title_query[1], normalization=title_query[2])
             if len(matching) != 1:
                 candidates = [{"section": number, "heading": headings[number].decode().rstrip()} for number in matching[:8]]
                 code = "GOVINFO_HEADING_AMBIGUOUS" if matching else "GOVINFO_HEADING_NOT_FOUND"
@@ -205,7 +276,8 @@ def resolve(catalog, base, section, request, public_intake, *, heading=None):
         entry = replace(base, section=section, raw_path=path, raw_sha256=sha256(raw).hexdigest(), recipe_cards=tuple(cards))
         receipt["heading_collection"] = {"count": COUNT, "section": section, "raw_rank": hits[0]["rank"]}
         if heading is not None:
-            receipt["heading_collection"].update(unique_heading_words=heading, initial_raw_uris=first_uris, matching_rule=title_query[1])
+            receipt["heading_collection"].update(unique_heading_words=heading, initial_raw_uris=first_uris,
+                                                matching_rule=title_query[1], title_normalization=title_query[2])
         return catalog._govinfo_result(entry, receipt, recall, raw, quote, packet, refs, hits[0]["uri"])
     except (OSError, ValueError, ResearchError) as error:
         return Resolution({**receipt, "status": "waiting", "code": getattr(error, "code", "OKS_ENTRY_UNAVAILABLE")}, raw_recall=recall)
@@ -217,24 +289,29 @@ def valid_selection(receipt):
     coordinate_fields = {"count", "section", "raw_rank"}
     heading_fields = coordinate_fields | {"unique_heading_words", "initial_raw_uris"}
     if not (isinstance(source, dict) and isinstance(selected, dict)
-            and set(selected) in (coordinate_fields, heading_fields, heading_fields | {"matching_rule"})
+            and set(selected) in (coordinate_fields, heading_fields, heading_fields | {"matching_rule"},
+                                  heading_fields | {"matching_rule", "title_normalization"})
             and selected["count"] == COUNT
             and type(selected["raw_rank"]) is int and 1 <= selected["raw_rank"] <= 4
             and isinstance(source.get("section"), str) and SECTION.fullmatch(source["section"])):
         return False
     section = source["section"]
     if "unique_heading_words" in selected:
-        title_query = requested_heading(receipt["question"], with_rule=True)
+        title_query = _heading_request(receipt["question"])
         initial = selected["initial_raw_uris"]
         if not (title_query and isinstance(initial, list) and len(initial) <= 4
                 and all(isinstance(uri, str) and re.fullmatch(r"oks://raw/cfr17s[0-9]{1,4}p[0-9]{1,12}\.md", uri) for uri in initial)):
             return False
-        phrase, expected_rule = title_query
-        rule = selected.get("matching_rule", "contains")  # Older saved heading receipts predate split title semantics.
+        phrase, expected_rule, expected_normalization = title_query
+        rule = selected.get("matching_rule", "contains")
+        normalization = selected.get("title_normalization", "legacy")
+        if "title_normalization" not in selected:
+            phrase = _word_sequence(phrase, legacy=True)
         expected_lookups = 1 if source.get("uri") in initial else 2
         bound = (receipt.get("lookup_count") == expected_lookups and phrase == selected["unique_heading_words"]
                  and ("matching_rule" not in selected or rule == expected_rule)
-                 and isinstance(source.get("quote"), str) and _matches_title(phrase, _title_words(source["quote"]), rule))
+                 and ("title_normalization" not in selected or normalization == expected_normalization)
+                 and isinstance(source.get("quote"), str) and _matches_title(phrase, _title_text(source["quote"], normalization), rule))
     else:
         bound = requested_section(receipt["question"]) == section
     cards, _ = _cards()

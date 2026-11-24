@@ -55,6 +55,22 @@ class VolumeHeadingTests(unittest.TestCase):
         self.assertEqual(volume._matching_headings("reporting", source, rule="exact"), [])
         self.assertEqual(volume._matching_headings("reporting", source, rule="contains"), ["1.3"])
 
+    def test_quoted_heading_keeps_numbers_brackets_and_internal_coordinates(self):
+        title = "Core Principle 4—Trading under § 3.55 for section 8a(2)(E)."
+        question = f'Which section in the 2025 GovInfo CFR Title 17 Volume 1 is titled “{title}”?'
+        phrase, rule = volume.requested_heading(question, with_rule=True)
+        self.assertEqual(rule, "exact")
+        self.assertIsNone(volume.requested_section(question))
+        self.assertIn("4—trading under § 3.55 for section 8a(2)(e)", phrase)
+        entries = {"3.4": f"# § 3.4 {title}\n".encode(), "3.5": f"# § 3.5 {title.replace('(E)', '(F)')}\n".encode()}
+        self.assertEqual(volume._matching_headings(phrase, entries, rule=rule, normalization="literal"), ["3.4"])
+        for invalid in (question.replace('2025', '2024'), question[:-1] + ' and who is exempt?',
+                        question[:-1] + ' for section 3.4?', question[:-1] + ' or “Requirements”?',
+                        question.replace('“', '').replace('”', '')):
+            with self.subTest(invalid=invalid):
+                self.assertIsNone(volume.requested_heading(invalid))
+                self.assertIsNone(volume.requested_section(invalid))
+
     def test_receipt_separates_full_archive_and_selected_projection(self):
         quote = "# § 9.23 Answering brief."
         cards, _ = volume._cards()

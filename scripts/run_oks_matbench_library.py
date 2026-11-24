@@ -32,6 +32,8 @@ from autoresearch.workbench_recipe_batch import PRIMARY_RECIPES, SOURCE_REVIEW
 
 ENTRY_ID = "matbench-steels-published-citrine-v3"
 QUESTION = "What does the original Citrine record report for the greatest held-out Matbench steels yield-strength prediction error?"
+NATIVE_QUESTION = ("What temperature and yield strength values and units are recorded in the original Citrine record "
+                   "for the largest held-out Matbench steels yield-strength prediction error?")
 METHODS = [matbench.TOOL_ID, "research.source-selection"]
 RECIPES = (PRIMARY_RECIPES[matbench.TOOL_ID], SOURCE_REVIEW)
 GRANT = {"budget_ref": "local:oks-matbench-steels-approved-entry", "max_tool_calls": 1, "max_evidence_reads": 1,
@@ -367,7 +369,7 @@ def native(workbench, output, request_id):
     if not any(entry["entry_id"] == ENTRY_ID for entry in catalog):
         raise ValueError("Configure this Workbench with the approved Matbench OKS catalog.")
     output.mkdir(parents=True)
-    request = {"request_id": request_id, "entry_id": ENTRY_ID, "question": QUESTION, "authorization": GRANT}
+    request = {"request_id": request_id, "entry_id": ENTRY_ID, "question": NATIVE_QUESTION, "authorization": GRANT}
     save(output / "native-request.json", request)
     response = workbench.post("research-start-library", request)
     if response["replayed"]:

@@ -465,7 +465,8 @@ class _ReadOnlyHandler(BaseHTTPRequestHandler):
 
 
 class _ProjectServer(ThreadingHTTPServer):
-    allow_reuse_address = False
+    # Linux allows closing and reopening the loopback listener while old HTTP connections expire.
+    allow_reuse_address = sys.platform == "linux"
     daemon_threads = True
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -862,10 +863,13 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     description = local_workspace.describe()
                     if "research_start" in description:
                         library_entries = research_library.discover(research_catalog)
+                        description["research_start"]["private_csv"]["observed_record_supply_enabled"] = bool(allow_local_actions and private_oks_launcher)
                         description["research_start"]["private_csv"]["max_private_followup_lookups"] = 1 if allow_local_actions and private_oks_launcher else 0
                         description["research_start"]["private_csv"]["method_notes_enabled"] = allow_local_actions and private_oks_launcher is not None
                         description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions,
                                                              library_entries=library_entries,
+                                                             public_discovery=research_library.uci_topic_library.discovery(
+                                                                 research_catalog, allow_local_actions),
                                                              retain_public_topics=allow_local_actions,
                                                              private_oks_available=private_oks_launcher is not None,
                                                              project_private_documents=({"max_documents": 4, "max_bytes": 16384, "max_passages": 64}

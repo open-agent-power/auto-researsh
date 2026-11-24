@@ -5,7 +5,7 @@ import hashlib
 import math
 from pathlib import Path
 
-from . import grouped_quality_adapter as grouped, tabular_quality_adapter as tabular
+from . import grouped_quality_adapter as grouped, private_csv_screening as screening, tabular_quality_adapter as tabular
 from .contracts import ResearchError, fingerprint
 
 TOOL_ID = "data.numeric-association"
@@ -14,7 +14,7 @@ ADAPTER_VERSION = "1"
 
 def code_identity() -> str:
     return hashlib.sha256(Path(__file__).read_bytes() + tabular.code_identity().encode("ascii")
-                          + grouped.code_identity().encode("ascii")).hexdigest()
+                          + grouped.code_identity().encode("ascii") + Path(screening.__file__).read_bytes()).hexdigest()
 
 
 def _finite(token, missing):
@@ -45,21 +45,31 @@ def _pearson(pairs):
     return max(-1.0, min(1.0, value)), None
 
 
-def _associations(records, positions, spec):
+def _associations(records, positions, spec, *, include_coverage=False):
     missing = set(spec["missing_tokens"])
     target = positions[spec["target_column"]]
     associations = []
     for name in spec["numeric_columns"]:
         if name == spec["target_column"]:
             continue
-        pairs = []
-        for row, _ in records:
+        pairs, logical_rows = [], []
+        for logical_row, (row, _) in enumerate(records, 1):
             predictor, outcome = _finite(row[positions[name]], missing), _finite(row[target], missing)
             if predictor is not None and outcome is not None:
                 pairs.append((predictor, outcome))
+                if include_coverage:
+                    logical_rows.append(logical_row)
         value, reason = _pearson(pairs)
-        associations.append({"predictor": name, "n": len(pairs), "excluded": len(records) - len(pairs),
-                             "pearson_r": value, "reason": reason})
+        association = {"predictor": name, "n": len(pairs), "excluded": len(records) - len(pairs),
+                       "pearson_r": value, "reason": reason}
+        if include_coverage:
+            levels = {predictor for predictor, _ in pairs}
+            target_levels = {outcome for _, outcome in pairs}
+            association.update(pair_sample_sha256=fingerprint(logical_rows), observed_numeric_levels=len(levels),
+                               integral_pairs=bool(levels) and all(value.is_integer() for value in levels),
+                               observed_target_levels=len(target_levels),
+                               integral_target_pairs=bool(target_levels) and all(value.is_integer() for value in target_levels))
+        associations.append(association)
     return associations
 
 
@@ -105,7 +115,7 @@ def execute(payload, parameters) -> dict:
     analysis = {"summary": summary, "target_column": spec["target_column"],
                 "predictor_columns": [name for name in spec["numeric_columns"] if name != spec["target_column"]],
                 "group_columns": copy.deepcopy(spec["group_columns"]),
-                "overall": _associations(records, positions, spec), "groups": groups,
+                "overall": _associations(records, positions, spec, include_coverage=screening.screened_spec(spec)), "groups": groups,
                 "incomplete_group": {"rows": len(incomplete),
                                      "associations": _associations(incomplete, positions, spec) if incomplete else []}}
     result = {"schema_version": "numeric-association-v1", "source_snapshot_sha256": payload["snapshot_sha256"],

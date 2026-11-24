@@ -98,7 +98,7 @@ def recover(manager):
                 digest = saved["intent"]["request_sha256"]
                 if saved["intent"].get("kind") == roles.KIND:
                     result = roles.submit(manager, original, digest, writer_held=True)
-                elif saved["intent"].get("kind") == passages.KIND:
+                elif saved["intent"].get("kind") in (passages.KIND, passages.observed.KIND):
                     result = passages.submit(manager, original, digest, writer_held=True)
                 else:
                     result = supply.submit(manager, original, digest, identity=manager.restart_supply_identity, writer_held=True)

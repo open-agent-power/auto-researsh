@@ -531,6 +531,16 @@ API 客户端可在无 `entry_id`、`project_private` 或 `public_intake` 的请
 
 Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py provision` 生成，包含已核验评分包、完整 Citrine v3 原档、成分表和两张配方卡。启动时无需指定样本或原档行号。授权两轮后，首轮评分确定最大留出误差，再在同一个批次定位并读取原件。在准备命令中提供 `--with-govinfo-xml` 可把同样核验过的 GovInfo § 19.01 加入同一资料库。 [准备与启动命令](project/workbuddy/p3-oks-matbench-library-probe-20261123.md#在主机准备目录)
 
+可以直接问「Matbench 钢材最大留出绝对误差匹配的 Citrine v3 原档中温度和屈服强度的数值和单位是什么？」也可只问其中一个字段或原档行号。报告用同一批第一个评分动作和第二个读取动作核对原档投影，保存所问字面值、单位和原文坐标。问误差原因、温度属于哪个阶段或对应哪一独立试样时，报告保留原档实读结果和待补证据，课题停在等待。
+
+#### UCI 公开能源目录
+
+具备相同本机 OKS 配置的 POSIX 写宿主会公布 `research_start.public_discovery`。提交研究问题时可加 `public_discovery: {"source":"uci-energy-directory","max_http_gets":3}`。其中 GET 额度可设为 0 至 3，缓存命中无需外网请求。此入口的本机授权至少包含三个行动、两个工具调用、一个来源读取，以及 `data.tabular-quality-audit`、`data.numeric-association` 和 `research.source-selection`，拟合额度为 0。
+
+系统从固定 UCI 能源目录读取候选，并用本机原生 OKS 匹配课题。个人课题留在本机。支持明确写出模拟数据中两个数值列的 Pearson 相关问题。唯一匹配后核对 UCI 发布页的 DOI、CC BY 4.0 和列说明，再校验同一主机的 CSV 原件。结果回执保存候选数量、原件哈希和 HTTPS 用量。原件及报告可沿所属项目的批次工件入口下载。
+
+查无匹配、范围之外和额度用尽会返回 `waiting` 及 `library.code`。项目建立前以原请求 ID 和原正文重提，可继续未尝试的步骤及回读已有的获准响应。每次 HTTPS 尝试在派发前记账，结果不明的已派发尝试保留原状态。同 ID 的问题或额度无法更改。项目建立后可用研究启动的原 ID 恢复入口。
+
 #### 项目私密 PDF
 
 具备本机 `reports` 依赖时，工作台公布 `project_private_pdf_enabled`。资料库入口可附一份有文本层的私密 PDF。`project_private` 包含 `file_name` 和 `bytes_base64`，并可加 `locator: {"kind":"pdf_page","value":"2"}` 指定物理第 2 页。`2:5-15` 表示同页 Unicode 字符偏移 `[5,15)`。省略定位时，本机 OKS 按课题检索原件的文本页。候选不足或多页同样匹配时，项目保留原件并显示待补证。

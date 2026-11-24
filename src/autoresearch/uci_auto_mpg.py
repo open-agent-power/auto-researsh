@@ -143,14 +143,19 @@ def authorize(grant):
             and grant.get("max_fit_attempts", 0) > 0 and grant["max_actions"] >= 2 and grant["max_tool_calls"] >= 2)
 
 
-def capture(archive):
-    """Project the same 398 reviewed rows and preserve the exact public description."""
+def _verified_members(archive):
     require(len(archive) == ARCHIVE_BYTES and sha256(archive).hexdigest() == ARCHIVE_SHA256,
             "OKS_ASSET_CHANGED", "The approved UCI Auto MPG archive differs.")
     with ZipFile(BytesIO(archive)) as compressed:
         data, names = compressed.read("auto-mpg.data"), compressed.read("auto-mpg.names")
     require(sha256(data).hexdigest() == DATA_SHA256 and sha256(names).hexdigest() == NAMES_SHA256,
             "OKS_ASSET_CHANGED", "The approved UCI data members differ.")
+    return data, names
+
+
+def capture(archive):
+    """Project the same 398 reviewed rows and preserve the exact public description."""
+    data, names = _verified_members(archive)
     stream = StringIO(newline="")
     writer = csv.writer(stream, lineterminator="\n")
     writer.writerow(("source_line", *GROUPS, *FEATURES, "mpg"))
@@ -177,6 +182,31 @@ def capture(archive):
             "OKS_WRONG_PACKET", "The seal differs from the approved UCI projection.")
     return packet, names
 
+
+
+def capture_association(archive):
+    """Seal the 398 original row positions and observed horsepower/MPG values."""
+    data, _ = _verified_members(archive)
+    stream = StringIO(newline="")
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(("source_line", "model_year", "horsepower", "mpg"))
+    rows = data.decode("ascii").splitlines()
+    for ordinal, line in enumerate(rows, 1):
+        mpg, _, _, horsepower, _, _, year, _, _ = line.split(maxsplit=8)
+        writer.writerow((ordinal, year, horsepower, mpg))
+    require(len(rows) == 398, "OKS_WRONG_PACKET", "The approved UCI member must have 398 physical records.")
+    spec = {"schema_version": "tabular-quality-spec-v1", "file": "auto-mpg.csv",
+            "dataset_label": "UCI Auto MPG horsepower and city-cycle fuel economy", "source_url": URL,
+            "license_note": LICENSE, "sample_unit": "one record in auto-mpg.data", "group_columns": ["model_year"],
+            "key_columns": ["source_line"], "numeric_columns": ["horsepower", "mpg"], "target_column": "mpg",
+            "target_unit": "miles per gallon", "missing_tokens": ["", "?"], "delimiter": ",",
+            "provenance": {"origin_sha256": DATA_SHA256,
+                "description": "Original auto-mpg.data fields 7, 4 and 1; retain physical line numbers, row order and literal missing tokens."}}
+    with TemporaryDirectory() as space:
+        folder = Path(space)
+        (folder / "auto-mpg.csv").write_bytes(stream.getvalue().encode("ascii"))
+        (folder / "spec.json").write_bytes(canonical(spec).encode("utf-8"))
+        return canonical(tabular.capture_source(folder)).encode("utf-8")
 
 def materials(packet, names):
     return {"source": {"sha256": PACKET_SHA256, "packet_base64": b64encode(packet).decode("ascii")},

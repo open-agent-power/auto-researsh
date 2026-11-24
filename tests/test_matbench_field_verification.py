@@ -10,10 +10,35 @@ import unittest
 from autoresearch import matbench_original_locator as locator
 from autoresearch.local_workbench import LocalWorkbench
 from autoresearch.matbench_field_verification import verify_saved_matbench_fields
+from autoresearch.workbench_matbench_objective import requested_fields
 from autoresearch.project_workbench import _artifact, _projection, _registered_receipt
 
 
 class MatbenchFieldVerificationTests(unittest.TestCase):
+    def test_literal_question_requires_a_complete_scoped_archive_field_request(self):
+        tail = "in the original Citrine record for the largest held-out Matbench steels prediction error?"
+        scoped_en = ("For Matbench steels, use the largest held-out absolute error "
+                     "to find the matching Citrine v3 original record. ")
+        scoped_zh = "对 Matbench 钢材，用最大留出绝对误差找到对应的 Citrine v3 原档。"
+        both_and_line = ["temperature", "yield_strength", "locator"]
+        for question, expected in (
+            (f"What temperature and yield strength values and units are recorded {tail}", ["temperature", "yield_strength"]),
+            (f"What original line range is recorded {tail}", ["locator"]),
+            ("Matbench 钢材最大留出绝对误差匹配的 Citrine v3 原档中温度和屈服强度的数值和单位是什么？", ["temperature", "yield_strength"]),
+            (scoped_en + "What temperature and yield strength appear there, including units and original record line?", both_and_line),
+            (scoped_zh + "记录中的温度和屈服强度是多少，包括单位和原档行号？", both_and_line),
+            (scoped_en + "What temperature appears there, including units?", ["temperature"]),
+            (scoped_en + "What temperature appears there at line 100?", []),
+            (scoped_en + "What temperature appears there, and why?", []),
+            (scoped_zh + "原档第100行的温度是多少？", []),
+            (scoped_zh + "原档的温度是多少，以及误差原因是什么？", []),
+            (f"What testing temperature is recorded {tail}", []),
+            (f"What temperature and cause of the error are recorded {tail}", []),
+            (f"What temperature is recorded {tail[:-1]} at archive line 100?", []),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(requested_fields(question), expected)
+
     def test_unbound_inputs_yield_no_citation(self):
         result = verify_saved_matbench_fields({}, {}, {}, b"", binding={}, locator_receipt={})
         self.assertEqual((result["status"], result["reason"], result["fields"], result["citation"]),
@@ -90,6 +115,14 @@ class SavedMatbenchFieldVerificationTests(unittest.TestCase):
                 self.assertEqual(result["status"], "waiting")
                 self.assertEqual(result["interpretation"]["temperature_stage"]["status"], "waiting")
                 self.assertEqual(result["interpretation"]["specimen_identity"]["status"], "waiting")
+
+    def test_native_locator_projection_and_saved_score_must_both_agree(self):
+        located = deepcopy(self.located)
+        located["candidates"] = [{key: candidate[key] for key in ("json_pointer", "locator")} for candidate in located["candidates"]]
+        self.assertEqual(self.verify(locator_receipt=located, score_artifact=self.saved_score), self.verify())
+        located["score"]["artifact_sha256"] = "0" * 64
+        unbound = self.verify(locator_receipt=located, score_artifact=self.saved_score)
+        self.assertEqual((unbound["status"], unbound["fields"], unbound["citation"]), ("waiting", {}, None))
 
     def test_incorrect_value_or_units_do_not_claim_scientific_support(self):
         claim = {"field": "yield_strength", "value": "1233.3", "unit": "MPa", "scope": "archive_field"}

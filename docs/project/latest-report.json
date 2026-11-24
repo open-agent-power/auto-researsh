@@ -1379,5 +1379,49 @@
     "evidence": "94 S138 runs files and manifest SHA verified, no new real research",
     "platform": "previous implementation agent errored possible cybersecurity risk; exact flagged content unknown; no bypass attempted",
     "budget_deviation": "prior unauthorized two Firecrawl metadata requests each reported one credit, actual billing unknown; no new paid calls"
+  },
+  "research_closure_20261124_1228": {
+    "schema_version": "project-progress-report-v2",
+    "timezone": "Asia/Shanghai",
+    "start_time": "2026-11-24T12:28:00+08:00",
+    "checkpoint_time": "2026-11-24T14:27:46+08:00",
+    "next_alignment": "2026-11-24T15:28:00+08:00",
+    "live_candidate_at_checkpoint": "9e60b1c72a0269dbd7e3114febfc614a0ffb3e6f",
+    "previous_full_reference": {
+      "commit": "e36d0dfb8214e1dfe2318f91f0395a3185cce9a2",
+      "passed": 2406,
+      "failed": 1,
+      "skipped": 32,
+      "subtests_passed": 2255,
+      "failure": "Exact analysis.protocol shape; moved split provenance to a sibling field in 9e60b1c, targeted regression passed."
+    },
+    "public_directory_success": {
+      "dataset_id": 242,
+      "catalog_candidates": 11,
+      "rows": 768,
+      "pearson_r": 0.20750499116036222,
+      "cold_http_gets": 3,
+      "warm_http_gets": 0,
+      "local_tools": 2,
+      "source_reads": 1,
+      "fits": 0,
+      "model_calls": 0
+    },
+    "matched_comparison": {
+      "rows": 398,
+      "pair_count": 392,
+      "pearson_r": -0.7784267838977761,
+      "equal_max_tools": 3,
+      "adaptive_actual_tools": 2,
+      "fixed_actual_tools": 3,
+      "evidence_reads": 0,
+      "new_official_http_gets": 0,
+      "new_fits": 0
+    },
+    "delivery": {
+      "report": "workbuddy/evidence/uci-energy-efficiency-research-report.pdf",
+      "compare": "workbuddy/evidence/uci-horsepower-fixed-adaptive.png"
+    },
+    "platform_boundary": "Cloud computer loopback Workbench tested. A new AgentArts account-region trace and settlement are not confirmed."
   }
 }

@@ -11,7 +11,7 @@ from .contracts import fingerprint
 from . import project_private_oks
 from . import project_design, project_private_csv_oks, workbench_prediction_experiment as prediction
 from . import workbench_private_csv as private_csv, workbench_source_protocol as protocol, private_zero_objective as zero_objective
-from . import workbench_tabular_choice as tabular_choice
+from . import private_csv_screening as screening, workbench_tabular_choice as tabular_choice
 
 
 _GROUP = re.compile(r"\b(?:groups?|grouped|grouping|batches|batch|concentrat\w*)\b|分组|组别|批次|集中", re.I)
@@ -67,8 +67,10 @@ def create(body, state, library, private=None):
     primary = registry.primary_id(state)
     source = (library or {}).get("source")
     if (library or {}).get("schema_version") == fairlearn.SCHEMA:
+        objective = fairlearn.bounded.objective(question) if not private else None
         return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
                 "scope": fairlearn.SCOPE, "verify_source": True, "catalog_source": source,
+                **({"holdout_objective": objective} if objective else {}),
                 "checks": [primary, registry.SOURCE], "source_snapshot_sha256": state["source_snapshot_sha256"]}
     group_requested = primary == tabular.TOOL_ID and bool(_GROUP.search(question))
     association_requested = primary == tabular.TOOL_ID and bool(_ASSOCIATION.search(question))
@@ -91,12 +93,14 @@ def create(body, state, library, private=None):
         if private_gap:
             plan["private_gap"] = private_gap
         return plan
-    if (body["mode"] == "adaptive" and primary == tabular.TOOL_ID and private is None and not verify_source
-            and tabular_choice.requested(question)):
+    if primary == tabular.TOOL_ID and private is None and not verify_source and tabular_choice.requested(question):
+        adaptive = body["mode"] == "adaptive"
         return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
-                "scope": tabular_choice.SCOPE, "group_requested": False, "association_requested": True,
-                "verify_source": False, "catalog_source": None, "checks": [primary, *tabular_choice.METHODS],
-                "selection_policy": tabular_choice.POLICY, "source_snapshot_sha256": state["source_snapshot_sha256"]}
+                "scope": tabular_choice.SCOPE if adaptive else tabular_choice.FIXED_SCOPE,
+                "group_requested": False, "association_requested": True, "verify_source": False,
+                "catalog_source": None, "checks": [primary, *tabular_choice.METHODS],
+                **({"selection_policy": tabular_choice.POLICY} if adaptive else {}),
+                "source_snapshot_sha256": state["source_snapshot_sha256"]}
     base_question, rule = protocol.request(question, private) if primary == tabular.TOOL_ID else (question, None)
     if private_gap:
         rule = None
@@ -133,6 +137,14 @@ def bind_private_recipe(plan, receipt, profile):
     plan["private_recipe"] = {**selection, "receipt_sha256": receipt["receipt_sha256"]}
     if selection["selected"] == selection["requested"] == project_private_csv_oks.RECIPE_ID:
         zero_objective.bind(plan, profile)
+    if project_private_csv_oks.is_screening_receipt(receipt):
+        if selection["selected"] == screening.RECIPE:
+            plan.update(scope=screening.SCOPE, pearson_screening=profile["pearson_screening"],
+                        association_requested=True, group_requested=False, checks=[plan["primary"], registry.NUMERIC])
+        else:
+            plan.update(scope="private_csv_audit_checkpoint", association_requested=False, verify_source=False,
+                        checks=[plan["primary"]])
+        return
     if project_private_csv_oks.is_adaptive_receipt(receipt):
         plan.update(scope=tabular_choice.SCOPE, selection_policy=tabular_choice.POLICY, group_requested=False,
                     association_requested=True, private_adaptive_cards=receipt["candidates"],
@@ -200,12 +212,16 @@ def private_passage_observation(declaration, reads):
 
 def next_check(state, record, context, receipts):
     plan = record["research_plan"]
+    if "observed_declaration" in plan:
+        return registry.SOURCE, "cited-document-source-review", "Read the confirmed original passage from the retained observed-group lookup."
     declared = plan.get("private_passage_declaration")
     if declared and not private_passage_observation(declared, _observed_sources(state, receipts)):
         return registry.SOURCE, "cited-document-source-review", "Read the newly identified passage from the original private source."
     if plan["primary"] != tabular.TOOL_ID:
         return None
     audit = _audit(state, plan)
+    if "pearson_screening" in plan and not _completed(state, registry.NUMERIC):
+        return screening.after_audit(plan, audit)
     if "source_protocol" in plan:
         rule = protocol.evaluate(plan["source_protocol"], _observed_sources(state, receipts), audit)
         if contract := plan.get("private_zero_objective"):
@@ -233,6 +249,9 @@ def next_check(state, record, context, receipts):
 
 def assessment(state, record, receipts, *, partial_zero=False):
     plan = record["research_plan"]
+    if "observed_declaration" in plan:
+        from . import workbench_observed_record_supply
+        return workbench_observed_record_supply.assessment(record, _observed_sources(state, receipts))
     if plan["scope"] == fairlearn.SCOPE:
         return fairlearn.outcome(state, plan, _observed_sources(state, receipts))
     primary = _completed(state, plan["primary"])
@@ -240,6 +259,16 @@ def assessment(state, record, receipts, *, partial_zero=False):
         return None
     checked = [primary]
     audit = _audit(state, plan)
+    if contract := plan.get("pearson_screening"):
+        action = _completed(state, registry.NUMERIC)
+        if action is None:
+            return None
+        observation = next(item for item in action["observations"] if item.get("kind") == "numeric_association")
+        result = screening.outcome(contract, audit, observation, primary, action)
+        if result and plan.get("private_gap"):
+            result["status"] = "checkpoint"
+            result["findings"]["pearson_screening"]["missing_evidence"].append(plan["private_gap"]["reason"])
+        return result
     reads = _observed_sources(state, receipts)
     declared = plan.get("private_passage_declaration")
     if declared:
@@ -271,7 +300,7 @@ def assessment(state, record, receipts, *, partial_zero=False):
     checked.extend(reads)
     source = plan["catalog_source"]
     cited = None
-    if source:
+    if source and {"section", "quote", "source_sha256", "locator"} <= source.keys():
         for action in reads:
             for obs in action["observations"]:
                 if obs.get("kind") != "source_observed" or obs.get("exact_text", "").strip() != source["quote"].strip():
@@ -306,7 +335,7 @@ def assessment(state, record, receipts, *, partial_zero=False):
         observed_group = group["observations"][0]
         columns = observed_group["summary"]["numeric_columns"]
         findings["grouped_zeros"] = {col["name"]: copy.deepcopy(col["concentration"]["zero"]) for col in columns}
-        if plan["scope"] == tabular_choice.SCOPE:
+        if plan["scope"] in (tabular_choice.SCOPE, tabular_choice.FIXED_SCOPE):
             checked.append(group)
             findings["grouped_unusable_values"] = {"action_id": group["id"], "citation": observed_group["evidence_refs"][0],
                 "counts": {col["name"]: {event: col["concentration"][event] for event in grouped.EVENTS if event != "zero"} for col in columns}}

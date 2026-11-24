@@ -10,7 +10,7 @@ from . import fairlearn_hmda_catalog as fairlearn
 from . import govinfo_public_ingest as public, method_registry as registry, uci_auto_mpg as uci
 from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from . import govinfo_volume_headings as volume, private_pdf, private_pdf_capture as pdf_capture
-from . import project_private_oks as private_oks
+from . import project_private_oks as private_oks, uci_directory_intake, uci_topic_library
 from .contracts import ResearchError, canonical, fingerprint, identifier
 from . import workbench_research_topic as topic
 from .oks_source_entry import MATBENCH_PACKET_LIMIT, MATBENCH_SCHEMA, MatbenchEntry, MatbenchOriginalAssets
@@ -61,7 +61,7 @@ def discover(catalog):
 
 
 def _request(body):
-    require(type(body) is dict and FIELDS - {"entry_id"} <= set(body) <= FIELDS | {"project_private", PUBLIC_INTAKE, topic.RETAIN},
+    require(type(body) is dict and FIELDS - {"entry_id"} <= set(body) <= FIELDS | {"project_private", PUBLIC_INTAKE, topic.RETAIN, uci_topic_library.FIELD},
             "INVALID_REQUEST", "Use the exact research library request fields.")
     if topic.RETAIN in body:
         require(body[topic.RETAIN] is True and not {"entry_id", "project_private", PUBLIC_INTAKE}.intersection(body),
@@ -69,6 +69,10 @@ def _request(body):
     identifier(body["request_id"])
     if "entry_id" in body:
         identifier(body["entry_id"], "entry_id")
+    if uci_topic_library.FIELD in body:
+        require(not set(body) & {"entry_id", "project_private", PUBLIC_INTAKE, topic.RETAIN}
+                and uci_directory_intake.valid_grant(body[uci_topic_library.FIELD]),
+                "INVALID_REQUEST", "Directory intake accepts its approved source and one 0–3 GET grant.")
     if PUBLIC_INTAKE in body:
         grant = body[PUBLIC_INTAKE]
         require(type(grant) is dict and set(grant) == {"max_http_gets"} and type(grant["max_http_gets"]) is int
@@ -106,6 +110,9 @@ def validate_metadata(value, *, request_id, question, selected):
                     and (digest == value["request_sha256"] if private is None else private_oks.valid_receipt(private)))
     receipt = value["resolution"]
     _metadata_error(type(receipt) is dict)
+    if receipt.get("schema_version") == uci_topic_library.SCHEMA:
+        uci_topic_library.validate(value, receipt, selected)
+        return
     is_matbench = receipt.get("schema_version") == MATBENCH_SCHEMA
     is_uci = receipt.get("schema_version") == uci.SCHEMA
     is_hmda = receipt.get("schema_version") == fairlearn.SCHEMA
@@ -244,6 +251,9 @@ def check_original(body, metadata):
         private = None
     _metadata_error(body["request_id"] == request["request_id"] and body["question"] == request["question"]
                     and body["authorization"] == request["authorization"])
+    if resolution["schema_version"] == uci_topic_library.SCHEMA:
+        uci_topic_library.check_original(body, resolution)
+        return
     if matbench_library(metadata):
         _metadata_error(body["source"]["sha256"] == resolution["native_packet"]["sha256"])
         if private is None:
@@ -367,6 +377,10 @@ def start(manager, body, *, catalog, topic_revision=None, startup_catalog=None):
                 raise native.PreflightRejected("RESEARCH_LIBRARY_DISABLED", "The host has not enabled a research library catalog.")
             public_intake = public.PublicLibraryIntake(manager.root, request_id=request_id, request_sha256=digest)
             public_intake.check_request_binding()
+            uci_directory_intake.check_binding(manager.root, request_id, digest)
+            if uci_topic_library.FIELD in body:
+                native.validate_grant(grant)
+                return uci_topic_library.start(manager, body, digest, catalog)
             if retained:
                 _check_grant(native, grant, attachment)
                 catalog_sha = topic.catalog_identity(catalog)

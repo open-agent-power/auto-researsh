@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-from . import private_zero_objective
+from . import private_csv_screening, private_zero_objective
 
 from . import numeric_association_adapter as numeric, tabular_quality_adapter as tabular
 from .contracts import canonical, fingerprint, ResearchError
@@ -153,13 +153,25 @@ def capture(entry, question, owner_digest):
         gaps.extend(_pearson_column_gaps(names, header))
     elif adaptive_roles:
         roles = adaptive_roles
+    screening = private_csv_screening.request(question)
+    if screening:
+        matches = [column for column in header if _key(column) == _key(screening["requested_target"])]
+        target = matches[0] if len(matches) == 1 else None
+        screening["target"] = target
+        roles = {"target": target, "features": [], "groups": []}
+        gaps = [] if target else [f"Supply the exact target CSV column {screening['requested_target']!r} from the original header."]
+        pair = adaptive_roles = None
     missing = set(MISSING)
     observed_numeric = [column for index, column in enumerate(header)
                         if any(numeric._finite(row[index], missing) is not None for row, _ in rows)]
     declared = [name for name in [*roles["features"], roles["target"]] if name]
     if any(name not in observed_numeric for name in declared):
         gaps.append("The named target and features must each contain finite numeric measurements.")
-    columns = list(dict.fromkeys(declared)) if declared and not gaps else observed_numeric
+    columns = list(dict.fromkeys(declared)) if declared and not gaps and not screening else observed_numeric
+    if screening:
+        screening["without_finite_values"] = [column for column in header if column not in observed_numeric]
+        if len(columns) < 2 and not gaps:
+            gaps.append("Supply at least one other numeric CSV column with finite values.")
     if not columns or len(columns) > 32:
         raise ResearchError("UNSUPPORTED_SCOPE", "The private numeric audit needs 1..32 named numeric columns with observed values.")
     target = roles["target"] if roles["target"] in columns and not gaps else None
@@ -168,7 +180,7 @@ def capture(entry, question, owner_digest):
             "sample_unit": "one CSV record", "group_columns": roles["groups"], "key_columns": [], "numeric_columns": columns,
             "target_column": target, "target_unit": "unspecified source units" if target else None,
             "delimiter": ",", "missing_tokens": MISSING,
-            "provenance": {"origin_sha256": digest, "description": "Original uploaded bytes. Column roles originate in the project's question."}}
+            "provenance": {"origin_sha256": digest, "description": (private_csv_screening.PROVENANCE if screening else "Original uploaded bytes. Column roles originate in the project's question.")}}
     spec_raw = canonical(spec).encode()
     packet = {"schema_version": "tabular-quality-source-v1", "spec_source": tabular._asset("spec.json", spec_raw),
               "source": tabular._asset(name, raw), "spec": spec, "scope": tabular._scope(spec, digest)}
@@ -176,5 +188,6 @@ def capture(entry, question, owner_digest):
     tabular._checked(packet)
     return canonical(packet).encode(), {**({"pearson_pair": pair} if pair else {}),
                                       **({"adaptive_association": True} if adaptive_roles else {}),
+                                      **({"pearson_screening": screening} if screening else {}),
                                       "sha256": digest, "file_name": name, "bytes": len(raw), "header": header,
                                       "roles": roles, "missing_evidence": gaps}

@@ -5,6 +5,7 @@ from html import escape
 from math import isfinite
 import re
 
+from . import fairlearn_holdout_objective as holdout
 from .contracts import canonical
 from .research_project import require
 
@@ -89,23 +90,60 @@ def _pearson(finding):
     return lines
 
 
+def _screening(finding):
+    if not finding:
+        return []
+    lines = _pearson({"target": finding["target"], "overall": finding["candidates"]})
+    winners = finding["winners"]
+    if winners:
+        labels = "、".join(winners)
+        lines.insert(0, "本表 |Pearson r| 最大的数值列为 " + labels + ("（并列）。" if len(winners) > 1 else "。"))
+    elif finding["provisional_leaders"]:
+        lines.insert(0, "已保存数值比较，排名仍需核对资料或配对范围。")
+    for row in finding["candidates"]:
+        risks = row["risks"]
+        if risks:
+            labels = {"invalid_or_nonfinite_values": "含非法或非有限值", "possible_numeric_encoding": "可能是数字编码"}
+            lines.append(row["predictor"] + "：" + "、".join(labels[risk] for risk in risks) + "。")
+    if not finding["same_paired_rows"] and finding["comparison_basis"] == "each_complete_pairs":
+        lines.append("按每列各自的完整配对比较，覆盖行可能不同。")
+    return lines
+
+
 def _findings(report, outcome):
     rows, quotes = [], []
     findings = outcome.get("findings") or {}
     rows.extend(_pearson(findings.get("pearson")))
+    rows.extend(_screening(findings.get("pearson_screening")))
     new = findings.get("hmda_held_out")
     prior = findings.get("historical_uci")
     if type(new) is dict and type(prior) is dict:
-        baseline = new["native_scores"]["unmitigated"]
-        selected = new["native_scores"][new["validation_selection"]["arm"]]
-        old_before = prior["scores"]["unmitigated"]["balanced_accuracy"]
-        old_after = prior["scores"][prior["selected_arm"]]["balanced_accuracy"]
-        rows.extend([f"旧台湾 UCI 研究的 {prior['rows']} 条留出记录衡量信用卡次月违约。归档的平衡准确率由 {old_before:.6f} 变为 {old_after:.6f}。",
-                     f"2019 特拉华 HMDA 的 {new['rows']} 条留出记录衡量房贷拒绝。重算的组间最大误差率差距由 "
-                     f"{baseline['equalized_odds_difference']:.6f} 变为 {selected['equalized_odds_difference']:.6f}。",
-                     f"女性组漏判率由 {baseline['by_group']['female']['false_negative_rate']:.6f} 变为 "
-                     f"{selected['by_group']['female']['false_negative_rate']:.6f}。",
-                     "跨数据可复用指标定义、预先冻结的选臂规则与分组核查步骤。换总体、目标或年份需要重新计算分母、误判率、漏判率、差距、平衡准确率和区间。"])
+        comparison = findings.get("holdout_comparison")
+        if comparison:
+            rows.extend(holdout.report_lines(comparison))
+        else:
+            baseline = new["native_scores"]["unmitigated"]
+            selected = new["native_scores"][new["validation_selection"]["arm"]]
+            old_before = prior["scores"]["unmitigated"]["balanced_accuracy"]
+            old_after = prior["scores"][prior["selected_arm"]]["balanced_accuracy"]
+            arm = new["validation_selection"]["arm"]
+            rows.extend([
+                f"2019 特拉华 HMDA 的 {new['rows']} 条留出记录衡量房贷拒绝。"
+                f"以下均为重算的留出结果，按未缓解基线与验证集选定的方案（{arm}）列出。",
+                f"平衡准确率由 {baseline['overall']['balanced_accuracy']:.6f} 变为 "
+                f"{selected['overall']['balanced_accuracy']:.6f}。",
+                f"组间最大误差率差距由 {baseline['equalized_odds_difference']:.6f} 变为 "
+                f"{selected['equalized_odds_difference']:.6f}。",
+            ])
+            for group, label in (("female", "女性组"), ("male", "男性组")):
+                rows.append(f"{label}漏判率由 {baseline['by_group'][group]['false_negative_rate']:.6f} 变为 "
+                            f"{selected['by_group'][group]['false_negative_rate']:.6f}。")
+            rows.extend([
+                f"旧台湾 UCI 研究的 {prior['rows']} 条留出记录衡量信用卡次月违约。"
+                f"归档的平衡准确率由 {old_before:.6f} 变为 {old_after:.6f}。",
+                "跨数据可复用指标定义、预先冻结的选臂规则与分组核查步骤。"
+                "换总体、目标或年份需要重新计算分母、误判率、漏判率、差距、平衡准确率和区间。",
+            ])
         for label, key in (("Delaware HMDA 验证选臂原文", "hmda-criteria"), ("历史台湾 UCI 留出汇总", "uci-baseline-summary")):
             cite = next(ref for ref in findings["originals"] if ref["selection_id"] == key)
             exact = _selection(report, actions=outcome["action_ids"], source_sha=cite["source_sha256"], locator=cite["locator"],
@@ -120,6 +158,20 @@ def _findings(report, outcome):
         require(exact is not None, "EVIDENCE_CHANGED", "The conclusion's heading does not match one saved original selection.")
         rows.append("条文 § " + heading["section"] + " 的归档标题为「" + heading["text"] + "」。")
         quotes.append({**exact, "label": "公开归档标题"})
+    matbench = findings.get("matbench_original_fields")
+    if matbench:
+        cite = matbench["citation"]
+        exact = _selection(report, actions=[cite["action_id"]], source_sha=cite["source_sha256"], locator=cite["locator"],
+                           receipt_sha=cite["receipt_snapshot_sha256"], selection_id=cite["selection_id"])
+        require(exact is not None and cite["action_id"] in outcome["action_ids"] and cite["score_action_id"] in outcome["action_ids"]
+                and sha256(exact["text"].encode()).hexdigest() == cite["exact_text_sha256"], "EVIDENCE_CHANGED",
+                "The literal Matbench conclusion must cite this saved score and exact source selection.")
+        rows.append(f"最大留出误差所在行 {cite['row_id']} 对应 Citrine v3 原档 {cite['record_json_pointer']}，{_line(cite['locator'])}。")
+        for key, label in (("temperature", "温度字段"), ("yield_strength", "屈服强度字段")):
+            if key in matbench["fields"]:
+                saved = matbench["fields"][key]
+                rows.append(f"原档{label}记录为 {saved['value']} {saved['unit']}。")
+        quotes.append({**exact, "label": "匹配的 Citrine v3 原档"})
     rule = findings.get("source_protocol")
     if rule and rule.get("status") == "evaluated" and rule.get("measure") == "zero_count_over_all_rows":
         exact = _selection(report, actions=[rule["source_action_id"]], source_sha=rule["source_sha256"], locator=rule["locator"])
@@ -149,6 +201,19 @@ def _findings(report, outcome):
             line += ("其中分组 " + " / ".join(first["recorded_labels"]) + " 有 "
                      + str(first["count"]) + " 个零值。")
         rows.append(line)
+    instrument = findings.get("group_record") or {}
+    if instrument.get("lookup_count") == 1 and instrument.get("group_label"):
+        rows.append(f"分组结果指向 {instrument['group_label']}，该组有 {instrument['basis']['zero_count']} 个零值。项目内再次检索 1 次。")
+        if instrument.get("status") == "PRIVATE_RECORD_AMBIGUOUS":
+            rows.append("查到多个匹配的仪器记录，仍需确认对应的原件。")
+        if instrument.get("status") == "original_read":
+            exact = _selection(report, actions=[instrument["evidence_action_id"]], source_sha=instrument["source_sha256"],
+                               locator=instrument["locator"], selection_id="project-private-observed-record",
+                               content=instrument["exact_text"].rstrip("\r\n"))
+            require(exact is not None, "EVIDENCE_CHANGED", "The instrument record differs from the confirmed original observation.")
+            if instrument.get("manual_selection"):
+                rows.append("研究者确认了原检索中的候选，接续阶段沿用该次检索并读取原件 1 次。")
+            quotes.append({**exact, "label": "按已观测分组核对的仪器记录"})
     objective = outcome.get("objective") or {}
     official = objective.get("original_evidence", [])[:1] if objective.get("dataset") == "uci_auto_mpg" else []
     original_refs = [(item, "官方目标定义原文") for item in official]

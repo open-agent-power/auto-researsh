@@ -143,11 +143,16 @@ def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, bi
                  "reviewed_original_selection")
         score, maximum = _bind_score(project, receipt)
         candidate = None
-        if score_artifact is not None:
-            _bind_saved_score(score_artifact, score, maximum)
-        else:
+        if locator_receipt is not None:
             candidate = _bind_original(locator_receipt, binding)
             _bind_locator_score(locator_receipt, score, maximum)
+        if score_artifact is not None:
+            _bind_saved_score(score_artifact, score, maximum)
+            if locator_receipt is not None:
+                _require(sha256(score_artifact).hexdigest() == locator_receipt["score"]["artifact_sha256"], "locator_score_artifact")
+                if set(candidate) == {"json_pointer", "locator"}:
+                    candidate = None  # The native batch retains a coordinate-only projection.
+        _require(locator_receipt is not None or score_artifact is not None, "native_score_binding")
         fields = _record_fields(source_bytes, extraction, candidate)
     except _UnconfirmedReadback as error:
         return _waiting("identity_unconfirmed", str(error))
@@ -171,12 +176,8 @@ def verify_saved_matbench_fields(project, artifact, receipt, source_bytes, *, bi
             "scientific_validation": False, "new_tool_calls": 0, "new_source_actions": 0}
 
 
-def read_batch_fields(manager, batch_request_id, source_action_id, *, artifact_reader, receipt_reader):
-    """Resolve a completed native batch and its original artifacts from the host."""
-    record = manager.recipe_batch_record(batch_request_id)
-    if record["status"] != "completed" or record["result"]["status"] != "completed":
-        return _waiting("source_run_incomplete")
-    project, state = manager.recipe_batch_action_binding(batch_request_id, source_action_id)
+def read_project_fields(project, state, source_action_id, *, artifact_reader, receipt_reader, locator_receipt=None):
+    """Read an already committed source action and score without dispatching another action."""
     actions = state["actions"]
     if state["source_scope"] != matbench.SCOPE or not actions or actions[0]["command"] != matbench.TOOL_ID:
         return _waiting("unsupported_source_scope")
@@ -198,7 +199,20 @@ def read_batch_fields(manager, batch_request_id, source_action_id, *, artifact_r
                "exact_text_sha256": sha256(selection["extraction"]["text"].encode()).hexdigest()}
     score_artifact = artifact_reader(project, state, actions[0]["id"])
     verified = verify_saved_matbench_fields(state, artifact, receipt, assets[source["id"]], binding=binding,
-                                            score_artifact=score_artifact)
+                                            score_artifact=score_artifact, locator_receipt=locator_receipt)
     require(project.status()["snapshot_ref"] == state["snapshot_ref"], "STALE_STATE",
             "The project changed while verifying its archived Matbench fields.")
     return verified
+
+
+def read_batch_fields(manager, batch_request_id, source_action_id, *, artifact_reader, receipt_reader):
+    """Resolve a terminal native batch and its original artifacts from the host."""
+    record = manager.recipe_batch_record(batch_request_id)
+    result = record.get("result") or {}
+    batch = result.get("batch") or {}
+    literal_checkpoint = (result.get("status") == "waiting" and batch.get("stop", {}).get("code") == "MATBENCH_ORIGINAL_INTERPRETATION_REQUIRED")
+    if record["status"] != "completed" or (result.get("status") != "completed" and not literal_checkpoint):
+        return _waiting("source_run_incomplete")
+    project, state = manager.recipe_batch_action_binding(batch_request_id, source_action_id)
+    return read_project_fields(project, state, source_action_id, artifact_reader=artifact_reader, receipt_reader=receipt_reader,
+                               locator_receipt=batch.get("original_resolution"))

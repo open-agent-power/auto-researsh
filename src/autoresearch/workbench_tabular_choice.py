@@ -8,6 +8,7 @@ from .research_recipe import compile_recipe, match_method_card
 
 POLICY = "tabular-observed-coverage-v1"
 SCOPE = "captured_tabular_followup_priority"
+FIXED_SCOPE = "captured_tabular_fixed_group_then_association"
 METHODS = (grouped.TOOL_ID, registry.NUMERIC)
 COST = {"local_tool_calls": 1, "evidence_reads": 0, "estimator_fits": 0}
 QUESTION = re.compile(

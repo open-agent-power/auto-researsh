@@ -391,7 +391,7 @@ def _comparison_parent(manager, con, request_id, adaptive_request_id, selected, 
     expected = batch.get("comparison_sha256")
     status = result.get("status")
     stop = batch.get("stop") or {}
-    comparable_stop = status == "completed" or (status == "waiting" and stop.get("code") == "MISSING_EVIDENCE")
+    comparable_stop = status == "completed" or (status == "waiting" and stop.get("code") in ("MISSING_EVIDENCE", "METHOD_SELECTION_WAITING"))
     require(parent["status"] == "completed" and comparable_stop and intent.get("mode", "adaptive") == "adaptive"
             and type(expected) is str and re.fullmatch(r"[a-f0-9]{64}", expected)
             and batch.get("steps") and all(step.get("status") == "completed" for step in batch["steps"]),

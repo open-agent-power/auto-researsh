@@ -70,6 +70,21 @@ class WorkbenchTabularChoiceTests(unittest.TestCase):
         self.assertEqual(summary["pearson"]["overall"][0]["n"], 5)
         self.assertEqual(self.post("research-start", high_input)["batch"], high_result["batch"])
 
+    def test_fixed_companion_answers_the_same_association_question_even_when_adaptive_waits(self):
+        for gaps, adaptive_tools in [(1, 2), (6, 1), (7, 3)]:
+            with self.subTest(gaps=gaps):
+                request, adaptive = self.submit(gaps, f"paired-choice-{gaps}")
+                fixed = self.post("research-start-compare", {"request_id": f"paired-fixed-{gaps}",
+                                                              "adaptive_request_id": request["request_id"]})
+                self.assertEqual(fixed["authorization"], adaptive["authorization"])
+                self.assertEqual(fixed["batch"]["comparison_sha256"], adaptive["batch"]["comparison_sha256"])
+                self.assertEqual([step["method_id"] for step in fixed["batch"]["steps"]], METHODS)
+                counted = fixed["batch"]["outcome"]["findings"]["pearson"]["overall"][0]
+                self.assertEqual(counted["n"], 12 - gaps)
+                self.assertAlmostEqual(counted["pearson_r"], 1.0)
+                self.assertEqual(adaptive["batch"]["usage"]["local_tool_calls"], adaptive_tools)
+                self.assertEqual(fixed["batch"]["usage"], {"local_tool_calls": 3, "evidence_reads": 0})
+
     def test_equal_coverage_waits_and_rejects_both_candidates_without_dispatch(self):
         _, result = self.submit(6, "equal-observed-coverage")
         batch = result["batch"]

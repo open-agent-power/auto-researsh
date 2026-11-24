@@ -4,7 +4,9 @@ import { renderResearchDelivery } from "./local-research-delivery";
 import { readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
-type Binding = { adaptiveId: string; projectId: string; activeProjectId: string; sourceSha256: string; enabled: boolean; autoLocate: boolean; roles?: CsvColumns; passageFile?: string; passageDocuments?: { file: string; sha: string }[]; requestId?: string };
+type PassageDocument = { file: string; sha: string; line?: string };
+const optionValue = (doc: PassageDocument): string => doc.line ? doc.sha + ":" + doc.line : doc.sha;
+type Binding = { adaptiveId: string; projectId: string; activeProjectId: string; sourceSha256: string; enabled: boolean; autoLocate: boolean; roles?: CsvColumns; passageFile?: string; passageDocuments?: PassageDocument[]; lookupSha?: string; requestId?: string };
 type Marker = { parent: string; id: string; bodySha256: string | null };
 type SupplyRoute = "research-start-supply" | "research-start-supply-resume" | "research-start-roles" | "research-start-roles-resume" | "research-start-passages" | "research-start-passages-resume";
 type Host = {
@@ -36,7 +38,7 @@ function readMarker(): Marker | null {
 }
 
 export function createLocalResearchSupply(host: Host): {
-  element: HTMLElement; update(binding: Binding, locked: boolean, recoverLocked: boolean): void; pending(): boolean; parentId(): string;
+  element: HTMLElement; update(binding: Binding, locked: boolean, recoverLocked: boolean): void; pending(): boolean; parentId(): string; hasResult(parent: string, project: string): boolean;
 } {
   const section = el("section", "research-supply"); section.hidden = true;
   const editor = el("details", "local-advanced"), summary = el("summary", "", "补交已指定的原件并继续"); editor.append(summary);
@@ -70,7 +72,7 @@ export function createLocalResearchSupply(host: Host): {
   let completedReceipt: Obj = {};
   let documentChoices = "";
   const passageMode = (): boolean => !!binding.passageFile || !!binding.passageDocuments?.length;
-  const selectedDocument = () => binding.passageDocuments?.find(doc => doc.sha === chooseDocument.value);
+  const selectedDocument = () => binding.passageDocuments?.find(doc => optionValue(doc) === chooseDocument.value);
   const active = (): boolean => binding.projectId === binding.activeProjectId;
   const forStudy = (): boolean => !!marker && marker.parent === binding.adaptiveId;
   const pending = (): boolean => !!marker && !complete && (!binding.adaptiveId || forStudy());
@@ -88,12 +90,13 @@ export function createLocalResearchSupply(host: Host): {
     const choices = active() ? binding.passageDocuments ?? [] : [], key = JSON.stringify(choices);
     if (documentChoices !== key) {
       documentChoices = key; const empty = el("option", "", "请选择原件"); empty.value = ""; chooseDocument.replaceChildren(empty);
-      for (const doc of choices) { const option = el("option", "", doc.file); option.value = doc.sha; chooseDocument.append(option); }
+      for (const doc of choices) { const option = el("option", "", doc.line ? doc.file + " · 第 " + doc.line + " 行" : doc.file); option.value = optionValue(doc); chooseDocument.append(option); }
       numbered.textContent = ""; numbered.hidden = true;
     }
     chooseDocument.required = choices.length > 0; chooseDocument.disabled = docField.hidden = !chooseDocument.required;
     const roles = !!binding.roles, selectPassage = passageMode(), pdf = /\.pdf$/i.test(binding.passageFile ?? "");
-    passage.hidden = passageLines.disabled = !selectPassage; viewLines.hidden = pdf;
+    passage.hidden = !selectPassage; passageLines.disabled = !selectPassage || !!binding.lookupSha; passageLabel.hidden = !!binding.lookupSha; viewLines.hidden = pdf;
+    docField.querySelector("span")!.textContent = binding.lookupSha ? "选择与分组结果对应的候选原件" : "选择本项目中的原件";
     passageLabel.querySelector("span")!.textContent = pdf ? "确认要读取的页码或页内字符范围" : "确认要读取的行号";
     passageLines.placeholder = pdf ? "例如 2 或 2:5-15" : "例如 4 或 4-6";
     passageLines.pattern = pdf ? "[1-9][0-9]?(?::(0|[1-9][0-9]{0,5})-[1-9][0-9]{0,5})?" : "[1-9][0-9]*(?:-[1-9][0-9]*)?";
@@ -102,7 +105,7 @@ export function createLocalResearchSupply(host: Host): {
       openOriginal.download = selectedDocument()?.file ?? binding.passageFile!;
     } else { openOriginal.removeAttribute("href"); numbered.textContent = ""; numbered.hidden = true; }
     openOriginal.hidden = !openOriginal.hasAttribute("href"); viewLines.disabled = openOriginal.hidden;
-    summary.textContent = selectPassage ? pdf ? "确认私密页并继续研究" : "确认私密段落并继续研究" : roles ? "补充列用途并继续实验" : "补交已指定的原件并继续";
+    summary.textContent = binding.lookupSha ? "确认分组对应的原件并继续" : selectPassage ? pdf ? "确认私密页并继续研究" : "确认私密段落并继续研究" : roles ? "补充列用途并继续实验" : "补交已指定的原件并继续";
     roleFields.update(active() ? binding.roles : undefined);
     source.required = !roles && !selectPassage; source.disabled = sourceField.hidden = roles || selectPassage;
     companionField.hidden = !binding.autoLocate || selectPassage;
@@ -119,15 +122,15 @@ export function createLocalResearchSupply(host: Host): {
     resume.disabled = busy || recoverLocked || !active();
     resume.textContent = retryReport ? "继续生成补证报告" : "继续原补证请求";
     open.hidden = !complete || !active();
-    expected.textContent = selectPassage ? "使用原文件和本项目剩余的原件读取、工具及行动额度。" : roles ? "选择原表中的列。继续实验沿用此项目尚未使用的工具和拟合额度。" : "使用本项目剩余的一次原件读取。原件 SHA-256 为 " + binding.sourceSha256;
+    expected.textContent = binding.lookupSha ? "候选来自本次分组后的私有检索。核对原件后，研究将沿用原结果，再读取所选段落 1 次。" : selectPassage ? "使用原文件和本项目剩余的原件读取、工具及行动额度。" : roles ? "选择原表中的列。继续实验沿用此项目尚未使用的工具和拟合额度。" : "使用本项目剩余的一次原件读取。原件 SHA-256 为 " + binding.sourceSha256;
   }
 
   function accept(receipt: Obj): void {
-    if (!!binding.roles !== (receipt.kind === "private_csv_roles") || passageMode() !== (receipt.kind === "private_passage_lines") || receipt.request_id !== marker?.id || receipt.adaptive_request_id !== binding.adaptiveId || receipt.project_id !== binding.projectId)
+    if (!!binding.roles !== (receipt.kind === "private_csv_roles") || passageMode() !== (receipt.kind === (binding.lookupSha ? "private_observed_record" : "private_passage_lines")) || (binding.lookupSha && receipt.lookup_result_sha256 !== binding.lookupSha) || receipt.request_id !== marker?.id || receipt.adaptive_request_id !== binding.adaptiveId || receipt.project_id !== binding.projectId)
       throw Error("补证回执身份待核对。");
     completedReceipt = receipt; complete = true; form.reset(); editor.open = false;
     const reads = obj(obj(receipt.batch).usage).evidence_reads;
-    status.textContent = passageMode() ? "已保存原项目的段落选择和研究回执。" : binding.roles ? "已保存本次列用途与实验回执。" : receipt.status === "completed" && reads === 1 ? "已在原项目读取补交的原件。"
+    status.textContent = binding.lookupSha ? "已在原项目保存候选确认、原文和研究回执。" : passageMode() ? "已保存原项目的段落选择和研究回执。" : binding.roles ? "已保存本次列用途与实验回执。" : receipt.status === "completed" && reads === 1 ? "已在原项目读取补交的原件。"
       : "已保存补证回执，请查看原项目的结果或停点。";
   }
 
@@ -202,7 +205,8 @@ export function createLocalResearchSupply(host: Host): {
       const base = { request_id: id, adaptive_request_id: binding.adaptiveId };
       const body: Obj = passageMode() ? { ...base, source_sha256: binding.sourceSha256,
         ...(selectedDocument() ? { document_sha256: selectedDocument()!.sha } : {}),
-        locator: { kind: /\.pdf$/i.test(binding.passageFile ?? "") ? "pdf_page" : "text_lines", value: passageLines.value.trim() } } : binding.roles ? { ...base, source_sha256: binding.sourceSha256, roles: roleFields.read() }
+        ...(binding.lookupSha ? { lookup_result_sha256: binding.lookupSha } : {}),
+        locator: { kind: /\.pdf$/i.test(binding.passageFile ?? "") ? "pdf_page" : "text_lines", value: selectedDocument()?.line ?? passageLines.value.trim() } } : binding.roles ? { ...base, source_sha256: binding.sourceSha256, roles: roleFields.read() }
         : { ...base, evidence: await sourceEvidence(file!) };
       if (!binding.roles && !passageMode() && !body.evidence) return;
       const bodySha256 = await host.sha256(new TextEncoder().encode(JSON.stringify(body)));
@@ -240,7 +244,10 @@ export function createLocalResearchSupply(host: Host): {
     finally { busy = false; controls(); host.changed(); }
   })(); };
 
-  return { element: section, pending, parentId: () => marker?.parent ?? "", update(next, lock, recoverLock) {
+  return { element: section, pending, parentId: () => marker?.parent ?? "",
+    hasResult: (parent, project) => complete && binding.enabled && active() && completedReceipt.adaptive_request_id === parent
+      && completedReceipt.project_id === project && isId(project),
+    update(next, lock, recoverLock) {
     if (binding.adaptiveId !== next.adaptiveId) { complete = checked = false; completedReceipt = {}; numbered.textContent = ""; numbered.hidden = true; record = null; lookedUp = ""; form.reset(); status.textContent = ""; }
     binding = next; locked = lock; recoverLocked = recoverLock;
     if (isId(next.requestId) && (marker?.parent !== next.adaptiveId || marker.id !== next.requestId)) {

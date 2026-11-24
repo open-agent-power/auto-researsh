@@ -9,7 +9,7 @@ import re
 from tempfile import TemporaryDirectory
 
 from . import method_registry as registry, oks_source_entry as oks, project_private_oks as privacy, tabular_quality_adapter as tabular
-from . import workbench_prediction_experiment as prediction, workbench_private_csv as private_csv
+from . import private_csv_screening as screening, workbench_prediction_experiment as prediction, workbench_private_csv as private_csv
 from .contracts import ResearchError, canonical, fingerprint
 from .research_project import require, safe_path, write_bytes_once
 from .research_recipe import parse_json
@@ -27,7 +27,7 @@ RIDGE_DESIGN = "workbench-ridge-validation-v1"
 
 
 def _card_path(recipe_id):
-    require(recipe_id in (RECIPE_ID, RIDGE_DESIGN, PEARSON_RECIPE, GROUP_RECIPE), "EVIDENCE_CHANGED", "No private CSV recipe card matches this design.")
+    require(recipe_id in (RECIPE_ID, RIDGE_DESIGN, PEARSON_RECIPE, GROUP_RECIPE, screening.RECIPE), "EVIDENCE_CHANGED", "No private CSV recipe card matches this design.")
     return f"wiki/tabular/strategies/{recipe_id}.md"
 
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
@@ -38,10 +38,15 @@ _SOURCE = "project-private-csv-v1"
 _RECEIPT = "project-private-csv-oks-v1"
 _CANDIDATE_RECEIPT = "project-private-csv-oks-v2"
 _ADAPTIVE_RECEIPT = "project-private-csv-oks-v3"
+_SCREENING_RECEIPT = "project-private-csv-oks-v4"
 _REVIEWED = (RECIPE_ID, PEARSON_RECIPE, RIDGE_DESIGN)
 _ADAPTIVE = (RECIPE_ID, GROUP_RECIPE, PEARSON_RECIPE)
+_SCREENING = (RECIPE_ID, screening.RECIPE)
 _ASSOCIATION = re.compile(r"\b(?:pearson|correlat\w*|associations?)\b|皮尔逊|相关|关联", re.I)
 _CARD_SCOPE = {
+    screening.RECIPE: "Screen one named target for its strongest sample linear association across the numeric CSV columns. "
+                      "Make incomparable rows, invalid cells and possible encoding visible. "
+                      "哪一数值列和目标列的样本线性关联最强。工具 data.tabular-quality-audit 和 data.numeric-association。",
     RECIPE_ID: "Profile observed numeric columns, count zero, missing and invalid values, and preserve the denominator. "
                "数据质量审计，统计数值列、零值与缺失。 Tool: data.tabular-quality-audit.",
     PEARSON_RECIPE: "Measure overall sample Pearson r between exactly two named numeric columns after the audit. "
@@ -92,7 +97,7 @@ def _header_reference(profile):
 
 
 def _documents(profile, recipe_id):
-    require(recipe_id in (RECIPE_ID, RIDGE_DESIGN, PEARSON_RECIPE, GROUP_RECIPE) and type(profile) is dict and type(profile["header"]) is list
+    require(recipe_id in (RECIPE_ID, RIDGE_DESIGN, PEARSON_RECIPE, GROUP_RECIPE, screening.RECIPE) and type(profile) is dict and type(profile["header"]) is list
             and type(profile["roles"]) is dict and type(profile["bytes"]) is int
             and 1 <= profile["bytes"] <= _MAX_CSV_BYTES and type(profile["sha256"]) is str and _SHA.fullmatch(profile["sha256"]),
             "EVIDENCE_CHANGED", "Bind the approved native CSV profile and its reviewed primary recipe.")
@@ -124,6 +129,11 @@ Reviewed native recipe {RECIPE_ID}. Compare the actual local CSV header and the 
                 f'source_type: auto\ncreated: "2026-11-24"\n---\nReviewed native recipe {GROUP_RECIPE}. '
                 'Count and locate observed missing or unusable values by the declared original grouping column. '
                 'Retain the row denominator and distinguish recorded group concentration from causation.\n').encode()
+    if recipe_id == screening.RECIPE:
+        card = (f'---\ntitle: Project-private CSV strongest sample association\ntype: strategy\narea: tabular\nstatus: provisional\n'
+                f'source_type: auto\ncreated: "2026-11-24"\n---\nReviewed native recipe {screening.RECIPE}. '
+                'Audit the original numeric columns. Screen all candidates with complete-pair Pearson correlation, '
+                'reporting row coverage and ties without assumptions about causes or populations.\n').encode()
     return {RAW: source, _card_path(recipe_id): card}
 
 
@@ -150,19 +160,33 @@ def _reviewed_documents(profile, deck=_REVIEWED):
 
 
 def is_candidate_receipt(receipt):
-    return isinstance(receipt, dict) and receipt.get("schema_version") in (_CANDIDATE_RECEIPT, _ADAPTIVE_RECEIPT)
+    return isinstance(receipt, dict) and receipt.get("schema_version") in (_CANDIDATE_RECEIPT, _ADAPTIVE_RECEIPT, _SCREENING_RECEIPT)
 
 
 def is_adaptive_receipt(receipt):
     return isinstance(receipt, dict) and receipt.get("schema_version") == _ADAPTIVE_RECEIPT
 
 
-def _query(question, *, adaptive=False):
+def is_screening_receipt(receipt):
+    return isinstance(receipt, dict) and receipt.get("schema_version") == _SCREENING_RECEIPT
+
+
+def _receipt_deck(receipt):
+    if is_screening_receipt(receipt):
+        return _SCREENING
+    return _ADAPTIVE if is_adaptive_receipt(receipt) else _REVIEWED
+
+
+def _query(question, *, adaptive=False, screen=False):
+    if screen:
+        return f"Project-private CSV header numeric quality audit and strongest sample Pearson screening. {question}"
     focus = " Data quality audit, grouped missing values and pairwise association." if adaptive else ""
     return f"Project-private CSV header reviewed tabular research.{focus} {question}"
 
 
 def _requested(question, profile):
+    if profile.get("pearson_screening"):
+        return screening.RECIPE
     if private_csv.private_zero_objective.terms(question):
         return RECIPE_ID
     if profile.get("pearson_pair"):
@@ -182,8 +206,8 @@ def _requested_blockers(requested, question, profile, grant, ridge_design, *, au
     min_actions = 1 if audit_completed else 2
     if grant["max_tool_calls"] < min_actions or grant["max_actions"] < min_actions:
         blockers.append(f"Allow at least {min_actions} local tools and actions for this stage.")
-    if requested == PEARSON_RECIPE:
-        if not profile.get("pearson_pair"):
+    if requested in (PEARSON_RECIPE, screening.RECIPE):
+        if requested == PEARSON_RECIPE and not profile.get("pearson_pair"):
             blockers.append("Specify the two exact numeric columns for a single overall Pearson correlation.")
         if registry.NUMERIC not in tools:
             blockers.append("The authorization needs the local numeric association tool.")
@@ -199,7 +223,7 @@ def _requested_blockers(requested, question, profile, grant, ridge_design, *, au
     return list(dict.fromkeys(blockers))
 
 
-def _choose(hits, source, requested, blockers):
+def _choose(hits, source, requested, blockers, *, audit_allowed=True):
     candidates = []
     for hit in sorted(hits, key=lambda match: match["rank"]):
         recipe_id = hit["id"]
@@ -210,7 +234,8 @@ def _choose(hits, source, requested, blockers):
         elif recipe_id == requested:
             verdict, reason = "ineligible", "The requested recipe requires the conditions listed in missing_evidence."
         elif recipe_id == RECIPE_ID:
-            verdict, reason = "audit_only", "This card can describe the table while the requested analysis waits."
+            verdict, reason = (("audit_only", "This card can describe the table while the requested analysis waits.") if audit_allowed
+                               else ("ineligible", "The original grant does not authorize the local quality audit."))
         else:
             verdict, reason = "ineligible", "This card answers a different question."
         candidates.append({**hit, "verdict": verdict, "reason": reason})
@@ -227,6 +252,15 @@ def _choose(hits, source, requested, blockers):
     selector = {"requested": requested, "selected": selected, "reason": reason, "missing_evidence": missing}
     keys = ("uri", "rank", "id", "card_sha256")
     return candidates, {key: chosen[key] for key in keys} if chosen else None, selector
+
+
+def _choose_screening(hits, source, profile, grant):
+    audit_eligible = (RECIPE_ID in {item["id"] for item in hits}
+                      and "data.tabular-quality-audit" in grant["effective_methods"])
+    blockers = _requested_blockers(screening.RECIPE, "", profile, grant, False, audit_completed=False)
+    if not audit_eligible:
+        blockers.append("Restore the reviewed audit card and authorize the quality audit before screening.")
+    return _choose(hits, source, screening.RECIPE, blockers, audit_allowed=audit_eligible)
 
 
 def _choose_adaptive(hits, source, profile, grant):
@@ -271,13 +305,14 @@ def _verified_unique(rows, channel, path, match):
 def prepare_candidates(launcher, profile, question, grant, ridge_design, *, audit_completed=False):
     """Consult one native local index; only a verified applicable hit can authorize a recipe."""
     adaptive = bool(profile.get("adaptive_association"))
+    screen = bool(profile.get("pearson_screening"))
     if launcher is None:
-        require(not adaptive, "PROJECT_PRIVATE_OKS_DISABLED", "This private follow-up needs its original local OKS launcher.")
+        require(not adaptive and not screen, "PROJECT_PRIVATE_OKS_DISABLED", "This private follow-up needs its original local OKS launcher.")
         return Capture(unavailable(), {})
     launcher._check_executable()
-    deck = _ADAPTIVE if adaptive else _REVIEWED
+    deck = _SCREENING if screen else _ADAPTIVE if adaptive else _REVIEWED
     files = _reviewed_documents(profile, deck)
-    query = _query(question, adaptive=adaptive)
+    query = _query(question, adaptive=adaptive, screen=screen)
     response = _recall(launcher, files, query)
     raw_rank = _verified_unique(response["episodic"], "episodic", RAW,
                lambda item: item.get("type") == "raw" and item.get("source_path") == RAW and type(item.get("snippet")) is str
@@ -295,11 +330,13 @@ def prepare_candidates(launcher, profile, question, grant, ridge_design, *, audi
     source = _source_ref(raw_rank, profile, files) if raw_rank else None
     if adaptive:
         candidates, recipe, selection = _choose_adaptive(hits, source, profile, grant)
+    elif screen:
+        candidates, recipe, selection = _choose_screening(hits, source, profile, grant)
     else:
         requested = _requested(question, profile)
         blockers = _requested_blockers(requested, question, profile, grant, ridge_design, audit_completed=audit_completed)
         candidates, recipe, selection = _choose(hits, source, requested, blockers)
-    receipt = {"schema_version": _ADAPTIVE_RECEIPT if adaptive else _CANDIDATE_RECEIPT,
+    receipt = {"schema_version": _SCREENING_RECEIPT if screen else _ADAPTIVE_RECEIPT if adaptive else _CANDIDATE_RECEIPT,
                "scope": _SCOPE, "status": "recalled" if recipe else "no_applicable_recipe",
                "oks_version": oks.OKS_VERSION, "lookup_count": 1, "source": source, "original_sha256": profile["sha256"],
                "candidates": candidates, "query_sha256": _sha(query.encode()), "authorization_sha256": fingerprint(grant), "recipe": recipe,
@@ -350,14 +387,14 @@ def prepare(launcher, profile, question, recipe_id):
 
 
 def _verify_candidates(receipt, files, profile, question, grant, *, audit_completed):
-    adaptive = is_adaptive_receipt(receipt)
-    deck = _ADAPTIVE if adaptive else _REVIEWED
-    require(bool(profile.get("adaptive_association")) == adaptive, "EVIDENCE_CHANGED", "The saved private CSV card deck differs.")
+    adaptive, screen = is_adaptive_receipt(receipt), is_screening_receipt(receipt)
+    deck = _receipt_deck(receipt)
+    require(bool(profile.get("adaptive_association")) == adaptive and bool(profile.get("pearson_screening")) == screen, "EVIDENCE_CHANGED", "The saved private CSV card deck differs.")
     require(set(receipt) == {"schema_version", "scope", "status", "oks_version", "lookup_count", "source", "candidates",
                              "original_sha256", "query_sha256", "authorization_sha256", "conditions", "selection", "recipe", "receipt_sha256"}
             and receipt["scope"] == _SCOPE and receipt["oks_version"] == oks.OKS_VERSION and receipt["lookup_count"] == 1
             and type(question) is str and type(grant) is dict and receipt["original_sha256"] == profile["sha256"]
-            and receipt["query_sha256"] == _sha(_query(question, adaptive=adaptive).encode()) and receipt["authorization_sha256"] == fingerprint(grant)
+            and receipt["query_sha256"] == _sha(_query(question, adaptive=adaptive, screen=screen).encode()) and receipt["authorization_sha256"] == fingerprint(grant)
             and receipt["receipt_sha256"] == fingerprint({key: value for key, value in receipt.items() if key != "receipt_sha256"})
             and files == _reviewed_documents(profile, deck), "EVIDENCE_CHANGED", "The saved private CSV candidate index or receipt differs.")
     conditions = receipt["conditions"]
@@ -376,9 +413,10 @@ def _verify_candidates(receipt, files, profile, question, grant, *, audit_comple
             and len({row["id"] for row in rows}) == len({row["rank"] for row in rows}) == len(rows),
             "EVIDENCE_CHANGED", "The saved private CSV candidate ranks are invalid.")
     hits = [_card_ref(row["id"], row["rank"], files) for row in rows]
-    if adaptive:
+    if adaptive or screen:
         require(not conditions["ridge_design"] and not audit_completed, "EVIDENCE_CHANGED", "This card deck must start with an intake audit.")
-        candidates, recipe, selection = _choose_adaptive(hits, source, profile, grant)
+        choose = _choose_screening if screen else _choose_adaptive
+        candidates, recipe, selection = choose(hits, source, profile, grant)
     else:
         requested = _requested(question, profile)
         blocked = _requested_blockers(requested, question, profile, grant, conditions["ridge_design"], audit_completed=audit_completed)
@@ -423,7 +461,7 @@ def persist(folder, capture, profile, recipe_id=None, **context):
 
 def verify_saved(folder, receipt, profile, recipe_id=None, **context):
     try:
-        deck = _ADAPTIVE if is_adaptive_receipt(receipt) else _REVIEWED
+        deck = _receipt_deck(receipt)
         names = ((RAW, *(_card_path(card) for card in deck)) if is_candidate_receipt(receipt)
                  else () if receipt == unavailable() else (RAW, _card_path(recipe_id)))
         files = {name: _read_file(safe_path(folder / FOLDER / name), _METADATA_LIMIT) for name in names}

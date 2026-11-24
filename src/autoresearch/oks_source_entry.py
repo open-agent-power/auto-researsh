@@ -286,8 +286,8 @@ class LocalOKSSourceCatalog:
         if getattr(self, "volume_headings_enabled", False) and entry_id is None:
             from . import govinfo_volume_headings as volume
             base = self.entries.get(govinfo_public.ENTRY_ID)
-            section = volume.requested_section(question)
-            heading = volume.requested_heading(question) if section is None else None
+            heading = volume.requested_heading(question)
+            section = volume.requested_section(question) if heading is None else None
             if base and govinfo_public.supported(govinfo_public.ENTRY_ID, base) and (heading or section and section != base.section):
                 if allowed_entry_ids is not None and govinfo_public.ENTRY_ID not in allowed_entry_ids:
                     return Resolution({**receipt, "status": "waiting", "code": "METHOD_NOT_AUTHORIZED"})

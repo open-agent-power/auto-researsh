@@ -6,6 +6,7 @@ from hashlib import sha256
 import re
 
 from . import fairlearn_hmda_adapter as hmda
+from . import fairlearn_holdout_objective as bounded
 from .contracts import ResearchError
 from .research_project import require
 from .research_recipe import parse_json
@@ -63,9 +64,9 @@ def configured(entry):
 
 
 def matches(question):
-    return (re.search(r'\b2019\b', question) and re.search(r'\b(?:delaware|hmda)\b|特拉华|房贷披露', question, re.I)
+    return (re.search(r'(?<![0-9])2019(?![0-9])', question) and re.search(r'\b(?:delaware|hmda)\b|特拉华|房贷披露', question, re.I)
             and re.search(r'\bfairlearn\b|\btaiwan\b|分组公平|两组误差|台湾|舊案|旧案', question, re.I)
-            and set(re.findall(r'\b20\d{2}\b', question)) <= {'2005', '2019'})
+            and set(re.findall(r'(?<![0-9])(?:19|20)\d{2}(?![0-9])', question)) <= {'2005', '2019'})
 
 
 def prior_summary(raw):
@@ -134,7 +135,13 @@ def outcome(state, plan, reads):
                              'requires_independent_recomputation': ['All group and overall denominators, confusion rates, FPR/FNR gaps, balanced accuracy and uncertainty intervals.',
                                                                      'Candidate selection and thresholds for a different outcome, population or year.'],
                              'new_population_validated': False}}
-    return {'schema_version': 'workbench-study-outcome-v1', 'status': 'checkpoint', 'scope': SCOPE,
+    goal = plan.get('holdout_objective')
+    if goal and goal == bounded.objective(plan['question']):
+        comparison = bounded.compare(goal, summary, reads, findings['historical_uci'], PRIOR_SHA)
+        if comparison:
+            findings['holdout_comparison'] = comparison
+            findings['questions_for_other_populations'] = list(REMAINING)
+    return {'schema_version': 'workbench-study-outcome-v1', 'status': 'answered' if 'holdout_comparison' in findings else 'checkpoint', 'scope': SCOPE,
             'action_ids': [score['id'], *(item['id'] for item in reads)], 'findings': findings,
             'limitations': ['The old outcome is Taiwan credit default. The new archived outcome is Delaware mortgage denial.',
                             'These saved aggregate comparisons do not support individual credit decisions or other populations.']}

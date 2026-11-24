@@ -90,7 +90,13 @@ function showGroupOriginal(container: HTMLElement, receipt: Obj, findings: Obj):
     PRIVATE_RECORD_AMBIGUOUS: "项目内有多个符合该组别的原始记录，尚待确认。", PRIVATE_RECORD_NOT_FOUND: "在本项目已保存的原件中未找到可核对的对应记录。",
     PRIVATE_FOLLOWUP_LOOKUP_UNKNOWN: "原查找请求的结果尚待核对。",
   };
-  if (record.lookup_count === 1) container.append(el("p", "detail-note", "已根据实际分组结果再次检索本项目原件 1 次。"));
+  if (record.lookup_count === 1) {
+    const lookup = el("p", "detail-note", "已根据实际分组结果再次检索本项目原件 1 次。");
+    if (typeof record.query === "string" && record.query) lookup.append(document.createTextNode(" 检索式 "), el("code", "private-source-digest", record.query));
+    container.append(lookup);
+  }
+  if (object(record.manual_selection).new_lookups === 0 && record.evidence_action_id)
+    container.append(el("p", "detail-note", "研究者已从原候选中确认这份记录。本次继续读取原件 1 次，沿用上次检索结果。"));
   if (messages[String(record.status)]) container.append(el("p", "recipe-batch-observation", messages[String(record.status)]));
   const where = object(record.locator), parentId = receipt.command === "research_supply" ? receipt.adaptive_request_id : receipt.request_id;
   if (record.status !== "original_read" || !record.evidence_action_id || typeof record.exact_text !== "string" || !record.exact_text.trim()
@@ -99,6 +105,68 @@ function showGroupOriginal(container: HTMLElement, receipt: Obj, findings: Obj):
   if (typeof parentId === "string" && /^[A-Za-z0-9_.:-]{1,160}$/.test(parentId)) {
     const link = el("a", "text-button", "下载这条记录所属的原件"); link.download = "";
     link.href = "/api/local-workbench/research-start/" + encodeURIComponent(parentId) + "/private-original/" + record.source_sha256; container.append(link);
+  }
+}
+
+function showScreening(container: HTMLElement, findings: Obj): void {
+  const screen = object(findings.pearson_screening);
+  if (typeof screen.target !== "string" || !Array.isArray(screen.candidates)) return;
+  const winners = Array.isArray(screen.winners) ? screen.winners.filter((name): name is string => typeof name === "string") : [];
+  if (winners.length) container.append(el("p", "recipe-batch-observation", winners.length === 1
+    ? "与 " + screen.target + " 的样本线性关联最强的是 " + winners[0] + "。"
+    : "与 " + screen.target + " 的样本线性关联并列居首的字段为 " + winners.join("、") + "。"));
+  const rows = el("ul", "recipe-batch-evidence");
+  for (const value of screen.candidates) {
+    const row = object(value);
+    if (typeof row.predictor !== "string" || typeof row.n !== "number") continue;
+    const valueText = typeof row.pearson_r === "number" ? "r = " + shortNumber(row.pearson_r)
+      : pearsonReasons[String(row.reason)] ?? "相关系数未定义";
+    rows.append(el("li", "", row.predictor + " · " + valueText + " · 有效配对 " + row.n + " 行"));
+  }
+  if (rows.childElementCount) container.append(rows);
+  if (screen.same_paired_rows === false) container.append(el("p", "detail-note", "不同字段的完整配对覆盖不同原表行。"));
+}
+
+function showDiscoveredDataset(container: HTMLElement, library: Obj): void {
+  if (library.provider !== "uci-energy-directory") return;
+  const source = object(library.source), directory = object(library.directory);
+  if (typeof source.title !== "string" || typeof source.dataset_id !== "number" || typeof source.rows !== "number") return;
+  container.append(el("p", "recipe-batch-observation", "从公开目录选中 " + source.title + "，原表 " + source.rows + " 行。"
+    + (typeof directory.candidate_count === "number" ? "检索目录中的 " + directory.candidate_count + " 项。" : "")));
+  const columns = Array.isArray(source.columns) ? source.columns.map(object).filter(col => typeof col.source_name === "string" && typeof col.description === "string") : [];
+  if (columns.length) container.append(el("p", "detail-note", "出版说明的字段为 "
+    + columns.map(col => String(col.source_name) + " " + String(col.description)).join("、") + "。"));
+  for (const [value, name, prefix] of [[source.publication_url, "打开 UCI 出版说明", "https://archive.ics.uci.edu/dataset/"],
+    [source.csv_url, "下载 UCI 官方原表", "https://archive.ics.uci.edu/static/public/"]]) {
+    if (typeof value !== "string" || !value.startsWith(String(prefix))) continue;
+    const anchor = el("a", "text-button", String(name));
+    anchor.href = value; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
+    container.append(anchor);
+  }
+}
+
+function showHoldoutComparison(container: HTMLElement, findings: Obj): void {
+  const comparison = object(findings.holdout_comparison);
+  if (!Object.keys(comparison).length) return;
+  for (const [key, label] of [["historical_taiwan_uci", "台湾信用违约"], ["delaware_hmda_2019", "2019 特拉华房贷拒绝"]]) {
+    const cohort = object(comparison[key]), metrics = object(cohort.metrics), statements: string[] = [];
+    for (const [id, name] of [["equalized_odds_difference", "组间最大误差率差距"], ["female_false_negative_rate", "女性漏判率"]]) {
+      const metric = object(metrics[id]);
+      if (typeof metric.baseline !== "number" || typeof metric.selected !== "number") continue;
+      statements.push(name + "从 " + (100 * metric.baseline).toFixed(2) + "% 变为 " + (100 * metric.selected).toFixed(2) + "%");
+    }
+    if (statements.length && typeof cohort.rows === "number")
+      container.append(el("p", "recipe-batch-observation", label + "（留出 " + cohort.rows + " 条）。" + statements.join("，") + "。"));
+  }
+  const citation = Array.isArray(findings.originals) ? findings.originals.map(object) : [];
+  if (!citation.length) return;
+  for (const [id, name] of [["hmda-validation", "查阅 HMDA 公开数据"], ["uci-credit-historical", "查阅台湾旧研究汇总"]]) {
+    const ref = citation.find(item => item.source_id === id);
+    const url = ref?.url;
+    if (typeof url !== "string" || !url.startsWith("https://")) continue;
+    const link = el("a", "text-button", name);
+    link.href = url; link.target = "_blank"; link.rel = "noopener noreferrer";
+    container.append(link);
   }
 }
 
@@ -156,6 +224,23 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
     for (const gap of stop.missing_evidence) if (typeof gap === "string") container.append(el("p", "detail-note", "还需补充 · " + gap));
   }
   const outcome = object(batch.outcome), findings = object(outcome.findings), heading = object(findings.heading);
+  if (outcome.scope === "matbench_largest_error_archive_fields") {
+    const original = object(findings.matbench_original_fields), citation = object(original.citation);
+    const locator = object(citation.locator), fields = object(original.fields);
+    if (citation.source_id === "matbench-citrine-v3" && typeof citation.row_id === "string"
+        && typeof citation.record_json_pointer === "string" && locator.kind === "text_lines" && typeof locator.value === "string") {
+      container.append(el("p", "recipe-batch-observation", "最大留出误差样本 " + citation.row_id
+        + " 对应 Citrine v3 原档 " + citation.record_json_pointer + "，第 " + locator.value + " 行。"));
+      const temperature = object(fields.temperature), yieldStrength = object(fields.yield_strength);
+      if (typeof temperature.value === "string" && typeof temperature.unit === "string") {
+        container.append(el("p", "recipe-batch-observation", "原档温度 · " + temperature.value + " " + temperature.unit + "。"));
+        if (temperature.stage === null)
+          container.append(el("p", "detail-note", "温度所属工艺或试验阶段待补证。"));
+      }
+      if (typeof yieldStrength.value === "string" && typeof yieldStrength.unit === "string")
+        container.append(el("p", "recipe-batch-observation", "原档屈服强度 · " + yieldStrength.value + " " + yieldStrength.unit + "。"));
+    }
+  }
   if (typeof heading.text === "string" && typeof heading.section === "string" && object(heading.citation).source_sha256)
     container.append(el("p", "recipe-batch-observation", "已核对的原文标题 · " + heading.text));
   const paragraphGroup = object(object(findings.grouped_zeros).paragraph_count);
@@ -166,6 +251,9 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
     container.append(el("p", "recipe-batch-observation", "直接段落数为零的条目中，计数居首的分组 " + leader.recorded_labels.join(" / ")
       + " 占 " + String(leader.count) + " / " + String(paragraphGroup.total) + " 条（按原表分组）。"));
   showStatistics(container, findings, stop.code);
+  showHoldoutComparison(container, findings);
+  showScreening(container, findings);
+  showDiscoveredDataset(container, object(receipt.library));
   showGroupOriginal(container, receipt, findings);
   showComparisons(container, outcome);
   const sourceChecks = object(outcome.objective).original_evidence;

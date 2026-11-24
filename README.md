@@ -6,6 +6,8 @@
 
 两段真实浏览器录屏展示了两个使用时刻。GovInfo 从提交课题到下载报告用时约 21 秒，读取已缓存的官方 XML；UCI 用约 12 秒从原请求重新打开并下载已完成的研究，刷新没有触发新拟合。 [GovInfo 现场研究](docs/project/workbuddy/evidence/govinfo-new-run.mp4) · [UCI 原项目回看](docs/project/workbuddy/evidence/uci-original-readback.mp4)
 
+UCI 能源目录实跑只输入「What is the Pearson r between Glazing Area and Cooling Load?」和预算，即从公开目录确认原表、计算并交付。另一项油耗研究使用相同问题、公开原件与额度并排展示固定及自主流程。 [能源研究 PDF](docs/project/workbuddy/evidence/uci-energy-efficiency-research-report.pdf) · [固定与自主对照](docs/project/workbuddy/evidence/uci-horsepower-fixed-adaptive.png)
+
 ## 第一次打开工作台
 
 在已克隆的仓库根目录使用 Python 3.11 或更高版本和本机 OKS 0.6.23。工作台需要 `sources` 依赖，PDF 生成和解析另需 `reports`。 [OKS 安装](docs/local-workbench.md#从一个课题运行到报告)
