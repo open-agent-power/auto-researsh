@@ -29,3 +29,8 @@ Citrine v3 `/542` 的 816 °C 仍待确认具体工序或试验阶段，实际�
 | `row_bound_processing_or_test_record` | 查上一步所确认记录的工序记录、拉伸试验记录或原表标题，明确 816 °C 在该行的字段定义，并区分记录对应的合金设计、炉批和实际试样。 |
 
 本轮是单独的工程查证，原 Matbench 研究项目的已用额度和行动账本未写入。机器可读回执为 `/workspace/scratch/matbench-101-primary/verification/typed-gap.json`，SHA-256 `df896651e45f3a5e86136ead64915d211d2551547c75ed76dde79fd22fe69e33`。原档重新定位可用现有 `scripts/check_matbench_steels_citrine.py` 复核。 [固定匹配脚本](../../../scripts/check_matbench_steels_citrine.py)
+## 2026-11-24 数据集登记并入溯源
+
+公开 DataCite 与 Materials Data Facility 的登记对应同一个数据集 DOI `10.18126/524z-vd6m`，由 Gareth Conduit 在 2022 年登记，声明含 312 条钢材记录，许可为 CC BY 4.0。MDF 元数据列出 `Dataset_steel_strength.csv` 的元素质量百分比、屈服强度、抗拉强度和延伸率等字段。此次直接核对到目录登记和字段清单。CSV 本体、原实验出处对应关系以及温度所处阶段仍需取得原件。 [DataCite](https://api.datacite.org/dois/10.18126/524z-vd6m) · [MDF](https://www.materialsdatafacility.org/detail/steel_strength_v1.1)
+
+Matbench `mb-steels-101`、Figshare 零基索引 100 与 Citrine v3 的 `/542` 对上 13 项元素质量百分比及三项力学值。842 条 Citrine 记录只有该行的成分全匹配。`/542` 为屈服强度 1233.3 MPa、抗拉强度 1378 MPa、延伸率 24% 三项各附同一个 816 °C，字段名为 Temperature。要判明是试验环境还是加工／热处理阶段，仍需 `/542` 映射到原实验表行及该表温度字段的定义，以及标识同一独立试样或炉批的记录。 [Citrine v3 原件](https://citrination.com/datasets/153092/version/3/file/548651)

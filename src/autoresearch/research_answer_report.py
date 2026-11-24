@@ -314,6 +314,7 @@ def cover(report, signed, *, private):
              "stop": value["stop"], "remaining_questions": missing, "result_sha256": digest}
     return {"question": report["project"]["registration"]["goal"], "private": private, "outcome": _STATUS[value["kind"]],
             "results": results, "quotes": quotes, "budget": actual, "missing": missing,
+            **({"pdf_quote_limit": 3} if (outcome.get("findings") or {}).get("uci_private_passage") else {}),
             "limitations": limitations, "sha256": digest, "stage": stage}
 
 

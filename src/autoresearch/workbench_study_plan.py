@@ -115,7 +115,7 @@ def create(body, state, library, private=None):
     pair = match_pair(question, state["source_scope"].get("numeric_columns", [])) if association_requested else None
     pair = pair if pair and state["source_scope"]["target_column"] in pair else None
     mixed_uci = private is not None and uci_library
-    private_passage = mixed_uci and private.get("status") == "selected"
+    private_passage = mixed_uci and private.get("selection_sha256") is not None
     fixed_tabular = body["mode"] == "fixed" and primary == tabular.TOOL_ID
     checks = [primary]
     if group_requested or fixed_tabular:

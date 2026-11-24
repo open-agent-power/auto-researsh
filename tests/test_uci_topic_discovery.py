@@ -47,3 +47,16 @@ class UCITopicDiscoveryTests(unittest.TestCase):
             plan = study.create(body, state, library)
         self.assertFalse(plan["group_requested"])
         self.assertEqual(plan["checks"], [study.tabular.TOOL_ID, registry.NUMERIC, registry.SOURCE])
+
+    def test_confirmed_private_selection_is_bound_to_uci_continuation_plan(self):
+        question = "How strong is the linear association between Glazing Area and Cooling Load?"
+        body = {"question": question, "mode": "adaptive", "evidence": None, "knowledge_scope": None, "source_receipt_sha256s": []}
+        state = {"source_snapshot_sha256": "a" * 64, "source_scope": {
+            "numeric_columns": ["glazing_area", "cooling_load"], "target_column": "cooling_load"}}
+        library = {"schema_version": uci.SCHEMA, "method_selection": uci.select_linear_method(question), "source": {}}
+        selected = {"sha256": "b" * 64, "locator": {"kind": "text_lines", "value": "1"}, "selection_sha256": "c" * 64}
+        with patch.object(study.registry, "primary_id", return_value=study.tabular.TOOL_ID), \
+                patch.object(study.project_design, "current", return_value=None):
+            plan = study.create(body, state, library, {**selected, "file_name": "methods.md", "bytes": 200})
+        self.assertEqual(plan["uci_private_passage"], selected)
+        self.assertTrue(plan["uci_public_originals"])

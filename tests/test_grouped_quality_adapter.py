@@ -86,7 +86,11 @@ class GroupedQualityAdapterTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "METHOD_NOT_SUPPORTED")
         self.assertIs(registry.get_analysis(grouped.TOOL_ID), grouped)
         followups = registry.followup_ids(tabular.TOOL_ID)
-        self.assertEqual(set(followups), {grouped.TOOL_ID, registry.WORKBOOK, registry.NUMERIC, *registry.DESIGN_METHODS, *registry.DIAGNOSTICS})
+        self.assertEqual(set(followups), {grouped.TOOL_ID, registry.WORKBOOK, registry.NUMERIC, registry.COMMON_NUMERIC,
+                                          *registry.DESIGN_METHODS, *registry.DIAGNOSTICS})
+        with self.assertRaises(ResearchError) as common_as_primary:
+            registry.get(registry.COMMON_NUMERIC)
+        self.assertEqual(common_as_primary.exception.code, "METHOD_NOT_SUPPORTED")
         self.assertEqual(len(followups), len(set(followups)))
         self.assertEqual(registry.followup_ids("p02.saved-oof-residuals"), [])
         self.assertEqual(registry.evaluation_ref(grouped.TOOL_ID), "grouped-quality-profile-v1")

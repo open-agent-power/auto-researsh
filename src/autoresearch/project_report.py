@@ -1425,7 +1425,7 @@ def _pdf(report, *, invariant=None, cover=None):
         story.append(p(cover["outcome"], heading))
         for row in cover["results"][:5]:
             story.append(p(compact(row), result, 205))
-        for quote in cover["quotes"][:2]:
+        for quote in cover["quotes"][:cover.get("pdf_quote_limit", 2)]:
             story.append(p(citation(quote), source, 155))
             original = quote["text"].replace("\r\n", "\n").replace("\r", "\n")
             excerpt = "\n".join(original.split("\n")[:4])[:210]

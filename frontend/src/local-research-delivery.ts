@@ -141,24 +141,34 @@ function showScreening(container: HTMLElement, findings: Obj): void {
   if (!common.status && screen.same_paired_rows === false) container.append(el("p", "detail-note", "不同字段的完整配对覆盖不同原表行。"));
 }
 
-function showDiscoveredDataset(container: HTMLElement, library: Obj, findings: Obj): void {
-  if (library.provider !== "uci-energy-directory") return;
+function showDiscoveredDataset(container: HTMLElement, receipt: Obj, findings: Obj): void {
+  const library = object(receipt.library);
+  const refs = Array.isArray(findings.uci_public_originals)
+    ? findings.uci_public_originals.map(row => object(object(row).citation)) : [];
+  if (library.provider !== "uci-energy-directory" && !refs.length) return;
   const source = object(library.source), directory = object(library.directory);
-  if (typeof source.title !== "string" || typeof source.dataset_id !== "number" || typeof source.rows !== "number") return;
-  container.append(el("p", "recipe-batch-observation", "从公开目录选中 " + source.title + "，原表 " + source.rows + " 行。"
-    + (typeof directory.candidate_count === "number" ? "检索目录中的 " + directory.candidate_count + " 项。" : "")));
+  if (typeof source.title === "string" && typeof source.dataset_id === "number" && typeof source.rows === "number") {
+    container.append(el("p", "recipe-batch-observation", "从公开目录选中 " + source.title + "，原表 " + source.rows + " 行。"
+      + (typeof directory.candidate_count === "number" ? "检索目录中的 " + directory.candidate_count + " 项。" : "")));
+  }
   const method = object(findings.method_selection);
   if (method.method_id === "data.numeric-association" && method.basis === "sample_linear_association" && method.action_id)
     container.append(el("p", "detail-note", "按课题选择 Pearson 系数，衡量两项测量在原表样本中的线性关联。"));
   const columns = Array.isArray(source.columns) ? source.columns.map(object).filter(col => typeof col.source_name === "string" && typeof col.description === "string") : [];
   if (columns.length) container.append(el("p", "detail-note", "出版说明的字段为 "
     + columns.map(col => String(col.source_name) + " " + String(col.description)).join("、") + "。"));
-  for (const [value, name, prefix] of [[source.publication_url, "打开 UCI 出版说明", "https://archive.ics.uci.edu/dataset/"],
+  for (const [declared, name, prefix] of [[source.publication_url, "打开 UCI 出版说明", "https://archive.ics.uci.edu/dataset/"],
     [source.csv_url, "下载 UCI 官方原表", "https://archive.ics.uci.edu/static/public/"]]) {
+    const value = declared ?? refs.find(ref => typeof ref.url === "string" && ref.url.startsWith(String(prefix)))?.url;
     if (typeof value !== "string" || !value.startsWith(String(prefix))) continue;
     const anchor = el("a", "text-button", String(name));
     anchor.href = value; anchor.target = "_blank"; anchor.rel = "noopener noreferrer";
     container.append(anchor);
+  }
+  const passage = object(findings.uci_private_passage), citation = object(passage.citation);
+  if (!receipt.private_source && citation.source_id === "project-private-note") {
+    const link = savedOriginalLink(receipt, passage.action_id, citation.source_id, "下载本次核对的项目私密原件");
+    if (link) container.append(link);
   }
 }
 
@@ -299,7 +309,7 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
   showStatistics(container, findings, stop.code);
   showHoldoutComparison(container, findings, receipt);
   showScreening(container, findings);
-  showDiscoveredDataset(container, object(receipt.library), findings);
+  showDiscoveredDataset(container, receipt, findings);
   showGroupOriginal(container, receipt, findings);
   showComparisons(container, outcome);
   const sourceChecks = object(outcome.objective).original_evidence;

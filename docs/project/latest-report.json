@@ -1384,9 +1384,9 @@
     "schema_version": "project-progress-report-v2",
     "timezone": "Asia/Shanghai",
     "start_time": "2026-11-24T12:28:00+08:00",
-    "checkpoint_time": "2026-11-24T14:41:54+08:00",
+    "checkpoint_time": "2026-11-24T14:56:30+08:00",
     "next_alignment": "2026-11-24T15:28:00+08:00",
-    "live_candidate_at_checkpoint": "5422b9e14d7fc36a391cd535e42583fcceab7018",
+    "live_candidate_at_checkpoint": "f169f4e44c735fcc9a7607c1bf1d6d55e81b835b",
     "previous_full_reference": {
       "commit": "e36d0dfb8214e1dfe2318f91f0395a3185cce9a2",
       "passed": 2406,
@@ -1449,6 +1449,27 @@
       "scheduled_conflicts": 1,
       "solver_calls_disrupted": 1,
       "solver_calls_unchanged": 0
+    },
+    "full_9e60b1c": {
+      "passed": 2413,
+      "skipped": 31,
+      "subtests_passed": 2249
+    },
+    "live_catalog_entries": 5,
+    "private_original_confirmation": {
+      "additional_tools": 0,
+      "additional_evidence_reads": 1,
+      "total_tools": 2,
+      "total_evidence_reads": 2,
+      "new_fits": 0,
+      "new_model_calls": 0,
+      "five_files_per_stage": true,
+      "cold_unchanged": true
+    },
+    "source_provenance": {
+      "matbench_dataset_doi": "10.18126/524z-vd6m",
+      "temperature_stage_verified": false,
+      "specimen_identity_verified": false
     }
   }
 }

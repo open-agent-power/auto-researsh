@@ -53,6 +53,7 @@ const sourceNames: Record<string, string> = {
 const m4Encoding = "m4-hourly-gzip-base64-v1";
 const matbenchMethod = "materials.matbench-steels-published-score";
 const sourceMethod = "research.source-selection";
+const commonMethod = "data.numeric-common-association";
 const topicEntry = "@topic", discoveryEntry = "@public-discovery";
 const uciDirectory = "uci-energy-directory";
 const privateCsvEntry = "@private-csv", privateCsvEncoding = "project-private-csv-v1";
@@ -128,7 +129,9 @@ export function createLocalResearchStart(host: Host): {
   const followupField = el("label", "local-checkbox");
   followupField.append(followupAllowance, el("span", "", "允许根据新结果在本项目原件中再检索一次，读原件与工具调用均计入本次额度。"));
   const followupPresetNote = el("small", "", "含根据结果再检索本项目原件 1 次，沿用本次读证和工具额度。");
-  followupPresetNote.hidden = true; presetChoices[0].use.append(followupPresetNote);
+  const commonPresetNote = el("small", "", "允许在同一批完整记录上复算相关系数，沿用本次工具和行动额度。");
+  followupPresetNote.hidden = commonPresetNote.hidden = true;
+  presetChoices[0].use.append(commonPresetNote, followupPresetNote);
   const limits = el("div", "local-form-grid");
   limits.append(field("工具调用上限", capTools), field("原件读取上限", capReads), field("连续行动上限", capActions));
   const options = el("details", "local-advanced"), methodList = el("div", "local-batch-methods");
@@ -200,6 +203,7 @@ export function createLocalResearchStart(host: Host): {
     const eligibleEntries = byTopic ? entries : selected ? [selected] : [];
     const supports = (item: Obj, key: string) => typeof item[key] === "boolean" ? item[key] === true : typeof object(item.scope).section === "string";
     const csvNotes = csv && object(config.private_csv).method_notes_enabled === true;
+    commonPresetNote.hidden = !csv || !Array.isArray(config.allowed_methods) || !config.allowed_methods.includes(commonMethod);
     const discoveryPrivate = discovery && discoverySource.project_private_text_enabled === true;
     const privateSupported = discoveryPrivate || csvNotes || config.project_private_enabled === true && eligibleEntries.some(item => supports(item, "project_private_enabled"));
     const publicEntries = eligibleEntries.filter(item => supports(item, "public_intake_enabled"));
@@ -516,6 +520,13 @@ export function createLocalResearchStart(host: Host): {
   for (const { plan, use } of presetChoices) use.addEventListener("click", () => {
     const limits = presetLimits(plan);
     followupAllowance.checked = !followupAllowance.disabled && plan.fits === 0;
+    if (!commonPresetNote.hidden) {
+      const common = [...methodList.querySelectorAll<HTMLInputElement>("input")].find(item => item.value === commonMethod);
+      if (common) {
+        common.checked = plan.fits === 0;
+        if (common.checked) chosen.add(commonMethod); else chosen.delete(commonMethod);
+      }
+    }
     capTools.value = String(limits.tools); capReads.value = String(limits.reads); capActions.value = String(limits.actions);
     fitLimit.value = String(limits.fits); fitLimit.dispatchEvent(new Event("input"));
   });
@@ -658,7 +669,7 @@ export function createLocalResearchStart(host: Host): {
     if (optionsKey !== JSON.stringify(methods)) {
       optionsKey = JSON.stringify(methods); chosen.clear(); methodList.replaceChildren();
       for (const id of methods) {
-        const row = el("label", "local-checkbox"), checkbox = el("input"); checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = checkbox.defaultChecked = !fitMethods.has(id) && id !== "data.numeric-common-association";
+        const row = el("label", "local-checkbox"), checkbox = el("input"); checkbox.type = "checkbox"; checkbox.value = id; checkbox.checked = checkbox.defaultChecked = !fitMethods.has(id) && id !== commonMethod;
         if (checkbox.checked) chosen.add(id);
         checkbox.addEventListener("change", () => { if (checkbox.checked) chosen.add(id); else chosen.delete(id); controls(); });
         row.append(checkbox, el("span", "", host.methodTitle(id))); methodList.append(row);
