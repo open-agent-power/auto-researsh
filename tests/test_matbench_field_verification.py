@@ -10,7 +10,8 @@ import unittest
 from autoresearch import matbench_original_locator as locator
 from autoresearch.local_workbench import LocalWorkbench
 from autoresearch.matbench_field_verification import verify_saved_matbench_fields
-from autoresearch.workbench_matbench_objective import requested_fields
+from autoresearch.oks_source_entry import _matbench_scope
+from autoresearch.workbench_matbench_objective import requested_archive_fields, requested_fields
 from autoresearch.project_workbench import _artifact, _projection, _registered_receipt
 
 
@@ -43,6 +44,30 @@ class MatbenchFieldVerificationTests(unittest.TestCase):
         result = verify_saved_matbench_fields({}, {}, {}, b"", binding={}, locator_receipt={})
         self.assertEqual((result["status"], result["reason"], result["fields"], result["citation"]),
                          ("waiting", "identity_unconfirmed", {}, None))
+
+    def test_directional_question_binds_one_signed_extremum_and_exact_fields(self):
+        cases = (
+            ("What original line range is recorded in the Citrine v3 archive for the largest held-out Matbench steels overprediction?",
+             locator.OVERPREDICTION, ["locator"]),
+            ("Matbench 钢材最大留出低估误差对应的 Citrine v3 原档中温度和屈服强度是多少？",
+             locator.UNDERPREDICTION, ["temperature", "yield_strength"]),
+        )
+        for question, basis, fields in cases:
+            with self.subTest(question=question):
+                self.assertTrue(_matbench_scope(question))
+                self.assertEqual(requested_archive_fields(question), (basis, fields))
+        for question in (
+            "What fields in the Citrine record match the largest held-out Matbench steels overprediction and underprediction error?",
+            "Matbench 钢材最大留出低估误差对应的 Citrine v3 原档中温度为什么是这个值？",
+            "What temperature from the original Citrine record for the largest held-out Matbench steels underprediction at line 83?",
+            "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels negative prediction error?",
+            "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels signed residual error?",
+            "What temperature is recorded in the Citrine archive for the largest held-out Matbench steels prediction error where the prediction is below the actual value?",
+            "Matbench 钢材最大留出绝对低估误差对应的 Citrine v3 原档中温度是多少？",
+        ):
+            with self.subTest(question=question):
+                self.assertFalse(_matbench_scope(question))
+                self.assertEqual(requested_archive_fields(question), (None, []))
 
 
 @unittest.skipUnless(os.environ.get("MATBENCH_FIELD_VERIFICATION_INPUTS"), "use a retained native read with a locator")

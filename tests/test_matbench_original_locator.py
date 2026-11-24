@@ -6,6 +6,7 @@ from pathlib import Path
 import unittest
 
 from autoresearch.contracts import ResearchError, canonical, fingerprint
+from autoresearch import matbench_original_locator as locator
 from autoresearch.matbench_original_locator import MISSING_STAGE, locate
 
 
@@ -13,6 +14,18 @@ class MatbenchOriginalLocatorTests(unittest.TestCase):
     def test_rejects_non_artifact(self):
         with self.assertRaisesRegex(ResearchError, "artifact envelope"):
             locate(b"{}", b"", b"")
+
+    def test_directional_extremum_requires_a_unique_error_with_the_requested_sign(self):
+        positive = {"published_prediction_mpa": 12, "yield_strength_mpa": 10}
+        neutral = {"published_prediction_mpa": 10, "yield_strength_mpa": 10}
+        negative = {"published_prediction_mpa": 6, "yield_strength_mpa": 10}
+        rows = {"a": positive, "b": neutral, "c": negative}
+        self.assertIs(locator._selected_row(rows, negative, locator.OVERPREDICTION), positive)
+        self.assertIs(locator._selected_row(rows, negative, locator.UNDERPREDICTION), negative)
+        with self.assertRaisesRegex(ResearchError, "no error in the requested direction"):
+            locator._selected_row({"a": positive, "b": neutral}, positive, locator.UNDERPREDICTION)
+        with self.assertRaisesRegex(ResearchError, "Multiple rows"):
+            locator._selected_row({"a": negative, "b": dict(negative)}, negative, locator.UNDERPREDICTION)
 
 
 @unittest.skipUnless(os.environ.get("MATBENCH_ORIGINAL_LOCATOR_INPUTS"), "the original archives and native score are local")
@@ -50,6 +63,16 @@ class SavedMatbenchOriginalLocatorTests(unittest.TestCase):
         self.assertEqual(match["json_pointer"], "/561")
         self.assertEqual(match["yield_strength"]["scalars"], "1288.4")
         self.assertEqual(match["temperature_conditions"][0]["value"], "982")
+
+    def test_both_directional_extrema_follow_saved_predictions(self):
+        high = self.locate(error_basis=locator.OVERPREDICTION)
+        low = self.locate(error_basis=locator.UNDERPREDICTION)
+        self.assertEqual((high["selection_basis"], low["selection_basis"]), (locator.OVERPREDICTION, locator.UNDERPREDICTION))
+        self.assertEqual(high["row_id"], high["largest_error_row_id"])
+        self.assertNotEqual(low["row_id"], high["row_id"])
+        self.assertGreater(locator.signed_error(high["row"]), 0)
+        self.assertLess(locator.signed_error(low["row"]), 0)
+        self.assertNotEqual(low["selection"]["locator"], high["selection"]["locator"])
 
     def test_different_exact_records_with_same_temperature_remain_ambiguous(self):
         result = self.locate(diagnostic_row="mb-steels-058")

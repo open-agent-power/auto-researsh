@@ -15,6 +15,7 @@ from . import matbench_citrine as citrine, matbench_original_locator as locator,
 from . import govinfo_public_ingest as govinfo_public, fairlearn_hmda_catalog as fairlearn
 from . import jobshop_catalog as jobshop
 from . import tabular_quality_adapter as tabular, uci_auto_mpg as uci, workbench_recipe_batch as recipes
+from . import workbench_matbench_objective as matbench_objective
 from .contracts import ResearchError, fingerprint, identifier
 from .research_project import require
 from .research_recipe import parse_json
@@ -122,7 +123,9 @@ def _check_scope(question, entry):
 
 
 def _matbench_scope(question):
-    # This reviewed scoring recipe only investigates the largest absolute error.
+    if matbench_objective.mentions_direction(question):
+        basis, _ = matbench_objective.requested_archive_fields(question)
+        return basis in locator.DIRECTIONAL_BASES
     if re.search(r"最小|最少|平均|(?:不要|不查|排除|忽略)[^。？！；，,.;!?]{0,32}(?:最大|最远)|"
                  r"\b(?:smallest|lowest|least|mean|average)\b|\b(?:not|ignore|exclude)\b[^.,;!?]{0,40}\b(?:greatest|largest|maximum|worst)\b", question, re.I):
         return False

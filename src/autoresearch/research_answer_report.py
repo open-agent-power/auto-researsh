@@ -242,7 +242,11 @@ def _findings(report, outcome):
         require(exact is not None and cite["action_id"] in outcome["action_ids"] and cite["score_action_id"] in outcome["action_ids"]
                 and sha256(exact["text"].encode()).hexdigest() == cite["exact_text_sha256"], "EVIDENCE_CHANGED",
                 "The literal Matbench conclusion must cite this saved score and exact source selection.")
-        rows.append(f"最大留出误差所在行 {cite['row_id']} 对应 Citrine v3 原档 {cite['record_json_pointer']}，{_line(cite['locator'])}。")
+        direction = {"maximum_held_out_overprediction": "高估", "maximum_held_out_underprediction": "低估"}.get(matbench.get("selection_basis"))
+        label = "最大留出误差" if direction is None else f"最大留出{direction}"
+        rows.append(f"{label}所在行 {cite['row_id']} 对应 Citrine v3 原档 {cite['record_json_pointer']}，{_line(cite['locator'])}。")
+        if direction is not None:
+            rows.append(f"该行的预测值减实测值为 {matbench['signed_error_mpa']:+.6g} MPa。")
         for key, label in (("temperature", "温度字段"), ("yield_strength", "屈服强度字段")):
             if key in matbench["fields"]:
                 saved = matbench["fields"][key]

@@ -535,6 +535,8 @@ Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py pro
 
 可以直接问「Matbench 钢材最大留出绝对误差匹配的 Citrine v3 原档中温度和屈服强度的数值和单位是什么？」也可只问其中一个字段或原档行号。报告用同一批第一个评分动作和第二个读取动作核对原档投影，保存所问字面值、单位和原文坐标。问误差原因、温度属于哪个阶段或对应哪一独立试样时，报告保留原档实读结果和待补证据，课题停在等待。
 
+同一资料入口也接受「Matbench 钢材最大留出低估误差匹配的 Citrine v3 原档中温度和屈服强度是多少？」。把「低估」改为「高估」可核另一方向。首轮仍复算原五折的 312 个留出预测。系统用预测值减实测值寻找唯一的负向或正向极值，再从该行定位原档，保留分数、方向、坐标和用量。一次课题选择一个方向，使用 1 次评分和 1 次原件读取。方向冲突或超出已审字面字段的问题会在派发前停下；找不到唯一原档时保留评分和缺件。归档温度的试验或加工阶段及独立试样身份仍需出处。
+
 #### UCI 公开能源目录
 
 具备相同本机 OKS 配置的 POSIX 写宿主会公布 `research_start.public_discovery`。提交研究问题时可加 `public_discovery: {"source":"uci-energy-directory","max_http_gets":3}`。其中 GET 额度可设为 0 至 3，缓存命中无需外网请求。此入口的本机授权至少包含三个行动、两个工具调用、一个来源读取，以及 `data.tabular-quality-audit`、`data.numeric-association` 和 `research.source-selection`，拟合额度为 0。

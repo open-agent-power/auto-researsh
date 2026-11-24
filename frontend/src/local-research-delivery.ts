@@ -319,13 +319,17 @@ export function renderResearchFindings(container: HTMLElement, receipt: Obj): vo
       container.append(el("p", "detail-note", "工序依据 · OR-Tools 官方示例第 " + locator.value + " 行。"));
     }
   }
-  if (outcome.scope === "matbench_largest_error_archive_fields") {
+  if (outcome.scope === "matbench_largest_error_archive_fields" || outcome.scope === "matbench_directional_error_archive_fields") {
     const original = object(findings.matbench_original_fields), citation = object(original.citation);
     const locator = object(citation.locator), fields = object(original.fields);
+    const direction = original.selection_basis === "maximum_held_out_underprediction" ? "低估"
+      : original.selection_basis === "maximum_held_out_overprediction" ? "高估" : null;
     if (citation.source_id === "matbench-citrine-v3" && typeof citation.row_id === "string"
         && typeof citation.record_json_pointer === "string" && locator.kind === "text_lines" && typeof locator.value === "string") {
-      container.append(el("p", "recipe-batch-observation", "最大留出误差样本 " + citation.row_id
+      container.append(el("p", "recipe-batch-observation", "最大留出" + (direction ?? "误差") + "样本 " + citation.row_id
         + " 对应 Citrine v3 原档 " + citation.record_json_pointer + "，第 " + locator.value + " 行。"));
+      if (direction && typeof original.signed_error_mpa === "number")
+        container.append(el("p", "detail-note", "该行预测值减实测值 · " + original.signed_error_mpa.toPrecision(6) + " MPa。"));
       const cite = savedOriginalLink(receipt, citation.action_id, citation.source_id, "下载核对过的 Citrine 原档");
       if (cite) container.append(cite);
       const temperature = object(fields.temperature), yieldStrength = object(fields.yield_strength);

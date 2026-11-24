@@ -115,21 +115,25 @@ function matbenchFieldReadback(data: Obj | undefined, selections: MatbenchSelect
   const fields = object(readback.fields), temperature = object(fields.temperature), strength = object(fields.yield_strength);
   const interpretation = object(readback.interpretation);
   const selection = selections.find(item => item.id === citation.selection_id && item.sourceId === citation.source_id && item.lines === locator.value);
-  const valuesAvailable = [temperature, strength].every(field => /^\d+(?:\.\d+)?$/.test(string(field.value)));
+  const directional = ["maximum_held_out_overprediction", "maximum_held_out_underprediction"].includes(string(citation.selection_basis));
+  const pointer = string(citation.record_json_pointer);
+  const metricsToShow = [["原件 Temperature", temperature, "°C"], ["屈服强度", strength, "MPa"]] as const;
+  const present = metricsToShow.filter(([, field, unit]) => /^-?\d+(?:\.\d+)?$/.test(string(field.value)) && field.unit === unit);
+  const valuesAvailable = directional ? present.some(([, , unit]) => unit === "MPa") : present.length === metricsToShow.length;
   if (readback.schema_version !== "matbench-original-field-verification-v1" || readback.status !== "supported"
-    || citation.action_id !== actionId || citation.source_sha256 !== citrineOriginalSha256 || citation.record_json_pointer !== "/542"
-    || !selection || locator.kind !== "text_lines" || !valuesAvailable || temperature.unit !== "°C" || strength.unit !== "MPa") {
+    || citation.action_id !== actionId || citation.source_sha256 !== citrineOriginalSha256 || (directional ? !/^\/\d+$/.test(pointer) : pointer !== "/542")
+    || !selection || locator.kind !== "text_lines" || !valuesAvailable) {
     const note = readback.reason === "identity_unconfirmed" ? "目标样本选区未通过核验。"
       : readback.status === "waiting" ? "原件字段待核验。" : "暂未读到原件字段核验。";
     return el("p", "", note);
   }
   const read = el("section", "recipe-batch-field-readback"); read.setAttribute("aria-label", "已核对的原件字段");
   const metrics = el("dl", "recipe-batch-metrics");
-  for (const [title, raw] of [["原件 Temperature", temperature], ["屈服强度", strength]] as const) {
+  for (const [title, raw] of present) {
     const row = el("div", ""); row.append(el("dt", "", title), el("dd", "", `${string(raw.value)} ${string(raw.unit)}`)); metrics.append(row);
   }
   read.append(el("p", "recipe-batch-observation", "已核对的原件字段"), metrics,
-    el("p", "", `Citrine v3 · /542 · 第 ${selection.lines.replace("-", "–")} 行`));
+    el("p", "", `Citrine v3 · ${pointer} · 第 ${selection.lines.replace("-", "–")} 行`));
   const originals = el("ul", "recipe-batch-evidence");
   for (const [key, label] of [["specimen_identity", "试样身份待独立核对。"], ["temperature_stage", "温度所属工艺或试验阶段待补证。"]]) {
     const item = object(interpretation[key]), description = string(object(item.requested_original).description);

@@ -9,6 +9,7 @@ from .source_evidence_adapter import _read_file
 
 
 SCOPE = "matbench_largest_error_archive_fields"
+DIRECTIONAL_SCOPE = "matbench_directional_error_archive_fields"
 INTERPRETATION_REQUIRED = "MATBENCH_ORIGINAL_INTERPRETATION_REQUIRED"
 _EN = re.compile(
     r"what (?:are |is )?(?:the )?(?P<fields>.+?) "
@@ -36,6 +37,24 @@ _ZH_TWO_SENTENCES = re.compile(
     r"(?:分别)?(?:是什么|是多少|为多少|为几行)?"
     r"(?P<details>[，,](?:包括|含)(?:数值[和及与、])?单位(?:[和及与、](?:原档|原文|原始记录)?行(?:号|范围))?)?"
     r"(?:分别)?(?:是什么|是多少|为多少|为几行)?[？?。]?")
+_SIGNED_EN = re.compile(
+    r"what (?:are |is )?(?:the )?(?P<fields>.+?) "
+    r"(?:(?:are |is )?(?:recorded|reported|listed) )?(?:in|from) (?:the )?(?:original |archived )?"
+    r"citrine(?: v3)? (?:record|archive) (?:for|matching|corresponding to) (?:the )?"
+    r"(?:largest|greatest|maximum) held[ -]out matbench[ _-]steels? "
+    r"(?P<direction>overprediction|underprediction)(?: row)?[?.]?")
+_SIGNED_ZH = re.compile(
+    r"(?:请(?:核对|报告|给出))?matbench[_-]?钢材(?:的|中)?[，,]?"
+    r"(?:屈服强度)?最大(?:留出|测试集)(?:预测)?(?P<direction>高估|低估)(?:误差)?(?:那一行|样本|条目)?"
+    r"(?:所)?(?:匹配|对应)(?:的)?citrine(?:v3)?(?:的)?(?:原档|原始记录)(?:中|里)?(?:记录的|的)?"
+    r"(?P<fields>.+?)(?:是什么|是多少|为多少|为几行)?[？?。]?")
+_DIRECTION = {"overprediction": locator.OVERPREDICTION, "高估": locator.OVERPREDICTION,
+              "underprediction": locator.UNDERPREDICTION, "低估": locator.UNDERPREDICTION}
+_DIRECTIONAL_TERMS = re.compile(
+    r"\b(?:over|under)[ -]?(?:predict\w*|estimat\w*)\b"
+    r"|\b(?:signed|positive|negative) (?:prediction )?(?:errors?|residuals?)\b"
+    r"|\b(?:prediction|predicted)\b[^.!?]{0,36}\b(?:above|below|higher|lower|greater|less)\b[^.!?]{0,28}\b(?:actual|measured|observed)\b"
+    r"|高估|低估|有符号|[正负](?:向|号|的)?(?:预测)?(?:残差|误差)", re.I)
 _EN_FIELDS = {"temperature": "temperature", "yield strength": "yield_strength", "yield-strength": "yield_strength",
               "archive line range": "locator", "original line range": "locator", "archive line numbers": "locator",
               "original line numbers": "locator", "line range": "locator", "line numbers": "locator"}
@@ -45,15 +64,20 @@ _COORDINATE = re.compile(r"\b(?:lines?|rows?|records?)\s+(?:no\.?\s*)?\d|第\s*\
 _EXPLANATION = re.compile(r"\b(?:why|caus\w*|explain|explanation)\b|为什么|原因|解释", re.I)
 
 
-def requested_fields(question):
+def mentions_direction(question):
+    return _DIRECTIONAL_TERMS.search(question) is not None
+
+
+def requested_archive_fields(question):
     if _COORDINATE.search(question) or _EXPLANATION.search(question):
-        return []
+        return None, []
     spaced = " ".join(question.casefold().split())
     compact = re.sub(r"\s+", "", spaced)
-    english_followup = _EN_TWO_SENTENCES.fullmatch(spaced)
-    chinese_followup = _ZH_TWO_SENTENCES.fullmatch(compact)
-    english = _EN.fullmatch(spaced) or english_followup
-    chinese = _ZH.fullmatch(compact) or chinese_followup
+    signed = mentions_direction(question)
+    english_followup = None if signed else _EN_TWO_SENTENCES.fullmatch(spaced)
+    chinese_followup = None if signed else _ZH_TWO_SENTENCES.fullmatch(compact)
+    english = _SIGNED_EN.fullmatch(spaced) if signed else _EN.fullmatch(spaced) or english_followup
+    chinese = _SIGNED_ZH.fullmatch(compact) if signed else _ZH.fullmatch(compact) or chinese_followup
     if english:
         selected = re.sub(r"(?: values? (?:and|with) units?|,? including (?:their )?units?)$", "", english["fields"])
         fields = re.split(r"(?:\s*,\s*(?:and\s+)?|\s+and\s+)", selected)
@@ -67,8 +91,14 @@ def requested_fields(question):
         if chinese_followup and "行" in (chinese_followup["details"] or ""):
             names.append("locator")
     else:
-        return []
-    return names if all(names) and len(set(names)) == len(names) else []
+        return None, []
+    if not all(names) or len(set(names)) != len(names):
+        return None, []
+    return (_DIRECTION[(english or chinese)["direction"]] if signed else locator.ABSOLUTE_ERROR), names
+
+
+def requested_fields(question):
+    return requested_archive_fields(question)[1]
 
 
 def _artifact(project, state, action_id):
@@ -96,11 +126,17 @@ def assess(manager, project, state, record):
     _, score = manager._batch_core_step(project, state, record, first)
     _, source = manager._batch_core_step(project, state, record, second)
     located = record.get("original_resolution")
-    require(score and source and located and second["based_on_action_id"] == score["id"], "EVIDENCE_CHANGED",
-            "The original read must follow this batch's completed maximum-error score.")
+    question = record["body"]["question"]
+    basis, requested = requested_archive_fields(question)
+    basis = basis or locator.ABSOLUTE_ERROR
+    signed = basis in locator.DIRECTIONAL_BASES
+    require(score and source and located and located["selection_basis"] == basis and second["based_on_action_id"] == score["id"],
+            "EVIDENCE_CHANGED", "The original read must follow this batch's completed score and error objective.")
+    companion = manager._deferred_matbench_assets(record).companion if signed else None
     verified = verification.read_project_fields(project, state, source["id"], artifact_reader=_artifact,
-                                                receipt_reader=_receipt, locator_receipt=located)
-    outcome = {"schema_version": "workbench-study-outcome-v1", "scope": SCOPE, "status": "checkpoint",
+                                                receipt_reader=_receipt, locator_receipt=located, companion_bytes=companion,
+                                                error_basis=basis)
+    outcome = {"schema_version": "workbench-study-outcome-v1", "scope": DIRECTIONAL_SCOPE if signed else SCOPE, "status": "checkpoint",
                "action_ids": [score["id"], source["id"]], "findings": {},
                "limitations": ["归档字段的字面值只描述所匹配的 Citrine 记录。温度条件所处的试验或加工阶段和独立试样编号仍待核实。"]}
     if verified["status"] != "supported":
@@ -110,10 +146,15 @@ def assess(manager, project, state, record):
     cite = verified["citation"]
     require(cite["score_action_id"] == score["id"] and cite["action_id"] == source["id"], "EVIDENCE_CHANGED",
             "The verified fields must bind this exact score and original source read.")
-    question = record["body"]["question"]
-    requested = requested_fields(question)
     fields = {key: value for key, value in verified["fields"].items() if not requested or key in requested}
     outcome["findings"]["matbench_original_fields"] = {"requested": requested, "fields": fields, "citation": cite}
+    if signed:
+        outcome["findings"]["matbench_original_fields"].update(selection_basis=basis, signed_error_mpa=locator.signed_error(located["row"]))
+        missing_fields = set(requested) - {*fields, "locator"}
+        if missing_fields:
+            missing = [f"Supply the original document stating {field} for this scored row." for field in sorted(missing_fields)]
+            return outcome, {"status": "waiting", "code": "MATBENCH_ORIGINAL_FIELD_UNCONFIRMED", "reason": missing[0],
+                             "missing_evidence": missing}
     if requested:
         outcome["status"] = "answered"
         return outcome, {"status": "completed", "code": "RESEARCH_OBJECTIVE_MET",

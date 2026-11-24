@@ -3625,6 +3625,8 @@ class LocalWorkbench:
                                                 else list(research_library.fairlearn.REMAINING))
             if "original_resolution" in record:
                 batch["original_resolution"] = copy.deepcopy(record["original_resolution"])
+            if "deferred_matbench" in record["intent"] and matbench_objective.mentions_direction(record["body"]["question"]):
+                batch["remaining_questions"] = list(record.get("original_resolution", {}).get("remaining_questions", []))
             if missing_evidence:
                 batch["stop"]["missing_evidence"] = missing_evidence
                 batch["remaining_questions"] = list(dict.fromkeys([*missing_evidence, *batch["remaining_questions"]]))
@@ -3690,7 +3692,9 @@ class LocalWorkbench:
                  "EVIDENCE_CHANGED", "The original selection must follow the completed score from this batch.")
         raw = reader._read_file(project._artifact(score), matbench_original_locator.MAX_ARTIFACT_BYTES)
         assets = self._deferred_matbench_assets(record)
-        located = matbench_original_locator.locate(raw, assets.original, assets.companion)
+        basis, _ = matbench_objective.requested_archive_fields(record["body"]["question"])
+        located = matbench_original_locator.locate(raw, assets.original, assets.companion,
+                                                 error_basis=basis or matbench_original_locator.ABSOLUTE_ERROR)
         _require(located["score"]["action_id"] == score["id"] and located["score"]["result_sha256"] == score["result_sha256"],
                  "EVIDENCE_CHANGED", "The original locator resolved a different score artifact.")
         resolution = {key: value for key, value in located.items() if key != "candidates"}
@@ -3777,8 +3781,15 @@ class LocalWorkbench:
             if (len(state.get("evidence_sources", [])) < budget["evidence_read_limit"]
                     and budget["evidence_reads_used"] + budget["evidence_reads_reserved"] < budget["evidence_read_limit"]):
                 if deferred:
-                    located = self._locate_recipe_matbench_original(project, state, record)
+                    try:
+                        located = self._locate_recipe_matbench_original(project, state, record)
+                    except ResearchError as error:
+                        if error.code not in {"MATBENCH_NO_DIRECTIONAL_ERROR", "MATBENCH_DIRECTIONAL_ERROR_TIED"}:
+                            raise
+                        return None, state, {"status": "waiting", "code": error.code, "reason": str(error)}
                     if located["selection"] is None:
+                        if located["selection_basis"] in matbench_original_locator.DIRECTIONAL_BASES:
+                            stop = {**stop, "reason": "The requested signed extremum has no unique exact Citrine match."}
                         return None, state, {**stop, "code": located["code"], "missing_evidence": located["remaining_questions"]}
                 state = self._register_recipe_batch_evidence(project, state, record)
                 context = controller.selection_context()
@@ -3793,8 +3804,15 @@ class LocalWorkbench:
         previous = record["steps"][-1] if record["steps"] else None
         action = (previous["parent"]["result"]["child"]["id"] if previous is not None else
                   (state.get("evidence_task_ref") or {}).get("based_on_action_id"))
+        reason = selected["reason"]
+        located = record.get("original_resolution") or {}
+        basis = located.get("selection_basis")
+        if basis in matbench_original_locator.DIRECTIONAL_BASES and plan["decision"]["next_action"]["method_id"] == registry.SOURCE:
+            direction = "高估" if basis == matbench_original_locator.OVERPREDICTION else "低估"
+            residual = matbench_original_locator.signed_error(located["row"])
+            reason = f"五折留出预测中，{located['row_id']} 的预测值减实测值为 {residual:+.6g} MPa，{direction}幅度最大。核对该行匹配的原档。"
         return {**plan, "recipe_decision": recipe_decision, "snapshot_ref": context["snapshot_ref"],
-                "state_version": context["state_version"], "reason": selected["reason"], "based_on_action_id": action,
+                "state_version": context["state_version"], "reason": reason, "based_on_action_id": action,
                 **({"method_selection": selected["selection_evaluation"]} if "selection_evaluation" in selected else {})}, state, None
 
     def _recipe_batch_inputs(self, body):
