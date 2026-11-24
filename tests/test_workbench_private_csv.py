@@ -5,7 +5,9 @@ from hashlib import sha256
 from http.client import HTTPConnection
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from autoresearch import workbench_private_csv as private_csv, workbench_prediction_experiment as experiment
 from autoresearch import project_private_csv_oks
@@ -51,6 +53,50 @@ class PrivateCSVTests(unittest.TestCase):
         self.assertLess(pair["pearson_r"], 0)
         self.assertEqual(batch["budget"]["fit_attempts_used"], 0)
         self.assertEqual(batch["outcome"]["action_ids"], [step["parent"]["result"]["child"]["id"] for step in batch["steps"]])
+
+    def test_ranked_recipe_is_frozen_and_missing_card_only_allows_the_audit(self):
+        from autoresearch import oks_source_entry as oks
+        cards = project_private_csv_oks
+        body, _ = self.study("What is the Pearson r between weight and mpg in this table?", name="ranked")
+        body["authorization"]["allowed_methods"].append("data.numeric-association")
+        launcher = SimpleNamespace(executable="trusted-local-test", _check_executable=lambda: None)
+        self.server = self.serve(local_workspace=self.manager, allow_local_actions=True, private_oks_launcher=launcher)
+        self.headers = self.session(self.server)
+
+        def recall(args, root, *, byte_limit):
+            self.assertEqual(args[1], "recall")
+            self.assertFalse(any(card in args[-1] for card in (cards.RECIPE_ID, cards.PEARSON_RECIPE, cards.RIDGE_DESIGN)))
+            self.assertTrue((root / cards._card_path(cards.PEARSON_RECIPE)).exists())
+            source = (root / cards.RAW).read_text().lower()
+            audit = (root / cards._card_path(cards.RECIPE_ID)).read_text().split("---\n", 2)[2].strip()
+            return canonical({"schema_version": "recall-response/v1", "query": args[-1], "limit": oks.RECALL_LIMIT,
+                "goal": {"mode": "none"}, "episodic": [{"schema_version": "recall-hit/v1", "channel": "episodic",
+                    "rank": 1, "uri": "oks://" + cards.RAW, "source_path": cards.RAW, "snippet": source, "type": "raw"}],
+                "knowledge": [{"schema_version": "recall-hit/v1", "channel": "knowledge", "rank": 2,
+                    "uri": "oks://" + cards._card_path(cards.RECIPE_ID), "slug": cards.RECIPE_ID, "body_preview": audit,
+                    "type": "strategy"}]}).encode()
+
+        with patch.object(oks, "_bounded_command", side_effect=recall) as lookup:
+            started = self.post("research-start", body)
+            self.assertEqual(lookup.call_count, 1)
+        receipt = started["private_csv_oks"]
+        self.assertEqual(receipt["selection"]["selected"], cards.RECIPE_ID)
+        self.assertEqual([(row["id"], row["rank"]) for row in receipt["candidates"]], [(cards.RECIPE_ID, 2)])
+        self.assertEqual(started["batch"]["stop"]["code"], "PRIVATE_CSV_RECIPE_REQUIRED")
+        self.assertEqual(started["batch"]["outcome"]["status"], "checkpoint")
+        self.assertEqual([step["method_id"] for step in started["batch"]["steps"]], ["data.tabular-quality-audit"])
+        self.assertEqual(started["batch"]["budget"]["fit_attempts_used"], 0)
+        self.server = self.serve(local_workspace=LocalWorkbench(self.manager.root), allow_local_actions=True)
+        self.headers = self.session(self.server)
+        with patch.object(oks, "_bounded_command", side_effect=AssertionError("Replayed a private lookup")):
+            replay = self.post("research-start-resume", {"request_id": body["request_id"]})
+            self.assertEqual(replay["private_csv_oks"], receipt)
+            self.assertEqual(replay["batch"], started["batch"])
+            path, = self.manager.root.glob(f"inputs/*/{cards.FOLDER}/{cards._card_path(cards.RECIPE_ID)}")
+            path.write_bytes(b"different saved card")
+            status, changed = self.request(self.server, "/api/local-workbench/research-start/ranked.json")
+            self.assertNotEqual(status, 200)
+            self.assertEqual(changed["code"], "EVIDENCE_CHANGED")
 
     def test_raw_csv_english_runs_group_validation_and_preserves_original_bytes(self):
         body, raw = self.study("Using weight and displacement to predict mpg, cross-validate a model; group by model_year.")
@@ -183,3 +229,15 @@ class PrivateCSVTests(unittest.TestCase):
         self.assertEqual(answer["batch"]["usage"]["evidence_reads"], 1)
         ref = self.manager.binding()[0].status()["evidence_actions"][0]["observations"][0]["evidence_refs"][0]
         self.assertEqual(ref["source_sha256"], sha256(note).hexdigest())
+
+    def test_pearson_wait_names_missing_column_without_substituting_another(self):
+        body, _ = self.study("What is the Pearson r between `weight` and `flow_rate_ml_min` in this table?",
+                             name="missing-pearson-column")
+        body["authorization"].update(max_fit_attempts=0, max_tool_calls=2,
+                                     allowed_methods=["data.tabular-quality-audit", "data.numeric-association"])
+        batch = self.post("research-start", body)["batch"]
+        self.assertEqual(batch["stop"]["code"], "PRIVATE_CSV_INPUT_REQUIRED")
+        self.assertEqual(batch["stop"]["missing_evidence"], ["The requested CSV column 'flow_rate_ml_min' is missing."])
+        self.assertEqual([step["method_id"] for step in batch["steps"]], ["data.tabular-quality-audit"])
+        self.assertEqual(batch["budget"]["fit_attempts_used"], 0)
+        self.assertNotIn("pearson", (batch.get("outcome") or {}).get("findings", {}))

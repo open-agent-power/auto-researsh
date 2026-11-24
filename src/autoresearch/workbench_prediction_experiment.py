@@ -24,7 +24,9 @@ _NO_FITS = re.compile(
     r"(?:已保存|已有|过去的|原有).{0,4}(?:模型|预测|系数)", re.I)
 _FEATURE_CLAUSE = re.compile(
     r"(?:\busing\s+|\bwith (?:the )?(?:features|predictors)\s+)(?:only\s+)?"
-    r"(?P<english>[^.!?;。！？；]+?)(?=\s+(?:to (?:predict|estimate|model)|on |under |with |against |and (?:check|test|compare))|[.!?;。！？；]|$)"
+    r"(?P<english>[^.!?;。！？；]+?)(?=\s+(?:to (?:predict|estimate|model)|on |under |with |against |and (?:check|test|compare))|"
+    r",\s*(?:(?:then|and)\s+)?(?:compare|report|check|verify|test|evaluate|validate)"
+    r"(?=\s+[^\s,.!?;。！？；])|[.!?;。！？；]|$)"
     r"|(?:用|使用)(?P<chinese>[^。；！？,.]{1,80}?)(?:为特征|作为特征|预测)", re.I)
 _UNSUPPORTED_PROTOCOL = re.compile(r"\b(?:leave[- ]one[- ]out|time[- ]series split|forward[- ]chaining|"
                                    r"logistic regression|random forest|classification accuracy)\b|"
@@ -231,14 +233,26 @@ def outcome(state, record=None):
             "fit_attempts": state["budget"]["fit_attempts_used"], "scientific_validation": False,
             "limitations": ["Scores cover only the captured complete rows and declared splits.",
                             "The within-fold negative control tests saved pairings. External transfer requires independent observations."]}
+    plan = (record or {}).get("research_plan", {})
+    private_gap, declared = plan.get("private_gap"), plan.get("private_passage_declaration")
+    if private_gap:
+        result["private_gap"] = private_gap
+    private_observation = _private_passage_observation(state, record, declared) if declared else None
+    private_pending = bool(private_gap or (declared and not private_observation))
+    if declared:
+        result["private_passage"] = {"source_sha256": declared["sha256"], "locator": declared["locator"],
+                                     "observation": private_observation}
     if objective:
         expected = objective.get("required_original")
         original = _source_observations(state, record, expected=expected) if record else []
         pending = [check for check in required if check not in answers]
         original_pending = bool(record and (_source_requested(record) or expected) and not original)
-        result["objective"] = {**objective, "status": "answers_pending" if pending or original_pending or record is None else "answered",
+        result["objective"] = {**objective,
+                               "status": "answers_pending" if pending or original_pending or private_pending or record is None else "answered",
                                "answers": answers, "missing_checks": pending,
                                "original_evidence_pending": original_pending, "original_evidence": original}
+        if private_pending:
+            result["objective"]["private_evidence_pending"] = True
     return result
 
 
@@ -271,14 +285,27 @@ def _source_requested(record):
 
 def _source_observations(state, record, *, expected=None):
     from .workbench_recipe_batch import allowed_sources
-    scope = record["body"].get("knowledge_scope") or {}
+
+    scope = (record["body"].get("knowledge_scope") or {}).get("source_sha256")
     authorized = allowed_sources(record)
+    prior = set((record.get("research_plan", {}).get("private_passage_declaration") or {}).get("prior_source_action_ids", []))
     return [{"action_id": action["id"], "result_sha256": action["result_sha256"], "citation": ref}
             for action in state["evidence_actions"]
-            if action["status"] == "completed" and action["command"] == registry.SOURCE and action["receipt_snapshot_sha256"] in authorized
+            if action["status"] == "completed" and action["command"] == registry.SOURCE
             for observation in action["observations"] for ref in observation.get("evidence_refs", [])
-            if (not scope.get("source_sha256") or ref.get("source_sha256") == scope["source_sha256"])
+            if ((action["receipt_snapshot_sha256"] in authorized and (not scope or ref.get("source_sha256") == scope))
+                or (expected is not None and action["id"] in prior))
             and (expected is None or all(ref.get(key) == value for key, value in expected.items()))]
+
+
+def _private_passage_observation(state, record, declared):
+    from .workbench_recipe_batch import allowed_sources
+    from .workbench_study_plan import private_passage_observation
+
+    authorized = allowed_sources(record)
+    reads = [action for action in state["evidence_actions"] if action["status"] == "completed"
+             and action["command"] == registry.SOURCE and action["receipt_snapshot_sha256"] in authorized]
+    return private_passage_observation(declared, reads)
 
 
 def _read_requested_source(state, record):
@@ -357,8 +384,16 @@ def choose_step(state, record, context):
                 if not _original_is_authorized(state, record, expected) or _read_requested_source(state, record):
                     return {"status": "waiting", "code": "MISSING_EVIDENCE", "reason": result,
                             "missing_evidence": ["The official UCI auto-mpg.names record, lines 24–26, bound to the reviewed archive."]}
-            if (_source_requested(record) or expected) and not _read_requested_source(state, record):
+            source_read = _read_requested_source(state, record)
+            if (_source_requested(record) or expected) and not source_read:
                 return registry.SOURCE, "cited-document-source-review", result + " Read the specified original for the interpretation."
+            passage = saved.get("private_passage")
+            if passage and passage["observation"] is None:
+                return {"status": "waiting", "code": "PRIVATE_PASSAGE_UNVERIFIED", "reason": result,
+                        "missing_evidence": ["A saved extraction matching the authorized exact private passage is still needed."]}
+            if gap := saved.get("private_gap"):
+                return {"status": "waiting", "code": gap["code"], "reason": result,
+                        "missing_evidence": [gap["reason"]]}
             answered = (saved.get("objective") or {}).get("status") == "answered"
             return {"status": "completed", "code": "RESEARCH_OBJECTIVE_MET" if answered else "EXPERIMENT_CHECKS_COMPLETE",
                     "reason": result, "outcome": saved}

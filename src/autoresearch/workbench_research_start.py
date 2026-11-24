@@ -10,7 +10,7 @@ from . import fairlearn_hmda_adapter as hmda, matbench_steels_adapter as matbenc
 from . import method_registry as registry, grouped_quality_adapter as grouped, uci_auto_mpg as uci
 from . import workbench_prediction_experiment as prediction_experiment
 from . import project_private_oks as private_oks, workbench_private_csv as private_csv
-from . import project_private_csv_oks as private_csv_oks
+from . import project_private_csv_oks as private_csv_oks, workbench_private_csv_methods as csv_methods
 from . import m4_hourly_adapter as m4, m4_transport
 from . import workbench_recipe_batch as recipe_batch, workbench_research_library as library_start
 from .contracts import ResearchError, canonical, fingerprint, identifier
@@ -103,11 +103,12 @@ def authorize(body, selected):
 
 
 def batch_body(body, intent):
+    evidence = csv_methods.read_evidence(body, intent["private_source"]) if "private_source" in intent else body["evidence"]
     return {"request_id": intent["batch_request_id"], "project_id": intent["project_id"],
             "expected_state_version": intent["state_version"], "question": body["question"],
             "mode": intent.get("mode", "adaptive"), "max_actions": intent["authorization"]["max_actions"],
             "allowed_methods": intent["authorization"]["effective_methods"], "source_receipt_sha256s": [],
-            "knowledge_scope": body["knowledge_scope"], "evidence": body["evidence"]}
+            "knowledge_scope": body["knowledge_scope"], "evidence": evidence}
 
 
 def _hmda_followup(body, verified, grant):
@@ -145,6 +146,9 @@ def _validate(record, request_id, digest):
     if "library" in intent:
         require(mode == "adaptive", "EVIDENCE_CHANGED", "A library intake must bind the original adaptive study.")
         library_start.validate_metadata(intent["library"], request_id=request_id, question=intent["question"], selected=intent["selection"])
+    if "private_source" in intent:
+        require(mode == "adaptive" and "library" not in intent and "project_private_csv" in intent["selection"]
+                and private_oks.valid_receipt(intent["private_source"]), "EVIDENCE_CHANGED", "Invalid private CSV method source.")
     descriptor = intent.get("deferred_matbench")
     matbench_library = library_start.matbench_library(intent.get("library"))
     require(mode == "fixed" or matbench_library == (descriptor is not None), "EVIDENCE_CHANGED",
@@ -328,13 +332,18 @@ def _check_completed(manager, record, intent):
 def prepare(manager, body, digest, raw, *, private_profile=None):
     selected, verified = select_source(raw, _sha(raw) if private_profile else body["source"]["sha256"], encoding=body["source"].get("encoding"))
     grant = authorize(body, selected)
+    if "project_private" in body:
+        csv_methods.inputs(body)
+        csv_methods.authorize(body)
     if private_profile is not None:
         selected["project_private_csv"] = private_profile
     if selected["method_id"] == tabular.TOOL_ID:
         require(private_profile is not None or not verified["spec"]["source_url"].startswith(private_csv.BOUND_URI),
                 "PROJECT_PRIVATE_SCOPE", "Use the original CSV in its private upload transport.")
         design = None
-        if not private_profile or not private_profile["missing_evidence"]:
+        private_prediction = (private_profile and not private_profile.get("pearson_pair")
+                              and private_csv.PREDICT.search(body["question"]))
+        if not private_profile or (private_prediction and not private_profile["missing_evidence"]):
             try:
                 roles = private_profile["roles"] if private_profile else None
                 if (private_profile is None and selected["source_sha256"] == uci.PACKET_SHA256
@@ -345,7 +354,7 @@ def prepare(manager, body, digest, raw, *, private_profile=None):
                 if private_profile is None or error.code not in ("UNSUPPORTED_SCOPE", "INVALID_TRAINING"):
                     raise
                 private_profile["missing_evidence"].append(str(error))
-            if (private_profile and not private_profile.get("pearson_pair") and private_profile["roles"]["target"] and design is None
+            if (private_prediction and private_profile["roles"]["target"] and design is None
                     and not private_profile["missing_evidence"]):
                 private_profile["missing_evidence"].append("The named prediction needs an explicit local Ridge method and fit allowance.")
 
@@ -417,6 +426,9 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                         and intent.get("library") == library,
                         "IDEMPOTENCY_CONFLICT", "Use the original adaptive or fixed authorization for this ID.")
                 _check_links(con, old, intent)
+                if "private_source" in intent:
+                    private = intent["private_source"]
+                    csv_methods.verify(_input_folder(manager, digest), body, private)
                 if old["status"] == "completed":
                     _check_completed(manager, old, intent)
                     return manager._completed(old)
@@ -445,7 +457,13 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 private_csv_capture = None
                 if private_profile is not None:
                     try:
-                        private_csv_capture = private_csv_oks.prepare(private_oks_launcher, private_profile, body["question"], _private_recipe(selected))
+                        private_csv_capture = private_csv_oks.prepare_candidates(
+                            private_oks_launcher, private_profile, body["question"], grant, selected.get("prediction_experiment"))
+                        _apply_private_csv_selection(selected, private_csv_capture.receipt)
+                        if "project_private" in body:
+                            require(private_oks_launcher is not None, "PROJECT_PRIVATE_OKS_DISABLED", "Private method intake requires the local project OKS launcher.")
+                            private_assets = private_oks.capture(private_oks_launcher, csv_methods.inputs(body), body["question"])
+                            private = private_assets.receipt
                     except (OSError, ResearchError) as error:
                         raise PreflightRejected(getattr(error, "code", "PROJECT_PRIVATE_OKS_UNAVAILABLE"),
                                                 "The private CSV could not be admitted to its local OKS directory.") from error
@@ -459,7 +477,8 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                 if private is not None:
                     require(private_assets is not None, "EVIDENCE_CHANGED", "The reviewed private original is unavailable.")
                     private = private_oks.persist(folder, private_assets)
-                    library = {**library, "private_source": private}
+                    if library is not None:
+                        library = {**library, "private_source": private}
                 if deferred is not None:
                     library_start.persist_matbench_assets(folder, deferred, admitted)
                 intent = {"request_id": request_id, "request_sha256": digest, "question": body["question"],
@@ -472,10 +491,12 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                     intent.update(adaptive_request_id=adaptive_request_id, comparison_sha256=expected)
                 if library is not None:
                     intent["library"] = library
+                elif private is not None:
+                    intent["private_source"] = private
                 if deferred is not None:
                     intent["deferred_matbench"] = deferred
                 if private_csv_capture is not None:
-                    private_csv_oks.persist(folder, private_csv_capture, private_profile, _private_recipe(selected))
+                    private_csv_oks.persist(folder, private_csv_capture, private_profile, question=body["question"], grant=grant)
                     intent["private_csv_oks"] = private_csv_capture.receipt
                 record = manager._accept(con, body, digest, COMMAND, intent)
                 record["schema_version"] = SCHEMA
@@ -491,6 +512,7 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
                     private_oks.verify_saved(folder, private)
                 deferred = intent.get("deferred_matbench")
                 require(intent["runtime"] == runtime, "CODE_CHANGED", "An unfinished start requires its original implementation.")
+                _apply_private_csv_selection(selected, intent.get("private_csv_oks"))
                 require(intent["selection"] == selected and intent["authorization"] == grant
                         and _read_source(safe_path(folder / "source.json"), selected) == raw
                         and _read_file(safe_path(folder / "start-request.json"), MAX_START_BYTES) == original,
@@ -544,6 +566,15 @@ def _private_recipe(selected):
     return selected["recipe_id"]
 
 
+def _apply_private_csv_selection(selected, receipt):
+    if private_csv_oks.is_candidate_receipt(receipt):
+        require(receipt["conditions"]["ridge_design"] == bool(selected.get("prediction_experiment")),
+                "EVIDENCE_CHANGED", "The saved private CSV design eligibility differs from its original preparation.")
+        selected["study_recipe_id"] = receipt["selection"]["selected"]
+        if selected["study_recipe_id"] != private_csv_oks.RIDGE_DESIGN:
+            selected.pop("prediction_experiment", None)
+
+
 def _check_private_csv_oks(manager, intent):
     profile = intent["selection"].get("project_private_csv")
     receipt = intent.get("private_csv_oks")
@@ -551,10 +582,17 @@ def _check_private_csv_oks(manager, intent):
     if receipt is not None:
         require(profile is not None, "EVIDENCE_CHANGED", "The saved private CSV capture has no owning project data.")
         selected = intent["selection"]
+        folder = _input_folder(manager, intent["request_sha256"])
+        if private_csv_oks.is_candidate_receipt(receipt):
+            private_csv_oks.verify_saved(folder, receipt, profile, question=intent["question"], grant=intent["authorization"])
+            require("study_recipe_id" in selected and selected["study_recipe_id"] == receipt["selection"]["selected"]
+                    and ("prediction_experiment" in selected) == (selected["study_recipe_id"] == private_csv_oks.RIDGE_DESIGN),
+                    "EVIDENCE_CHANGED", "The saved study recipe differs from the private CSV ranked selection.")
+            return
         # Older accepted starts recalled the general audit before the follow-up design became a separate card.
         saved_id = (receipt.get("recipe") or {}).get("id")
         recipe_id = selected["recipe_id"] if saved_id == selected["recipe_id"] else _private_recipe(selected)
-        private_csv_oks.verify_saved(_input_folder(manager, intent["request_sha256"]), receipt, profile, recipe_id)
+        private_csv_oks.verify_saved(folder, receipt, profile, recipe_id)
 
 
 def read_record(manager, request_id):
@@ -563,7 +601,7 @@ def read_record(manager, request_id):
         record, intent = _load(con, request_id)
         _verify_active_privacy(con, intent)
         _check_links(con, record, intent)
-    if "library" in intent:
+    if "library" in intent or "private_source" in intent:
         original_body(manager, record)
     if record["status"] == "completed":
         _check_completed(manager, record, intent)
@@ -580,9 +618,29 @@ def original_body(manager, record):
     body = parse_json(raw, maximum=MAX_START_BYTES, code="EVIDENCE_CHANGED")
     require(fingerprint(body) == digest and body.get("request_id") == intent["request_id"],
             "EVIDENCE_CHANGED", "The original study intake changed.")
+    if "private_source" in intent:
+        csv_methods.verify(_input_folder(manager, digest), body, intent["private_source"])
     if "library" in intent:
         library_start.check_original(body, intent["library"])
         private = library_start.private_source(intent)
         if private is not None:
-            private_oks.verify_saved(_input_folder(manager, digest), private)
+            folder = _input_folder(manager, digest)
+            original = private_oks.verify_saved(folder, private)
+            if private.get("schema_version") == private_oks.collections.SCHEMA:
+                wire = private_oks.collections.verify(folder, private, body["question"])
+                library = intent["library"]
+                require(fingerprint({**library["request"], "project_private": wire}) == library["request_sha256"],
+                        "EVIDENCE_CHANGED", "The document collection differs from the original library request.")
+                return body
+            is_pdf = private.get("media_type") == private_oks.pdf_capture.MEDIA_TYPE
+            if is_pdf:
+                private_oks.pdf_capture.verify_selection(original, private, body["question"])
+            elif "automatic_selection" in private:
+                private_oks.passages.verify(original, private, body["question"])
+            if private.get("status") == "waiting":
+                attachment = private_oks.pdf_capture.Attachment(private["file_name"], original, None) if is_pdf else private_oks.Attachment(private["file_name"], original, None, None)
+                wire = attachment.wire()
+                library = intent["library"]
+                require(fingerprint({**library["request"], "project_private": wire}) == library["request_sha256"],
+                        "EVIDENCE_CHANGED", "The retained private input differs from the original library request.")
     return body

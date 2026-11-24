@@ -1,6 +1,8 @@
 """Synthetic source-conversion checks; no public dataset or research execution."""
+from functools import lru_cache
 import importlib.util
 import json
+import os
 from pathlib import Path
 import unittest
 import tempfile
@@ -12,6 +14,50 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('s067_test_driver', ROOT / 'scripts/run_boolq_case_comparison_study.py')
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
+
+
+@lru_cache(maxsize=1)
+def _synthetic_history():
+    """Generate a native v2 case with the fixed comparison rule on synthetic data."""
+    from autoresearch import staged_project_experience as experience
+    from autoresearch.project_controller import ProjectController
+    import test_feedback_selected_holdout as feedback_fixtures
+    import test_staged_project_experience as experience_fixtures
+
+    helper = feedback_fixtures.FeedbackSelectedHoldoutTests()
+    try:
+        with patch.dict(os.environ, {'S063_CASE_ROOT': ''}):
+            manager, project, _, _, hypothesis = helper.fixture(
+                register_prediction=False, execute=False, audit_notmet=True, hypothesis_mode='loo')
+        hypothesis['conditions'] = [{'metric':'recall@20','operator':'gt','threshold':0},
+                                    {'metric':'mrr@10','operator':'gte','threshold':0}]
+        hypothesis['leave_one_out'] = {'metric':'recall@20','operator':'gt','threshold':0}
+        version = project.status()['state_version']
+        project.register_hypothesis(request_id='prediction', expected_state_version=version, hypothesis=hypothesis)
+        controller = ProjectController(project.root)
+        context = controller.selection_context()
+        primary = {'schema_version':'project-selection-proposal-v1', 'context_sha256':context['context_sha256'],
+                   'provider':{'kind':'human','label':'Synthetic S067 history fixture'},
+                   'choice':{'kind':'execute','candidate_id':hypothesis['candidate_id']},
+                   'rationale':'Capture a synthetic comparison history.', 'evidence_citation_ids':[]}
+        helper.assertEqual(controller.advance_selection(request_id='primary', expected_state_version=context['state_version'],
+                                                        proposal=primary)['status'], 'completed')
+        state = project.status()
+        action_id = state['actions'][0]['id']
+        continuation = manager.continue_staged({'request_id':'continue','project_id':state['id'],
+            'expected_state_version':state['state_version'],'primary_action_id':action_id,
+            'reason':'Synthetic S067 history fixture','registration_request_id':'prediction'})
+        helper.assertEqual((continuation['status'], continuation['phase']), ('completed','done'))
+        with tempfile.TemporaryDirectory() as folder:
+            memory = experience.StagedExperienceMemory(Path(folder) / 'memory')
+            imported = memory.import_project(project.root, action_id)
+            record = memory.recall(imported['scope'])['entries'][0]['record']
+            bundle = memory.export_case(imported['scope'], record['id'], case_id='synthetic-s067-lifecycle-history', version=1,
+                method_card=experience_fixtures.StagedExperienceTests.card(), limitations=['Synthetic fixture only.'])
+        helper.assertEqual(bundle['schema_version'], experience.SCHEMA_V2)
+        return driver.encoded(bundle)
+    finally:
+        helper.doCleanups()
 
 
 class BoolQPreparationTests(unittest.TestCase):
@@ -94,6 +140,13 @@ class BoolQPreparationTests(unittest.TestCase):
 
 
 class BoolQPolicyTests(unittest.TestCase):
+    def test_original_s066_case_when_mounted(self):
+        if not driver.CASE.is_file():
+            self.skipTest('Original S066 bundle is local-only and is absent from this host.')
+        protocol = json.loads(driver.PROTOCOL.read_bytes())
+        packed = driver.case_bytes(protocol)
+        self.assertEqual((len(packed), driver.sha(packed)), (driver.CASE_CANONICAL_BYTES, driver.CASE_CANONICAL_SHA))
+
     def test_comparison_truth_table_and_zero(self):
         summary={'baseline':{'recall@5':.4,'recall@10':.6,'recall@20':.8,'mrr@10':.7,'ndcg@10':.7},
                  'selected':{'recall@5':.4,'recall@10':.6,'recall@20':.8,'mrr@10':.6,'ndcg@10':.7}}
@@ -135,7 +188,9 @@ class BoolQPolicyTests(unittest.TestCase):
                                 'passage':f'synthetic passage {i} unique tokens', 'answer':False} for i in range(332))
         raw=('\n'.join(json.dumps(r,separators=(',',':')) for r in source_rows)+'\n').encode()
         protocol=json.loads((ROOT/'docs/execution/g5-local/boolq-case-comparison-protocol-v1.json').read_bytes())
-        identity={'source_commit':'a'*40,'publication':{'method':'synthetic'},'protocol_sha256':driver.PROTOCOL_SHA,
+        case = _synthetic_history()
+        bundle = json.loads(case)
+        identity={'source_commit':'a'*40,'publication':{'method':'synthetic'},
                   'driver_sha256':hashlib.sha256((ROOT/'scripts/run_boolq_case_comparison_study.py').read_bytes()).hexdigest(),
                   'helper_sha256':hashlib.sha256(driver.S046.read_bytes()).hexdigest(),
                   'test_sha256':hashlib.sha256((ROOT/'tests/test_boolq_case_comparison_study.py').read_bytes()).hexdigest(),
@@ -143,8 +198,25 @@ class BoolQPolicyTests(unittest.TestCase):
                   'runtime_dependencies':driver.method_registry.runtime_dependencies(),'python':'synthetic','unicode':'synthetic'}
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);source=root/'synthetic.jsonl';source.write_bytes(raw)
+            case_path = root / 'synthetic-lifecycle-history.json'
+            case_file = case + b'\n'
+            case_path.write_bytes(case_file)
+            protocol['status'] = 'synthetic_lifecycle_fixture'
+            protocol['source'].update(path=str(source), bytes=len(raw), sha256=driver.sha(raw),
+                mirror_url='urn:test:synthetic-s067-source', recorded_original_checksum='Fixture digest only.',
+                author_readme='urn:test:synthetic-s067-fixture', license='Synthetic test material')
+            protocol['case'] = {'path':str(case_path), 'file_bytes':len(case_file), 'file_sha256':driver.sha(case_file),
+                                'canonical_bytes':len(case), 'canonical_sha256':driver.sha(case), 'case_id':bundle['id'],
+                                'case_version':bundle['version'], 'entry_id':bundle['record']['id']}
+            protocol_path = root / 'synthetic-lifecycle-protocol.json'
+            protocol_path.write_bytes(driver.encoded(protocol))
+            identity['protocol_sha256'] = driver.sha(protocol_path.read_bytes())
             with patch.multiple(driver,SOURCE=source,SOURCE_BYTES=len(raw),SOURCE_SHA=hashlib.sha256(raw).hexdigest(),
-                                WORKSPACE=root/'study',CLAIM=root/'claims/synthetic.json'), \
+                                WORKSPACE=root/'study',CLAIM=root/'claims/synthetic.json',
+                                PROTOCOL=protocol_path,PROTOCOL_SHA=identity['protocol_sha256'],CASE=case_path,
+                                CASE_FILE_SHA=protocol['case']['file_sha256'],CASE_CANONICAL_SHA=protocol['case']['canonical_sha256'],
+                                CASE_CANONICAL_BYTES=len(case),CASE_ID=bundle['id'],CASE_VERSION=bundle['version'],
+                                CASE_ENTRY_ID=bundle['record']['id']), \
                  patch.object(driver,'current_owner',return_value='synthetic-owner'):
                 driver.prepare(identity,protocol)
                 if attack:

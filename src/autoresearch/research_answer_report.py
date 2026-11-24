@@ -10,8 +10,8 @@ from .research_project import require
 
 
 PROFILE = "research-answer-v1"
-_STATUS = {"answered": "已核对登记的课题问题", "checkpoint": "已核查当前阶段，仍有待证问题",
-           "checks_complete": "已完成约定的验证检查", "checks_incomplete": "已保存阶段结果，验证检查待续"}
+_STATUS = {"completed": "已核对登记的课题问题", "checkpoint": "已保存阶段研究结果",
+           "partial_waiting": "等待补充资料，已保存阶段结果", "action_limit": "已保存获准步数内的阶段结果"}
 _CHECKS = {"random_cv": "随机划分留出", "group_cv": "留组验证", "negative_control": "折内置换负对照"}
 _PEARSON_REASONS = {"insufficient_pairs": "有效数值配对不足", "constant_both": "两个字段在可用样本中均为常量",
                     "constant_predictor": "比较字段在可用样本中为常量", "constant_target": "目标字段在可用样本中为常量"}
@@ -130,6 +130,18 @@ def _findings(report, outcome):
             line += ("其中分组 " + " / ".join(first["recorded_labels"]) + " 有 "
                      + str(first["count"]) + " 个零值。")
         rows.append(line)
+    objective = outcome.get("objective") or {}
+    official = objective.get("original_evidence", [])[:1] if objective.get("dataset") == "uci_auto_mpg" else []
+    original_refs = [(item, "官方目标定义原文") for item in official]
+    private_passage = (outcome.get("private_passage") or {}).get("observation")
+    if private_passage:
+        original_refs.append((private_passage, "补充的项目私密原文"))
+    for item, label in original_refs:
+        cite = item["citation"]
+        exact = _selection(report, actions=[item["action_id"]], source_sha=cite["source_sha256"], locator=cite["locator"],
+                           receipt_sha=cite["receipt_snapshot_sha256"], selection_id=cite["selection_id"])
+        require(exact is not None, "EVIDENCE_CHANGED", "The prediction conclusion cites a selection different from its saved original.")
+        quotes.append({**exact, "label": label})
     return rows, quotes
 
 
@@ -162,7 +174,7 @@ def cover(report, signed, *, private):
     require(sha256(canonical(value).encode("utf-8")).hexdigest() == digest
             and value["project_id"] == report["project_id"] and value["snapshot_ref"] == report["project_snapshot_ref"],
             "EVIDENCE_CHANGED", "The original conclusion does not bind this report snapshot.")
-    outcome = value["outcome"]
+    outcome = value.get("outcome") or {}
     results, quotes = _findings(report, outcome)
     results.extend(_prediction(outcome))
     if not quotes and (original := _bound_original(report, value) or _read_original(report, value)) is not None:
@@ -179,9 +191,11 @@ def cover(report, signed, *, private):
     limitations = list(outcome.get("limitations", []))
     if (outcome.get("findings") or {}).get("pearson", {}).get("overall"):
         limitations.insert(0, "Pearson r 描述这批有效配对的线性关联，因果关系仍待独立证据。")
-    return {"question": report["project"]["registration"]["goal"], "private": private, "outcome": _STATUS.get(outcome["status"], "已保存检查结果"),
+    stage = {"request_id": value["request_id"], "kind": value["kind"], "status": value["batch_status"],
+             "stop": value["stop"], "remaining_questions": missing, "result_sha256": digest}
+    return {"question": report["project"]["registration"]["goal"], "private": private, "outcome": _STATUS[value["kind"]],
             "results": results, "quotes": quotes, "budget": actual, "missing": missing,
-            "limitations": limitations, "sha256": digest}
+            "limitations": limitations, "sha256": digest, "stage": stage}
 
 
 def citation(quote):

@@ -23,6 +23,16 @@ _INPUTS = re.compile(
 _GROUPS = re.compile(r"(?:\bgroup(?:ed)?\s+by\s+|\bsplit by\s+|\bhold out\s+)(?P<en>[^.?!,;]+)"
                      r"|按(?P<zh>[^，。！？；,;.]+?)(?:分组|划分|留组)", re.I)
 
+_ASSOCIATION_PAIR = re.compile(
+    r"(?:^|[.?!;]\s*)are (?P<left>[^.?!;]{1,70}?) and (?P<right>[^.?!;]{1,70}?) (?:related|associated|correlated)\b|"
+    r"\b(?:relationship|association|correlation) between (?P<first>[^.?!;]{1,70}?) and (?P<second>[^.?!;]{1,70}?)(?=[.?!;]| in (?:this|the) table|$)|"
+    r"(?:^|[。？！；])(?:在?(?:这份|此|本)表(?:中|里)?[，,]?)?\s*(?P<zh_left>[^，。！？；]{1,70}?)(?:和|与)"
+    r"(?P<zh_right>[^，。！？；]{1,70}?)(?:(?:是否|有无)(?:相关|关系|关联)|的(?:关系|关联)(?:是什么|如何))", re.I)
+_MISSING_FOCUS = re.compile(r"\b(?:if|whether|when|check|audit|investigate|inspect|locate|examine)\b[^.!?;]{0,90}\bmissing\b|"
+                            r"(?:如果|若|核查|排查|检查|定位|查看).{0,36}缺失", re.I)
+_RECORDED_GROUP = re.compile(r"\b(?:by|across) (?:the )?(?P<en>[^.?!,;]{1,60}?)(?= (?:first|before|to|if)\b|[.?!,;]|$)|"
+                             r"按(?P<zh>[^，。？！；]{1,48}?)(?:分组|划分|检查|核查|定位|查看)", re.I)
+
 
 def _key(name):
     return re.sub(r"[\s_-]+", " ", unicodedata.normalize("NFKC", name).strip(" `'\"")).casefold()
@@ -35,20 +45,54 @@ def _list(clause, header):
     return matched if len(matched) == len(keys) and {_key(column) for column in matched} == keys else []
 
 
-def pearson_pair(question, header):
-    """Return exactly the two named columns in a request for an overall Pearson coefficient."""
-    en = re.fullmatch(r"(?:on this table[, ]+)?(?:what is|calculate|compute|report) (?:the )?pearson(?:'s)? "
+def _pearson_names(question):
+    en = re.fullmatch(r"(?:on this table[, ]+)?(?:what is|calculate|compute|report) (?:the )?pearson(?:['’]s)? "
                       r"(?:r|correlation(?: coefficient)?) (?:between|for) (.+?) and (.+?)"
                       r"(?: in (?:this|the) table)?[?.]?", question.strip(), re.I)
     zh = re.fullmatch(r"(?:在?(?:这份|此|本)表(?:中|里)?[，,]?)?(?:请(?:计算|报告))?(.+?)(?:与|和)(.+?)的"
                       r"(?:皮尔逊|pearson)\s*(?:相关系数|r)(?:是多少|为多少)?[？?。]?", question.strip(), re.I)
     match = en or zh
-    if match is None:
+    return [name.strip() for name in match.groups()] if match else None
+
+
+def _match_pearson_columns(names, header):
+    if names is None:
         return None
-    pairs = [[col for col in header if _key(col) == _key(name)] for name in match.groups()]
-    if any(len(names) != 1 for names in pairs) or pairs[0] == pairs[1]:
+    pairs = [[column for column in header if _key(column) == _key(name)] for name in names]
+    if any(len(columns) != 1 for columns in pairs) or pairs[0] == pairs[1]:
         return None
     return [pairs[0][0], pairs[1][0]]
+
+
+def pearson_pair(question, header):
+    """Return exactly the two named columns in a request for an overall Pearson coefficient."""
+    return _match_pearson_columns(_pearson_names(question), header)
+
+
+def _pearson_column_gaps(names, header):
+    known = {_key(column) for column in header}
+    missing = []
+    for name in names:
+        quoted = len(name) >= 2 and name[0] in "`'\"" and name[-1] == name[0]
+        if _key(name) not in known and (quoted or re.fullmatch(r"\w+_\w+", name)):
+            column = name[1:-1] if quoted else name
+            missing.append(f"The requested CSV column {column!r} is missing.")
+    return missing or ["Use the exact names of two distinct CSV columns for the requested Pearson pair."]
+
+
+def adaptive_association_roles(question, header):
+    """Recognize a named pair and a missingness review by a named group."""
+    if PREDICT.search(question) or not _MISSING_FOCUS.search(question):
+        return None
+    pair, group = _ASSOCIATION_PAIR.search(question), _RECORDED_GROUP.search(question)
+    if pair is None or group is None:
+        return None
+    names = [pair["left"] or pair["first"] or pair["zh_left"], pair["right"] or pair["second"] or pair["zh_right"],
+             group["en"] or group["zh"]]
+    matched = [[column for column in header if _key(column) == _key(name)] for name in names]
+    if any(len(columns) != 1 for columns in matched) or len({columns[0] for columns in matched}) != 3:
+        return None
+    return {"target": matched[1][0], "features": [matched[0][0]], "groups": [matched[2][0]]}
 
 
 def _roles(question, header):
@@ -94,9 +138,15 @@ def capture(entry, question, owner_digest):
         raise ResearchError("INVALID_REQUEST", "Provide a bounded research question.")
     header, rows, _ = tabular._records(raw, {"delimiter": ",", "numeric_columns": [], "key_columns": [], "group_columns": []})
     roles, gaps = _roles(question, header)
-    pair = pearson_pair(question, header)
+    names = _pearson_names(question)
+    pair = _match_pearson_columns(names, header)
+    adaptive_roles = adaptive_association_roles(question, header) if names is None else None
     if pair:
         roles = {"target": pair[1], "features": pair[:1], "groups": []}
+    elif names:
+        gaps.extend(_pearson_column_gaps(names, header))
+    elif adaptive_roles:
+        roles = adaptive_roles
     missing = set(MISSING)
     observed_numeric = [column for index, column in enumerate(header)
                         if any(numeric._finite(row[index], missing) is not None for row, _ in rows)]
@@ -118,5 +168,7 @@ def capture(entry, question, owner_digest):
               "source": tabular._asset(name, raw), "spec": spec, "scope": tabular._scope(spec, digest)}
     packet["snapshot_sha256"] = fingerprint(packet)
     tabular._checked(packet)
-    return canonical(packet).encode(), {**({"pearson_pair": pair} if pair else {}), "sha256": digest, "file_name": name, "bytes": len(raw), "header": header,
+    return canonical(packet).encode(), {**({"pearson_pair": pair} if pair else {}),
+                                      **({"adaptive_association": True} if adaptive_roles else {}),
+                                      "sha256": digest, "file_name": name, "bytes": len(raw), "header": header,
                                       "roles": roles, "missing_evidence": gaps}

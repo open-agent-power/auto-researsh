@@ -95,6 +95,9 @@ def step_choice(state, record, context):
                             and {s["sha256"] for s in sources[digest]["source_metadata"]} == {scope["source_sha256"]}}
     first_analysis = next((action for action in state["actions"] if action["command"] == primary
                            and action["status"] == "completed"), None)
+    if (first_analysis is not None and record.get("research_plan", {}).get("scope") == study_plan.tabular_choice.SCOPE
+            and not any(action["command"] == registry.NUMERIC and action["status"] == "completed" for action in state["actions"])):
+        return study_plan.tabular_choice.choose(state, record, context, first_analysis)
     following = None
     if first_analysis is not None and "research_plan" in record and body["mode"] == "adaptive":
         following = (experiment.choose_step(state, record, context) if experiment.is_active(state)
@@ -102,7 +105,9 @@ def step_choice(state, record, context):
     if first_analysis is None:
         wanted = primary
         recipe_id = PRIMARY_RECIPES[primary]
-        reason = "The source packet and project's registered evaluation identify the initial analysis."
+        private_recipe = record.get("research_plan", {}).get("private_recipe")
+        reason = ("Start by auditing the sealed table as required by the reviewed local OKS recipe selection. " + private_recipe["reason"]
+                  if private_recipe else "The source packet and project's registered evaluation identify the initial analysis.")
     elif following is not None:
         if isinstance(following, dict):
             return None, following

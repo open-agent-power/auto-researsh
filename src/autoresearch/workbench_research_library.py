@@ -7,6 +7,7 @@ import re
 
 from . import govinfo_public_ingest as public, method_registry as registry, uci_auto_mpg as uci
 from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
+from . import govinfo_volume_headings as volume, private_pdf, private_pdf_capture as pdf_capture
 from . import project_private_oks as private_oks
 from .contracts import ResearchError, canonical, fingerprint, identifier
 from .oks_source_entry import MATBENCH_PACKET_LIMIT, MATBENCH_SCHEMA, MatbenchEntry, MatbenchOriginalAssets
@@ -16,7 +17,8 @@ from .source_evidence_adapter import _read_file
 
 COMMAND = "research_start_library"
 SCHEMA = "local-workbench-research-start-library-v1"
-MAX_REQUEST_BYTES = 32 * 1024
+MAX_TEXT_REQUEST_BYTES = 32 * 1024
+MAX_REQUEST_BYTES = 4 * ((private_pdf.MAX_BYTES + 2) // 3) + 8192
 FIELDS = {"request_id", "question", "entry_id", "authorization"}
 PUBLIC_INTAKE = "public_intake"
 PUBLIC_ACQUISITION = "public_acquisition"
@@ -33,6 +35,7 @@ def discover(catalog):
     if catalog is None:
         return []
     entries = []
+    pdf_enabled = private_pdf.available()
     for key, item in sorted(catalog.entries.items()):
         if isinstance(item, MatbenchEntry):
             descriptor = {"label": "Matbench steels · Citrine v3", "scope": {"dataset": matbench.SCOPE["dataset"], "source": "citrine-v3"}}
@@ -44,7 +47,10 @@ def discover(catalog):
                           "scope": {"edition": item.edition, "title": item.title, "volume": item.volume, "section": item.section}}
             if public.supported(key, item):
                 descriptor["public_intake_enabled"] = True
-        entries.append({"entry_id": key, "project_private_enabled": True, **descriptor})
+                if getattr(catalog, "volume_headings_enabled", False):
+                    descriptor["scope"]["indexed_volume_headings"] = volume.COUNT
+                    descriptor["label"] = f"GovInfo · 2025 CFR Title 17, volume 1 · {volume.COUNT} 个独立条文标题"
+        entries.append({"entry_id": key, "project_private_enabled": True, "project_private_pdf_enabled": pdf_enabled, **descriptor})
     return entries
 
 
@@ -65,7 +71,9 @@ def _request(body):
         raw = canonical(body).encode("utf-8")
     except (TypeError, ValueError, RecursionError):
         raise ResearchError("INVALID_REQUEST", "A finite JSON command is required.") from None
-    limit = MAX_REQUEST_BYTES if "project_private" in body else 8192
+    limit = 8192
+    if "project_private" in body:
+        limit = MAX_REQUEST_BYTES if pdf_capture.is_upload(body["project_private"]) else MAX_TEXT_REQUEST_BYTES
     require(len(raw) <= limit, "INPUT_TOO_LARGE", "The library request exceeds its bounded input size.")
     return sha256(raw).hexdigest()
 
@@ -91,7 +99,10 @@ def validate_metadata(value, *, request_id, question, selected):
     _metadata_error(type(receipt) is dict)
     is_matbench = receipt.get("schema_version") == MATBENCH_SCHEMA
     is_uci = receipt.get("schema_version") == uci.SCHEMA
+    is_volume = receipt.get("schema_version") == volume.SCHEMA
     source_fields = {"raw_reference", "native_packet", "original", "companion"} if is_matbench else {"source"}
+    if is_volume:
+        source_fields.add("heading_collection")
     if "local_query" in receipt:
         _metadata_error(is_uci and uci.topic_roles(question) is not None and receipt["local_query"] == uci.TOPIC_QUERY)
         source_fields.add("local_query")
@@ -101,7 +112,7 @@ def validate_metadata(value, *, request_id, question, selected):
         source_fields.add(PUBLIC_ACQUISITION)
     _metadata_error(set(receipt) == {"schema_version", "entry_id", "question", "oks_version", "lookup_limit_per_channel",
                     "lookup_count", "status", "reviewed_recipes", "resolution_sha256"} | source_fields)
-    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA, uci.SCHEMA}
+    _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA, uci.SCHEMA, volume.SCHEMA}
                     and receipt["status"] == "ready" and type(receipt["entry_id"]) is str
                     and ("entry_id" not in request or receipt["entry_id"] == request["entry_id"])
                     and receipt["question"] == question
@@ -127,6 +138,9 @@ def validate_metadata(value, *, request_id, question, selected):
         opted_in = (PUBLIC_INTAKE in request and receipt["entry_id"] == public.ENTRY_ID and source["archive_url"] == public.URL
                     and source["archive_sha256"] == public.ARCHIVE_SHA256 and source["source_sha256"] == public.EXCERPT_SHA256
                     and source["native_packet_sha256"] == public.PACKET_SHA256 and source["uri"] == "oks://" + public.FILES["raw_path"])
+        if is_volume:
+            _metadata_error(volume.valid_selection(receipt))
+            opted_in = PUBLIC_INTAKE in request
         _metadata_error(acquired == opted_in)
         if acquired:
             public.validate_receipt(receipt[PUBLIC_ACQUISITION], receipt)
@@ -169,7 +183,7 @@ def matbench_library(metadata):
 
 
 def private_source(intent):
-    return (intent.get("library") or {}).get("private_source")
+    return intent.get("private_source") or (intent.get("library") or {}).get("private_source")
 
 
 def deferred_binding(intake_sha256):
@@ -208,6 +222,8 @@ def check_original(body, metadata):
     """Tie the recorded library resolution to the exact sealed native input."""
     request, resolution = metadata["request"], metadata["resolution"]
     private = metadata.get("private_source")
+    if private and private.get("status") == "waiting":
+        private = None
     _metadata_error(body["request_id"] == request["request_id"] and body["question"] == request["question"]
                     and body["authorization"] == request["authorization"])
     if matbench_library(metadata):
@@ -257,12 +273,16 @@ def _check_private(evidence, metadata, *, public_count):
     selection = evidence["selections"][public_count]
     try:
         attachment = private_oks.parse_attachment({"file_name": source["file_name"], "bytes_base64": source["bytes_base64"],
-                                                   "locator": selection["locator"]})
+                                                   "locator": selection["locator"]}, native_lines="automatic_selection" in private)
     except (KeyError, TypeError, ResearchError):
         _metadata_error(False)
+    wire = attachment.wire()
+    if "automatic_selection" in private:
+        wire.pop("locator")
     _metadata_error(attachment.evidence() == (source, selection)
-                    and all(private.get(key) == value for key, value in attachment.summary().items())
-                    and _request({**metadata["request"], "project_private": attachment.wire()}) == metadata["request_sha256"])
+                    and all(private.get(key) == value for key, value in attachment.summary().items()))
+    if private.get("schema_version") != private_oks.collections.SCHEMA:
+        _metadata_error(_request({**metadata["request"], "project_private": wire}) == metadata["request_sha256"])
 
 
 def _entry_authorized(entry, grant):
@@ -280,7 +300,11 @@ def start(manager, body, *, catalog):
     try:
         digest = _request(body)
         public_request = {key: value for key, value in body.items() if key != "project_private"}
-        attachment = private_oks.parse_attachment(body["project_private"]) if "project_private" in body else None
+        attachment = None
+        if "project_private" in body:
+            value = body["project_private"]
+            attachment = (private_oks.collections.parse(value) if type(value) is dict and "documents" in value
+                          else private_oks.parse_attachment(value))
     except ResearchError as error:
         raise native.PreflightRejected(error.code, str(error)) from error
     request_id = body["request_id"]
@@ -340,10 +364,11 @@ def start(manager, body, *, catalog):
                         "status": "waiting", "replayed": False, "preflight_rejected": True, "library": resolved.receipt,
                         "private_source": {"scope": "project_private", "status": "waiting",
                                            "code": getattr(error, "code", "PROJECT_PRIVATE_CAPTURE_FAILED")}}
-            source, selection = attachment.evidence()
-            original = native_body["evidence"] or {"sources": [], "selections": [], "remaining_questions": []}
-            native_body = {**native_body, "knowledge_scope": None, "evidence": {**original,
-                          "sources": [*original["sources"], source], "selections": [*original["selections"], selection]}}
+            if capture.receipt.get("status") != "waiting":
+                source, selection = (capture.selected or attachment).evidence()
+                original = native_body["evidence"] or {"sources": [], "selections": [], "remaining_questions": []}
+                native_body = {**native_body, "knowledge_scope": None, "evidence": {**original,
+                              "sources": [*original["sources"], source], "selections": [*original["selections"], selection]}}
             metadata["private_source"] = capture.receipt
             private_options["private_assets"] = capture
         return manager._start_research(native_body, library=metadata, **private_options,

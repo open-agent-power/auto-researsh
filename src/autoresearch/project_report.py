@@ -1426,7 +1426,7 @@ def _pdf(report, *, invariant=None, cover=None):
         h("用量与待证项")
         story.append(p(cover["budget"], result))
         for item in cover["missing"][:2]:
-            story.append(p("待补 " + compact(item), note, 130))
+            story.append(p("待补 " + compact(item), note, 260))
         if len(cover["missing"]) > 2:
             story.append(p(f"其余 {len(cover['missing']) - 2} 项见 Markdown 或结论 JSON。", note))
         for limit in cover["limitations"][:2]:
@@ -1451,7 +1451,9 @@ def _pdf(report, *, invariant=None, cover=None):
     story.extend([p(report["title"], title), p("只读研究项目报告 | 保存事实、原始失败与未决问题", small)])
     h("一、问题与摘要")
     story.append(p(state["registration"]["goal"], limit=430))
-    story.append(p("执行状态：" + str(state["execution_status"]) + "；研究状态：" + str(state["research_status"]) + "。只读导出未调用工具、模型或拟合。", small))
+    stage_status = (cover["outcome"] if cover is not None else
+                    "项目快照执行状态为 " + str(state["execution_status"]) + "，研究状态为 " + str(state["research_status"]))
+    story.append(p(stage_status + "。只读导出未调用工具、模型或拟合。", small))
     latest_source = _latest_source_review_lines(report)
     if latest_source:
         h("最近一次来源核对记录")
@@ -1703,6 +1705,9 @@ def export_report(*, workspace, output, before_publish=None, atomic=False, concl
     if conclusion is not None:
         from .research_answer_report import cover as answer_cover
         cover = answer_cover(report, conclusion, private=private or conclusion["private"])
+        report["research_stage"] = cover["stage"]
+        report.pop("snapshot_sha256")
+        report["snapshot_sha256"] = fingerprint(report)
     payloads = {"report.json": canonical(report).encode("utf-8"), "report.md": _markdown(report, cover=cover).encode("utf-8"),
                 "report.pdf": _pdf(report, invariant=1 if atomic else None, cover=cover),
                 "input.json": canonical(report["input"]).encode("utf-8")}

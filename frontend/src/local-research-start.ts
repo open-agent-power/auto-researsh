@@ -1,11 +1,11 @@
 import { el } from "./dom";
 import { createLocalResearchSupply } from "./local-research-supply";
 import { renderResearchDelivery } from "./local-research-delivery";
-import { readProjectPrivate, readResearchOriginal, ResearchStartError } from "./research-original";
+import { readProjectPrivateFiles, readResearchOriginal, ResearchStartError } from "./research-original";
 
 type Obj = Record<string, unknown>;
 type Marker = { id: string; bodySha256: string | null; comparisonId?: string; publicFailure?: string };
-export type StartRoute = "research-start" | "research-start-library" | "research-start-resume" | "research-start-compare" | "research-start-supply" | "research-start-supply-resume" | "research-start-roles" | "research-start-roles-resume";
+export type StartRoute = "research-start" | "research-start-library" | "research-start-resume" | "research-start-compare" | "research-start-supply" | "research-start-supply-resume" | "research-start-roles" | "research-start-roles-resume" | "research-start-passages" | "research-start-passages-resume";
 type Host = {
   command(route: StartRoute, body: Obj): Promise<Obj>;
   read(id: string, kind?: "research-start-supply"): Promise<Obj | null>;
@@ -178,26 +178,39 @@ export function createLocalResearchStart(host: Host): {
     const selected = entries.find(item => item.entry_id === entry.value), matbenchLibrary = object(selected?.scope).dataset === "matbench_steels";
     const eligibleEntries = byTopic ? entries : selected ? [selected] : [];
     const supports = (item: Obj, key: string) => typeof item[key] === "boolean" ? item[key] === true : typeof object(item.scope).section === "string";
-    const privateSupported = config.project_private_enabled === true && eligibleEntries.some(item => supports(item, "project_private_enabled"));
+    const csvNotes = csv && object(config.private_csv).method_notes_enabled === true;
+    const privateSupported = csvNotes || config.project_private_enabled === true && eligibleEntries.some(item => supports(item, "project_private_enabled"));
     const publicEntries = eligibleEntries.filter(item => supports(item, "public_intake_enabled"));
     const publicSupported = config.public_intake_enabled === true && publicEntries.length > 0;
     const providers = new Set(publicEntries.map(item => object(item.scope).dataset === "uci_auto_mpg" ? "UCI" : typeof object(item.scope).section === "string" ? "GovInfo" : ""));
     const provider = providers.size === 1 ? [...providers][0] : "";
     publicLabel.textContent = "允许从" + (provider ? " " + provider + " 官方归档" : "匹配条目的核准官方来源") + "摄取缺少的公开原件（最多一次网络请求）";
     const uciLibrary = object(selected?.scope).dataset === "uci_auto_mpg";
-    const hasPrivate = !!privateFile.files?.length;
+    const privateCount = privateFile.files?.length ?? 0, hasPrivate = privateCount > 0;
+    const collectionLimit = Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1);
+    privateFile.multiple = collectionLimit > 1 && privateSupported;
+    const pdfEnabled = config.project_private_pdf_enabled === true && eligibleEntries.some(item => item.project_private_pdf_enabled === true);
+    const isPdf = /\.pdf$/i.test(privateFile.files?.[0]?.name ?? ""), autoPassages = csvNotes || config.project_private_auto_passages === true;
+    privateFile.accept = pdfEnabled ? ".txt,.md,.pdf" : ".txt,.md";
+    privateField.querySelector("small")!.textContent = pdfEnabled ? "仅在本项目使用。文本或 Markdown 上限 16 KiB，带文本层的 PDF 上限 128 KiB、16 页。" : "仅在本机原项目内使用。支持 16 KiB 内的 UTF-8 文本或 Markdown。";
+    if (privateFile.multiple) privateField.querySelector("small")!.textContent += " 可同时选择最多 " + String(collectionLimit) + " 份不同文本，总计 16 KiB。";
+    privateLines.placeholder = isPdf ? "自动检索，或填页码 2" : autoPassages ? "自动检索，或填 2-4" : "留空读取全文，或填 2-4";
+    privateLines.pattern = isPdf ? "[1-9][0-9]?(?::(0|[1-9][0-9]{0,5})-[1-9][0-9]{0,5})?" : "[1-9][0-9]*(?:-[1-9][0-9]*)?";
+    privateRange.querySelector("small")!.textContent = isPdf ? "可指定物理页码或页内字符范围，例如 2:0-15。页内字符从 0 起，包含起点，截止位置不计入。"
+      : autoPassages ? "留空由项目知识库按课题召回段落。指定范围时最多 256 行。" : "从第 1 行起，可选择最多 256 行。";
     privateField.hidden = !privateSupported && !hasPrivate; privateFile.disabled = !privateSupported;
-    privateOptions.hidden = !hasPrivate; privateLines.disabled = !hasPrivate || !privateSupported;
+    privateOptions.hidden = !hasPrivate; privateRange.hidden = privateCount > 1; privateLines.disabled = !hasPrivate || privateCount > 1 || !privateSupported;
     publicField.hidden = publicGrant.disabled = !publicSupported;
     for (const checkbox of methodList.querySelectorAll<HTMLInputElement>("input")) {
       if (fitMethods.has(checkbox.value)) checkbox.disabled = fitLimit.disabled || !(fitLimit.valueAsNumber > 0);
     }
-    const incompatibleGrant = matbenchLibrary && (!(capTools.valueAsNumber >= 1) || !(capReads.valueAsNumber >= 1)
+    const missingNotesGrant = csvNotes && hasPrivate && (capActions.valueAsNumber < 2 || capReads.valueAsNumber < 1 || !chosen.has(sourceMethod));
+    const incompatibleGrant = missingNotesGrant || matbenchLibrary && (!(capTools.valueAsNumber >= 1) || !(capReads.valueAsNumber >= 1)
       || capActions.valueAsNumber < 2 || !chosen.has(matbenchMethod) || !chosen.has(sourceMethod))
       || uciLibrary && (capTools.valueAsNumber < 2 || capActions.valueAsNumber < 2 || !(fitLimit.valueAsNumber > 0)
         || !chosen.has("data.tabular-quality-audit") || !chosen.has("data.ridge-random-validation") || !chosen.has(sourceMethod));
     libraryHint.hidden = !byTopic && !matbenchLibrary && !uciLibrary && !hasPrivate;
-    libraryHint.textContent = hasPrivate && !privateSupported ? "此入口暂不支持私密资料。可更换资料入口，或移除附件后提交。"
+    libraryHint.textContent = missingNotesGrant ? "同时使用私表与方法资料需至少两次行动、一次原件读取，并允许来源读取工具。" : csvNotes && hasPrivate ? "方法资料与 CSV 一同保存在本项目。工作台按题检索原文并应用可核对的规则。" : hasPrivate && !privateSupported ? "此入口暂不支持私密资料。可更换资料入口，或移除附件后提交。"
       : matbenchLibrary ? matbenchHint : uciLibrary ? "从 UCI 官方资料核验油耗预测。至少授权两次工具调用、两次行动，保留表格审计、随机交叉验证和来源读取工具。请在工具预算开放拟合次数，随机五折共需 10 次。" : topicHint;
     if (!libraryHint.hidden) entry.setAttribute("aria-describedby", libraryHint.id);
     else entry.removeAttribute("aria-describedby");
@@ -224,12 +237,24 @@ export function createLocalResearchStart(host: Host): {
     const header = Array.isArray(privateCsv.header) ? privateCsv.header.filter((name): name is string => typeof name === "string") : [];
     const roleRequestId = string(record.role_supply_request_id), rolesEnabled = object(config.private_csv).roles_enabled === true && header.length > 0
       && (object(batch.stop).code === "PRIVATE_CSV_INPUT_REQUIRED" || requestPattern.test(roleRequestId));
+    const privateSource = object(receipt.private_source), autoSelection = object(privateSource.automatic_selection);
+    const collection = privateSource.schema_version === "project-private-document-collection-v1";
+    const passageDocuments = collection && Array.isArray(privateSource.documents) ? privateSource.documents.map(object)
+      .filter(doc => typeof doc.file_name === "string" && hashPattern.test(string(doc.sha256)))
+      .map(doc => ({ file: string(doc.file_name), sha: string(doc.sha256) })) : [];
+    const passageRequestId = string(record.passage_supply_request_id);
+    const passageEnabled = config.project_private_passage_supply_enabled === true && privateSource.status === "waiting" && (!collection || config.project_private_collection_passage_supply_enabled === true && passageDocuments.length >= 2)
+      && ["PROJECT_PRIVATE_NO_MATCH", "PROJECT_PRIVATE_AMBIGUOUS"].includes(string(autoSelection.code))
+      && (requestPattern.test(passageRequestId) || object(batch.stop).code === autoSelection.code
+        && Number(authorization.max_actions) > steps.length && Number(authorization.max_evidence_reads) > Number(usage.evidence_reads));
     const names = (value: unknown): string[] => Array.isArray(value) ? value.filter((name): name is string => typeof name === "string") : [];
     supply.update({ adaptiveId: marker?.id ?? "", projectId: string(receipt.project_id), activeProjectId: projectId,
-      sourceSha256: string(rolesEnabled ? privateCsv.sha256 : sourceScope.source_sha256), requestId: rolesEnabled ? roleRequestId : string(record.supply_request_id),
+      sourceSha256: string(passageEnabled ? privateSource.sha256 : rolesEnabled ? privateCsv.sha256 : sourceScope.source_sha256),
+      requestId: passageEnabled ? passageRequestId : rolesEnabled ? roleRequestId : string(record.supply_request_id),
+      ...(passageEnabled ? { passageFile: string(privateSource.file_name), passageDocuments } : {}),
       ...(rolesEnabled ? { roles: { header, target: string(csvRoles.target), features: names(csvRoles.features), groups: names(csvRoles.groups) } } : {}),
       autoLocate: config.matbench_locator_enabled === true && object(receipt.selection).method_id === matbenchMethod,
-      enabled: terminal && (rolesEnabled || config.supply_enabled === true && (canSupply || requestPattern.test(string(record.supply_request_id)))) }, locked || busy, recoverLocked || busy);
+      enabled: terminal && (passageEnabled || rolesEnabled || config.supply_enabled === true && (canSupply || requestPattern.test(string(record.supply_request_id)))) }, locked || busy, recoverLocked || busy);
     const comparable = config.compare_enabled === true && !object(receipt.selection).project_private_csv && !receipt.private_source && !object(receipt.library).private_source && terminal && (receipt.status === "completed" || stoppedForMissing)
       && hashPattern.test(string(batch.comparison_sha256));
     compare.hidden = !(onFixed && retryReport) && (!comparable || !!comparisonReceipt.project_id);
@@ -428,16 +453,19 @@ export function createLocalResearchStart(host: Host): {
       ...(config.max_fit_attempts && fitLimit.valueAsNumber > 0 ? { max_fit_attempts: fitLimit.valueAsNumber } : {}),
       ...(!restartGrant.disabled && restartGrant.checked ? { resume_on_restart: true } : {}) };
     const submittedQuestion = question.value.trim(), knowledge = knowledgeHash.value.trim();
-    const privateAttachment = entryId && !privateFile.disabled ? privateFile.files?.[0] : null;
+    const csvNotes = csv && object(config.private_csv).method_notes_enabled === true;
+    const privateAttachments = (entryId || csvNotes) && !privateFile.disabled ? Array.from(privateFile.files ?? []) : [];
     const privateSelection = privateLines.value, acquirePublic = !publicGrant.disabled && publicGrant.checked;
     busy = true; controls();
     try {
+      const privateInput = privateAttachments.length ? { project_private: await readProjectPrivateFiles(privateAttachments, privateSelection, host.encode,
+        csvNotes || config.project_private_auto_passages === true, privateFile.accept.includes(".pdf"),
+        Number(object(config.project_private_documents).max_documents) || (csvNotes ? 4 : 1)) } : {};
       const body: Obj = entryId ? { request_id: id, question: submittedQuestion,
-        ...(entryId === topicEntry ? {} : { entry_id: entryId }), authorization,
-        ...(privateAttachment ? { project_private: await readProjectPrivate(privateAttachment, privateSelection, host.encode, config.project_private_auto_passages === true) } : {}),
+        ...(entryId === topicEntry ? {} : { entry_id: entryId }), authorization, ...privateInput,
         ...(acquirePublic ? { public_intake: { max_http_gets: 1 } } : {}) }
-        : { request_id: id, question: submittedQuestion, source: csv ? await privateCsvPacket(file!) : await packet(file!), authorization, evidence: csv ? null : await attachment(),
-          knowledge_scope: !csv && knowledge ? { source_sha256: knowledge, document_id: null } : null };
+        : { request_id: id, question: submittedQuestion, source: csv ? await privateCsvPacket(file!) : await packet(file!), authorization, ...privateInput,
+          evidence: csv ? null : await attachment(), knowledge_scope: !csv && knowledge ? { source_sha256: knowledge, document_id: null } : null };
       const encoded = new TextEncoder().encode(JSON.stringify(body));
       if (encoded.byteLength > Number(config.max_request_bytes)) throw Error("资料包与原件的总请求超过上传上限。");
       const bodySha256 = await host.sha256(encoded);
@@ -492,10 +520,6 @@ export function createLocalResearchStart(host: Host): {
       capActions.defaultValue = String(Math.min(3, Number(config.max_actions)));
       initialized = true;
     }
-    const autoPassages = config.project_private_auto_passages === true;
-    privateLines.placeholder = autoPassages ? "自动检索，或填 2-4" : "留空读取全文，或填 2-4";
-    const rangeHelp = privateRange.querySelector("small");
-    if (rangeHelp) rangeHelp.textContent = autoPassages ? "留空由项目知识库按课题召回段落。指定范围时最多 256 行。" : "从第 1 行起，可选择最多 256 行。";
     restartField.hidden = restartGrant.disabled = config.resume_on_restart_enabled !== true;
     fitField.hidden = !(Number(config.max_fit_attempts) > 0); fitLimit.disabled = fitField.hidden;
     fitLimit.max = String(Number(config.max_fit_attempts) || 0);

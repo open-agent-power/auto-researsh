@@ -23,9 +23,19 @@ export async function readResearchOriginal(
   return { bytes, evidence };
 }
 
-export async function readProjectPrivate(file: File, selected: string, encode: (bytes: Uint8Array) => string, autoPassages = false) {
-  if (!/\.(txt|md)$/i.test(file.name) || file.name.length > 100 || /[\\/:<>"|?*\u0000-\u001f]/.test(file.name))
-    throw Error("私密资料请使用 .txt 或 .md 文件，文件名最长 100 个字符。");
+export async function readProjectPrivate(file: File, selected: string, encode: (bytes: Uint8Array) => string, autoPassages = false, pdfEnabled = false) {
+  if (file.name.length > 100 || /[\\/:<>"|?*\u0000-\u001f]/.test(file.name))
+    throw Error("请使用不含路径且最多 100 个字符的私密文件名。");
+  if (/\.pdf$/i.test(file.name)) {
+    if (!pdfEnabled) throw Error("此资料入口目前不支持 PDF。");
+    if (!file.size || file.size > 128 * 1024) throw Error("私密 PDF 须为 128 KiB 内的非空文件。");
+    const value = selected.trim(), page = /^([1-9]\d?)(?::(0|[1-9]\d{0,5})-([1-9]\d{0,5}))?$/.exec(value);
+    if (value && (!page || Number(page[1]) > 16 || page[2] !== undefined && Number(page[2]) >= Number(page[3])))
+      throw Error("请选择 1 至 16 的物理页码，可附页内字符范围，例如 2:0-15。");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    return { file_name: file.name, bytes_base64: encode(bytes), ...(value ? { locator: { kind: "pdf_page", value } } : {}) };
+  }
+  if (!/\.(txt|md)$/i.test(file.name)) throw Error("请上传此入口支持的私密资料格式。");
   if (!file.size || file.size > 16 * 1024) throw Error("私密资料须为 16 KiB 内的非空文本。");
   const bytes = new Uint8Array(await file.arrayBuffer());
   let content: string;
@@ -41,4 +51,15 @@ export async function readProjectPrivate(file: File, selected: string, encode: (
   if (last < first || last > rows.length || last - first >= 256)
     throw Error(`文件共 ${rows.length} 行，请选择其中最多 256 行。`);
   return { file_name: file.name, bytes_base64: encode(bytes), locator: { kind: "text_lines", value } };
+}
+
+export async function readProjectPrivateFiles(files: File[], selected: string, encode: (bytes: Uint8Array) => string, autoPassages: boolean, pdf: boolean, limit: number) {
+  if (files.length === 1) return readProjectPrivate(files[0], selected, encode, autoPassages, pdf);
+  if (files.length < 2 || files.length > limit || files.some(file => !/\.(txt|md)$/i.test(file.name)))
+    throw Error("多份私密资料可选择 2 至 " + String(limit) + " 个文本或 Markdown 文件。");
+  if (files.reduce((n, file) => n + file.size, 0) > 16384) throw Error("多份私密文本合计不能超过 16 KiB。");
+  const documents = await Promise.all(files.map(file => readProjectPrivate(file, "", encode, true)));
+  if (new Set(documents.map(doc => doc.file_name.toLowerCase())).size !== documents.length
+      || new Set(documents.map(doc => doc.bytes_base64)).size !== documents.length) throw Error("请选择名称和原文均不重复的私密文件。");
+  return { documents };
 }

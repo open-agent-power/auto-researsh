@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from autoresearch import tabular_quality_adapter as tabular, uci_auto_mpg as uci
 from autoresearch import method_registry as registry, workbench_prediction_experiment as experiment
+from autoresearch import workbench_study_plan as planner
 from autoresearch.contracts import ResearchError
 from autoresearch.oks_source_entry import LocalOKSSourceCatalog, RecipeCard
 
@@ -45,6 +46,22 @@ class UCIAutoMPGTests(TestCase):
             with self.subTest(question=question):
                 self.assertTrue(uci.requests_ridge_study(question))
                 self.assertFalse(uci.matches_target(question))
+
+    def test_training_fold_comparator_preserves_features_and_checks_later_targets(self):
+        question = ("Cross-validate an Auto MPG Ridge model using displacement and weight, then compare it "
+                    "with predicting the training-fold mean.")
+        self.assertTrue(uci.matches_target(question))
+        scope = {"target_column": "mpg", "numeric_columns": ["mpg", "displacement", "weight", "horsepower"],
+                 "key_columns": [], "group_columns": []}
+        self.assertEqual(experiment._features(question, scope), ["displacement", "weight"])
+        report_column = {**scope, "numeric_columns": [*scope["numeric_columns"], "report"]}
+        self.assertEqual(experiment._features("Train Ridge using displacement, report, and weight.", report_column),
+                         ["displacement", "weight", "report"])
+        for invalid in (question[:-1] + " and estimate horsepower.",
+                        question.replace("training-fold mean", "training-fold mean of horsepower"),
+                        "Cross-validate Ridge on Auto MPG to predict the training-fold mean."):
+            with self.subTest(question=invalid):
+                self.assertFalse(uci.matches_target(invalid))
 
     def test_topic_only_question_requires_named_predictors_target_and_held_out_unit(self):
         for question in ("用发动机排量和车重预测市区每加仑行驶里程，按车型年份验证。",
@@ -92,6 +109,69 @@ class UCIAutoMPGTests(TestCase):
         with self.assertRaises(ResearchError) as wrong_packet:
             experiment.plan(english, grant, {"snapshot_sha256": "0" * 64, "scope": {}})
         self.assertEqual(wrong_packet.exception.code, "UNSUPPORTED_SCOPE")
+
+    def test_missing_private_passage_keeps_numerical_result_and_prevents_uci_completion(self):
+        question = ("On this frozen UCI Auto MPG table, does Ridge using engine displacement and vehicle weight have lower MAE "
+                    "than the training-fold mean under random five-fold and held-out model year groups?")
+        roles = experiment.uci_objective_roles(question)
+        binding = {"request_id": "research-start-design-paired", "target_column": "mpg", "source_snapshot_sha256": uci.SOURCE_SNAPSHOT,
+                   "training": {"feature_columns": roles["features"], "split_group_columns": roles["groups"]},
+                   "resource": {"id": experiment.DESIGN, "version": 2, "question": question, "checks": ["random_cv", "group_cv"]}}
+        actions = []
+        for check in binding["resource"]["checks"]:
+            group = check == "group_cv"
+            summary = {"status": "computed", "reason": None, "n": 398, "excluded": 0, "candidate_mae": 3.5,
+                       "reference_mae": 6.5, "outperforms_reference": True}
+            protocol = {"splitter": "GroupKFold" if group else "KFold", "shuffle": not group, "reference": "training-fold target mean",
+                        "feature_columns": roles["features"], "split_group_columns": roles["groups"], "n_splits": 5}
+            actions.append({"id": check, "command": experiment.METHODS[check], "status": "completed", "design_binding": binding,
+                            "result_sha256": check, "observations": [{"summary": summary, "protocol": protocol,
+                             "evidence_refs": [{"source_snapshot_sha256": uci.SOURCE_SNAPSHOT}]}]})
+        official = {"source_id": uci.NAMES_ID, "source_sha256": uci.NAMES_SHA256, "locator": uci.LOCATOR}
+        state = {"design_revisions": [binding], "actions": actions, "source_snapshot_sha256": uci.SOURCE_SNAPSHOT,
+                 "source_scope": {"target_unit": None, "target_status": "declared_unconfirmed"}, "budget": {"fit_attempts_used": 20},
+                 "evidence_actions": [{"command": registry.SOURCE, "status": "completed", "receipt_snapshot_sha256": "official",
+                                       "id": "read", "result_sha256": "read", "observations": [{"evidence_refs": [official]}]}]}
+        body = {"mode": "adaptive", "question": question, "evidence": None, "knowledge_scope": {"source_sha256": uci.NAMES_SHA256},
+                "source_receipt_sha256s": ["official"]}
+        public = {"body": body, "research_plan": planner.create(body, state, {})}
+        expected = experiment.outcome(state, public)
+        self.assertEqual(experiment.choose_step(state, public, {"conditions": []})["code"], "RESEARCH_OBJECTIVE_MET")
+        for code in ("PROJECT_PRIVATE_NO_MATCH", "PROJECT_PRIVATE_AMBIGUOUS"):
+            with self.subTest(code=code):
+                private = {"status": "waiting", "file_name": "methods.md", "sha256": "f" * 64, "automatic_selection": {"code": code}}
+                study = {"body": body, "research_plan": planner.create(body, state, {}, private)}
+                outcome = experiment.outcome(state, study)
+                self.assertEqual(outcome["checks"], expected["checks"])
+                self.assertEqual(outcome["objective"]["answers"], expected["objective"]["answers"])
+                self.assertEqual(outcome["objective"]["original_evidence"], expected["objective"]["original_evidence"])
+                self.assertEqual(outcome["objective"]["status"], "answers_pending")
+                self.assertTrue(outcome["objective"]["private_evidence_pending"])
+                stop = experiment.choose_step(state, study, {"conditions": []})
+                self.assertEqual((stop["status"], stop["code"]), ("waiting", code))
+                self.assertIn("methods.md", stop["missing_evidence"][0])
+
+        private_text = "Explicit study protocol.\n"
+        locator = {"kind": "text_lines", "value": "3"}
+        private_digest = "f" * 64
+        declaration = {"sha256": private_digest, "locator": locator, "selection_sha256": sha256(private_text.encode()).hexdigest(),
+                       "prior_source_action_ids": ["read"]}
+        child = {"body": {**body, "evidence": {}, "knowledge_scope": {"source_sha256": private_digest}, "source_receipt_sha256s": []},
+                 "research_plan": {**public["research_plan"], "private_passage_declaration": declaration}}
+        self.assertEqual(experiment.choose_step(state, child, {"conditions": []})[0], registry.SOURCE)
+        self.assertEqual(experiment.outcome(state, child)["objective"]["status"], "answers_pending")
+        ref = {"source_sha256": private_digest, "locator": locator}
+        state["evidence_actions"].append({"command": registry.SOURCE, "status": "completed", "receipt_snapshot_sha256": "private",
+            "id": "private-read", "result_sha256": "private-result", "observations": [{"kind": "source_observed",
+                "selection_id": "project-private-note", "exact_text": private_text, "evidence_refs": [ref]}]})
+        child["inline_evidence"] = {"receipt_sha256": "private"}
+        completed = experiment.choose_step(state, child, {"conditions": []})
+        self.assertEqual(completed["code"], "RESEARCH_OBJECTIVE_MET")
+        self.assertEqual(completed["outcome"]["objective"]["original_evidence"], expected["objective"]["original_evidence"])
+        self.assertEqual(completed["outcome"]["private_passage"]["observation"]["citation"], ref)
+        self.assertEqual(completed["outcome"]["checks"], expected["checks"])
+        declaration["prior_source_action_ids"] = []
+        self.assertEqual(experiment.choose_step(state, child, {"conditions": []})["code"], "MISSING_EVIDENCE")
 
     def test_only_pinned_uci_original_observation_qualifies(self):
         expectation = {"source_id": uci.NAMES_ID, "source_sha256": uci.NAMES_SHA256, "locator": uci.LOCATOR}

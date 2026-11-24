@@ -303,3 +303,6 @@ body.saved-study-only .topbar-actions{display:none!important}
 @media(max-width:720px){.saved-study-case-detail{white-space:normal}.saved-study-case-detail>div{grid-template-columns:1fr;gap:4px}}
 
 .research-budget-presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:8px}.research-budget-choice{display:grid;gap:3px;justify-items:start;text-align:left;white-space:normal}.research-budget-choice small{font-size:12px;line-height:1.45;font-weight:400}
+
+.private-source-lines { max-height: 18rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.private-source-digest { overflow-wrap: anywhere; }

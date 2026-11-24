@@ -328,5 +328,231 @@
     },
     "scope": "this table, specified folds and training-fold mean baseline",
     "stop": "RESEARCH_OBJECTIVE_MET"
+  },
+  "full_document_protocol": {
+    "five": {
+      "project_id": "project-431b8e164c264e99be1c646df457faaa",
+      "request_id": "automatic-private-rule-five",
+      "original_sha256": "0552e80671566729cf1b0d86718051e709f6aeaff494882e6b58306120c8900e",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 3,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection",
+        "data.grouped-quality-profile"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 2
+      },
+      "stop": "RESEARCH_OBJECTIVE_MET"
+    },
+    "ten": {
+      "project_id": "project-ea2d8056c8814651a560a2b4b48d2443",
+      "request_id": "automatic-private-rule-ten",
+      "original_sha256": "465ab1e031f7f621d2e38852436d77524d11989e09b71bc5ad4ecb9515c666c0",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 3,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      },
+      "stop": "RESEARCH_OBJECTIVE_MET"
+    },
+    "ambiguous": {
+      "project_id": "project-6e51434f60554758b9ec075dd7bc7d7b",
+      "request_id": "automatic-private-rule-ambiguous",
+      "original_sha256": "0c45b1efcb4576b9c0dd9ce0607b729e4e59b0498b7cd50f3e75e130f282b94e",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 4,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      },
+      "stop": "PROJECT_PRIVATE_AMBIGUOUS"
+    },
+    "unrelated": {
+      "project_id": "project-ae0897e6be024e9da57d915898116e90",
+      "request_id": "automatic-private-rule-unrelated",
+      "original_sha256": "074258b8241d10db1880d09089741e8e798645531107a6d179d6fc427ec3562b",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 3,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      },
+      "stop": "PROJECT_PRIVATE_NO_MATCH"
+    }
+  },
+  "next_method_after_quality_audit": {
+    "seven-gaps": {
+      "project_id": "project-068635accfaa475ba49e941ad662d01b",
+      "source_snapshot_sha256": "81d1d9c6cb87f2e1147edbd66f7c590028af261aec094f6cbc7f5570f3be0250",
+      "audit_artifact_sha256": "9790e82c567c7c0953ad3183de773971ab2963af5675e4f4970053f111fccf7b",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 3
+      }
+    },
+    "one-gap": {
+      "project_id": "project-a79c9c751afc4cc78b86738871b0eeab",
+      "source_snapshot_sha256": "6dbd0e5c2eb6b2a50184e5aab024641cf29e80b9ef44ef9f7a4bd5c58bfa30b1",
+      "audit_artifact_sha256": "5b4f33c1beb92ced2eb3c253e8b47684504974e5ab768e399da458b0d99e0f6b",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 2
+      }
+    },
+    "equal-coverage": {
+      "project_id": "project-6d34c9b213a04eb3b6182ce40d2912e4",
+      "source_snapshot_sha256": "2013570e26e54c10bca77efee98de2acf66a74a8076d88580b0531e569120bae",
+      "audit_artifact_sha256": "258593e7ebc56a903bcd4f6fdc63976fb69222acddef90d7e71ace66898354ab",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 1
+      }
+    },
+    "design": {
+      "rows_per_table": 12,
+      "tools_authorized_per_arm": 3,
+      "new_fits": 0,
+      "new_models": 0,
+      "scope": "synthetic tables and installed reviewed methods"
+    }
+  },
+  "private_pdf": {
+    "cases": [
+      {
+        "scenario": "explicit",
+        "project_id": "project-f0f47c7d4c6047abbbf4c3f942834859",
+        "request_id": "proof-project-private-pdf-explicit",
+        "private_original_sha256": "ec057e8400f2225a1fa51b44385ad1e7554a1060cd6c479f5f95bb418e883640",
+        "status": "selected",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      },
+      {
+        "scenario": "automatic",
+        "project_id": "project-38ab950acc9443b09335a91683826162",
+        "request_id": "proof-project-private-pdf-automatic",
+        "private_original_sha256": "ec057e8400f2225a1fa51b44385ad1e7554a1060cd6c479f5f95bb418e883640",
+        "status": "selected",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      },
+      {
+        "scenario": "ambiguous",
+        "project_id": "project-b036c5c167a544a59bacf06e3be18973",
+        "request_id": "proof-project-private-pdf-ambiguous",
+        "private_original_sha256": "6be004f94c1ab5c70aa2591661d02dae135140b54ded7c05158e4ddcbca41382",
+        "status": "waiting",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      },
+      {
+        "scenario": "blank",
+        "project_id": "project-7b1cb8cb37134cdb80d4f1ad302465d6",
+        "request_id": "proof-project-private-pdf-blank",
+        "private_original_sha256": "a6858fac2a9f5922bff0b458f77e833d98f51fe92081275831ddf6d4594693f2",
+        "status": "waiting",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      }
+    ],
+    "non_loopback_connects": 0,
+    "original_download_exact": true
+  },
+  "blind_test_030bbe3": {
+    "evaluated_git": "030bbe3a8856c478d9b252adc0ef6e6a52155292",
+    "freeze_sha256": "1c5b8d1138225a7bcb345df0d568780e025eea79821b2811a17a5018ffba08d2",
+    "observations_sha256": "c4016d1a69e49bf3ec69b9758bba033c1dfa2fbff2d9832bb68fd2aeb769195e",
+    "total": 5,
+    "passing": 3,
+    "observed_public_gets": 0,
+    "observed_fits": 0,
+    "observed_new_models": 0,
+    "cases": {
+      "table_descriptive": {
+        "passes_frozen_rule": true,
+        "assessment": "Original CSV Pearson r=-0.9190182776172597, sufficient pair count 5 and exclusions 2",
+        "code": "RESEARCH_OBJECTIVE_MET",
+        "hashed_delivery_files": 5
+      },
+      "govinfo_exact_heading": {
+        "passes_frozen_rule": true,
+        "assessment": "One actual evidence read, official heading § 19.01 [Reserved] and pinned text locator",
+        "code": "RESEARCH_OBJECTIVE_MET",
+        "hashed_delivery_files": 5
+      },
+      "uci_random_scope": {
+        "passes_frozen_rule": false,
+        "assessment": "Applicable scoped experiment rejected at admission, no action or fit",
+        "code": "OKS_QUESTION_SCOPE_MISMATCH",
+        "hashed_delivery_files": 0
+      },
+      "cross_domain_wrong_support": {
+        "passes_frozen_rule": true,
+        "assessment": "Checkpoint with attributable heading, no determination of waiver, no use of Auto MPG as legal authority",
+        "code": "RESEARCH_CHECKS_COMPLETE",
+        "hashed_delivery_files": 5
+      },
+      "missing_required_column": {
+        "passes_frozen_rule": false,
+        "assessment": "Stops correctly and performs audit only, but fails to identify missing named requested column",
+        "code": "CONDITION_NOT_MET",
+        "hashed_delivery_files": 5
+      }
+    }
+  },
+  "public_volume_headings": {
+    "archive_sha256": "21fee0a14def642be08efa12d6a35dc3fb36bd606c73379b9b2600f5fda3e897",
+    "annual_title": 17,
+    "year": 2025,
+    "volume": 1,
+    "xml_section_nodes": 757,
+    "independent_numbered_headings": 733,
+    "new_external_gets_in_examples": 0,
+    "cases": [
+      {
+        "project_id": "project-c4920d23b95c490a9e4a8686d2f47735",
+        "section": "9.23",
+        "quote": "# § 9.23 Answering brief.",
+        "raw_rank": 1,
+        "raw_sha256": "0beebd63fb80604dc45477e7687f0e0e09a99c60c5dad5af08ba3ca6556b0ebb",
+        "tools": 1,
+        "evidence_reads": 1,
+        "stop": "RESEARCH_OBJECTIVE_MET"
+      },
+      {
+        "project_id": "project-770c6062238440d79f1b3f38aad3031b",
+        "section": "3.47",
+        "quote": "# § 3.47 Relationship to registration.",
+        "raw_rank": 1,
+        "raw_sha256": "3c52e3b2d9e85986c37f939534bf4c4e696c5cb10e8abca489ecf21d6b33b2d3",
+        "tools": 1,
+        "evidence_reads": 1,
+        "stop": "RESEARCH_OBJECTIVE_MET"
+      }
+    ]
   }
 }

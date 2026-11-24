@@ -2,7 +2,7 @@
 
 产品目标是让研究者输入课题和预算，可提交私密资料。系统摄取相关公开资料，按访问范围把资料和研究配方纳入知识库。Agent 经 OKS 召回后，自主制定计划、执行实验、根据结果继续推进，直至交付研究成果、证据与复现工件。 [产品纲领](docs/execution/pack-v2/00-charter/PRODUCT_CHARTER.md)
 
-工作台可以用一份普通私有 CSV 开展本机实验，也可以按课题从 GovInfo 或 UCI 摄取公开原件。每次研究共用一份预算，根据观察选择后续行动。研究者可以从报告的首页核对结论、有效样本、资料出处与剩余问题。已配置材料资料库的工作台还可以复算 Matbench 发表的预测并核对 Citrine 原始记录。 [实测及项目回执](docs/project/workbuddy/research-loop-20261124.md) · [核心计划](docs/project/workbuddy/continuous-plan.md) · [既有 AgentArts 平台记录](docs/project/workbuddy/agentarts-title17-20261122.md)
+工作台可以用普通私密 CSV 开展本机实验，读取随附的方法说明，也可以按课题从 GovInfo 或 UCI 摄取公开原件。上传文本或可提取文字的 PDF 时，Agent 可自行召回相关段落或物理页。每次研究共用一份预算。私表曾在相同问题和额度下，因审计发现的缺失量不同，分别选择先检查分组和直接计算关联。研究者可以从报告的首页核对结论、有效样本、资料出处与剩余问题。已配置材料资料库的工作台还可以复算 Matbench 发表的预测并核对 Citrine 原始记录。 [下载 UCI 研究报告（PDF）](docs/project/workbuddy/evidence/uci-auto-mpg-research-report.pdf) · [实测及项目回执](docs/project/workbuddy/research-loop-20261124.md) · [核心计划](docs/project/workbuddy/continuous-plan.md) · [既有 AgentArts 平台记录](docs/project/workbuddy/agentarts-title17-20261122.md)
 
 ## 第一次打开工作台
 

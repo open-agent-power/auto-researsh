@@ -84,8 +84,7 @@ def enroll(manager, con, record):
                 "research_stop_code": result["batch"]["stop"]["code"], "kind": _kind(result), "status": "pending", "resumable": True}
     content = _conclusion(result, delivery)
     delivery["conclusion"] = {"bytes": len(content), "sha256": sha256(content).hexdigest()}
-    if type(result["batch"].get("outcome")) is dict:
-        delivery["report_presentation"] = PROFILE
+    delivery["report_presentation"] = PROFILE
     try:
         require(state["snapshot_ref"] == snapshot, "STALE_STATE", "The research snapshot changed before preparing its report.")
         manager._pending_export(con, state["id"], body["request_id"], delivery_snapshot=snapshot)

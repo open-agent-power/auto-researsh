@@ -169,10 +169,15 @@ class UnchangedRecallLossTests(unittest.TestCase):
         import hashlib
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);source=root/'synthetic_s075.py';source.write_text("VALUE='source'\n")
-            cache=Path(py_compile.compile(str(source),doraise=True));header=cache.read_bytes()[:16]
+            # Historical drivers set the parent's cache prefix during test collection.
+            # Compile and import through the same test-owned prefix.
+            prefix = str(root / 'bytecode')
+            with patch.object(sys, 'pycache_prefix', prefix):
+                cache = Path(py_compile.compile(str(source), doraise=True))
+            header=cache.read_bytes()[:16]
             code=compile("VALUE='forged'\n",str(source),'exec');forged=header+marshal.dumps(code);cache.write_bytes(forged)
             result=subprocess.run([sys.executable,'-B','-c',f"import sys;sys.path.insert(0,{str(root)!r});import synthetic_s075;print(synthetic_s075.VALUE)"],
-                                  capture_output=True,text=True,check=True)
+                                  env={**os.environ, 'PYTHONPYCACHEPREFIX':prefix}, capture_output=True,text=True,check=True)
             self.assertEqual(result.stdout.strip(),'forged')
             module=reader.load_s075_source(source,hashlib.sha256(source.read_bytes()).hexdigest())
             self.assertEqual(module.VALUE,'source');self.assertEqual(cache.read_bytes(),forged)

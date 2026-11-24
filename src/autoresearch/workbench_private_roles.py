@@ -35,6 +35,15 @@ def _batch(intent, parent, inline_evidence):
             "knowledge_scope": parent["batch"]["grant"]["knowledge_scope"]}
 
 
+def _remaining_grant(parent):
+    grant = parent["authorization"]
+    batch = parent["batch"]
+    budget = batch["budget"]
+    return {**grant, "max_actions": grant["max_actions"] - len(batch["steps"]),
+            "max_tool_calls": grant["max_tool_calls"] - budget["local_tool_calls_used"],
+            "max_fit_attempts": grant["max_fit_attempts"] - budget["fit_attempts_used"]}
+
+
 def _check_bound(state, event, digest, design):
     bound = project_design.current(state)
     return bool(bound and bound["request_id"] == "research-start-design-" + digest[:32] and bound.get("private_csv_roles") == event
@@ -49,7 +58,8 @@ def submit(manager, body, digest, *, launcher=None, writer_held=False):
         with manager._connect() as con:
             parent_record = intake.read_record(manager, parent_id)
             parent, source_sha = parent_inputs(parent_record)
-            original_evidence = intake.original_body(manager, parent_record)["evidence"]
+            original_body = intake.original_body(manager, parent_record)
+            original_evidence = intake.batch_body(original_body, parent_record["intent"])["evidence"]
             old = manager._old(con, body, digest)
             _, project = manager._project(con, parent["project_id"], active=True)
             require(project_private_oks.is_private_project(con, parent["project_id"])
@@ -74,7 +84,9 @@ def submit(manager, body, digest, *, launcher=None, writer_held=False):
             project_design.effective_private_roles(packet, spec, header, event)
             profile = {**parent["selection"]["project_private_csv"], "roles": roles, "missing_evidence": []}
             grant = parent["authorization"]
-            design = experiment.plan(parent["batch"]["grant"]["question"], grant, packet, private_roles=roles, role_event=event)
+            question = parent["batch"]["grant"]["question"]
+            remaining = _remaining_grant(parent)
+            design = experiment.plan(question, grant, packet, private_roles=roles, role_event=event)
             require(design is not None, "SUPPLY_NOT_AVAILABLE", "The original question and grant do not permit fitting this design.")
             budget = state["budget"]
             require(budget["lineage_ref"] == grant["budget_ref"] and budget["local_tool_call_limit"] == grant["max_tool_calls"]
@@ -97,11 +109,17 @@ def submit(manager, body, digest, *, launcher=None, writer_held=False):
                           "state_version_before": state["state_version"], "runtime": manager.private_role_code_identity(),
                           "role_event": event}
                 intent["batch_body_sha256"] = fingerprint(_batch(intent, parent, original_evidence))
+                require(launcher is not None or not csv_oks.is_candidate_receipt(parent.get("private_csv_oks")),
+                        "PROJECT_PRIVATE_OKS_DISABLED", "Restore the original local OKS setup before submitting new role evidence.")
+                capture = csv_oks.prepare_candidates(launcher, profile, question, remaining, design, audit_completed=True)
+                if csv_oks.is_candidate_receipt(capture.receipt):
+                    decision = capture.receipt["selection"]
+                    require(decision["selected"] == experiment.DESIGN, "PRIVATE_CSV_RECIPE_REQUIRED",
+                            " ".join(decision["missing_evidence"]))
                 intake.reserve_batch(con, request_id, intent["batch_request_id"])
                 path = supply._input_path(manager, digest)
                 path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                capture = csv_oks.prepare(launcher, profile, parent["batch"]["grant"]["question"], experiment.DESIGN)
-                csv_oks.persist(path.parent, capture, profile, experiment.DESIGN)
+                csv_oks.persist(path.parent, capture, profile, experiment.DESIGN, question=question, grant=remaining, audit_completed=True)
                 intent["private_csv_oks"] = capture.receipt
                 write_bytes_once(path, canonical(body).encode())
                 record = manager._accept(con, body, digest, supply.COMMAND, intent)
@@ -110,7 +128,8 @@ def submit(manager, body, digest, *, launcher=None, writer_held=False):
                 con.execute("INSERT INTO metadata VALUES(?,?)", (supply.COMMAND + ":" + parent_id, request_id))
             else:
                 record = old
-                csv_oks.verify_saved(supply._input_path(manager, digest).parent, intent["private_csv_oks"], profile, experiment.DESIGN)
+                csv_oks.verify_saved(supply._input_path(manager, digest).parent, intent["private_csv_oks"], profile, experiment.DESIGN,
+                                     question=question, grant=remaining, audit_completed=True)
                 require(intent["role_event"] == event and intent["runtime"] == manager.private_role_code_identity(),
                         "CODE_CHANGED", "Use the role declaration's original runtime and request.")
         if not _check_bound(state, event, digest, design):
@@ -135,7 +154,8 @@ def check_completed(manager, record):
     intent, result = record["intent"], record["result"]
     parent, _ = parent_inputs(intake.read_record(manager, intent["adaptive_request_id"]))
     profile = {**parent["selection"]["project_private_csv"], "roles": result["roles"], "missing_evidence": []}
-    csv_oks.verify_saved(supply._input_path(manager, intent["request_sha256"]).parent, intent["private_csv_oks"], profile, experiment.DESIGN)
+    csv_oks.verify_saved(supply._input_path(manager, intent["request_sha256"]).parent, intent["private_csv_oks"], profile, experiment.DESIGN,
+                         question=parent["batch"]["grant"]["question"], grant=_remaining_grant(parent), audit_completed=True)
     saved = manager._read_batch_record(intent["batch_request_id"], expect_recipe=True)
     require(saved["status"] == "completed" and saved["intent"]["request_sha256"] == intent["batch_body_sha256"]
             and saved["body"]["project_id"] == intent["project_id"] == result["project_id"]

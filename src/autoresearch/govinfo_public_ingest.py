@@ -281,6 +281,12 @@ def _receipt(mode, profile=None):
             "mode": mode, "http_gets": int(mode == "official_http"), "access": access}
 
 
+def _verified_volume_selection(resolution):
+    from . import govinfo_volume_headings as volume
+    # The acquisition journal binds the unchanged annual XML. Each section projection has its own digest.
+    return resolution.get("schema_version") == volume.SCHEMA and volume.valid_selection(resolution)
+
+
 def validate_receipt(receipt, resolution):
     """Bind an already accepted acquisition to source evidence without network or cache access."""
     mode = receipt.get("mode") if type(receipt) is dict else None
@@ -289,7 +295,8 @@ def validate_receipt(receipt, resolution):
     require(mode in ("catalog", "cache", "official_http") and type(source) is dict
             and type(receipt.get("http_gets")) is int and receipt == _receipt(mode, profile)
             and resolution.get("entry_id") == profile.entry and source.get("archive_url") == profile.url
-            and source.get("archive_sha256") == profile.sha256 and source.get("source_sha256") == receipt["raw_sha256"]
+            and source.get("archive_sha256") == profile.sha256
+            and (source.get("source_sha256") == receipt["raw_sha256"] or _verified_volume_selection(resolution))
             and source.get("native_packet_sha256") == receipt["native_packet_sha256"],
             "EVIDENCE_CHANGED", "The saved public acquisition differs from the approved source resolution.")
 

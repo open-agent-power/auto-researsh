@@ -172,6 +172,7 @@ class LocalOKSSourceCatalog:
         self.executable = Path(executable).absolute()
         self.executable_sha256 = executable_sha256
         self.entries = dict(entries)
+        self.volume_headings_enabled = False
         self._check_executable()
         require(_bounded_command([str(self.executable), "--version"], self.root, byte_limit=128).strip()
                 == OKS_VERSION.encode(), "OKS_VERSION_MISMATCH", "Select the reviewed local OKS version.")
@@ -267,6 +268,15 @@ class LocalOKSSourceCatalog:
                    "oks_version": OKS_VERSION, "lookup_limit_per_channel": RECALL_LIMIT, "lookup_count": 0}
         if entry_id is not None and entry_id not in self.entries:
             return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNKNOWN"})
+        # Only the starter's volume collection expands automatic coordinates. Saved explicit entries keep their scope.
+        if getattr(self, "volume_headings_enabled", False) and entry_id is None:
+            from . import govinfo_volume_headings as volume
+            base = self.entries.get(govinfo_public.ENTRY_ID)
+            section = volume.requested_section(question)
+            if section and base and govinfo_public.supported(govinfo_public.ENTRY_ID, base) and section != base.section:
+                if allowed_entry_ids is not None and govinfo_public.ENTRY_ID not in allowed_entry_ids:
+                    return Resolution({**receipt, "status": "waiting", "code": "METHOD_NOT_AUTHORIZED"})
+                return volume.resolve(self, base, section, receipt, public_intake)
         entries = self.entries if entry_id is None else {entry_id: self.entries[entry_id]}
         scoped = {}
         unsupported_uci_target = None
@@ -355,6 +365,10 @@ class LocalOKSSourceCatalog:
                 "OKS_WRONG_PACKET", "The native source packet belongs to a different archive.")
         primary = recipes.PRIMARY_RECIPES[tabular.TOOL_ID]
         references = self._matched_recipes(entry.recipe_cards, recall, primary)
+        return self._govinfo_result(entry, receipt, recall, raw, quote, packet, references, matches[0]["uri"])
+
+    @staticmethod
+    def _govinfo_result(entry, receipt, recall, raw, quote, packet, references, raw_uri):
         source_id = receipt["entry_id"]
         locator = {"kind": "text_lines", "value": "1"}
         material = {"source": {"sha256": entry.native_packet_sha256, "packet_base64": _encode(packet)},
@@ -366,7 +380,7 @@ class LocalOKSSourceCatalog:
                             "locator": locator, "claim": "Read the original heading for the approved section."}],
                         "remaining_questions": []}}
         ready = {**receipt, "status": "ready", "source": {"archive_url": entry.archive_url, "archive_sha256": entry.archive_sha256,
-                    "section": entry.section, "quote": quote, "source_sha256": entry.raw_sha256, "uri": matches[0]["uri"],
+                    "section": entry.section, "quote": quote, "source_sha256": entry.raw_sha256, "uri": raw_uri,
                     "locator": locator, "native_packet_sha256": entry.native_packet_sha256},
                  "reviewed_recipes": references}
         return Resolution({**ready, "resolution_sha256": fingerprint(ready)}, material, recall)

@@ -72,6 +72,10 @@ RATIONALE='Execute the original S067 validation pair under the fixed source and 
 CASE=Path('/workspace/development-continuation-20261114/auto-research-agentarts/runs/s066-verification/attempt-001/bundle.json')
 CASE_FILE_SHA='67deff921b5a42c28d075ec84129fce6df199aa3f7d5f50ae671b42d75f3d4b2'
 CASE_CANONICAL_SHA='4ff88cb1fb5c365b9cd333f9dd56035d7d2cc366b2df98a2a6ddf8ded4a7712a'
+CASE_CANONICAL_BYTES=1180182
+CASE_ID='s065-hotpot-support-history'
+CASE_VERSION=1
+CASE_ENTRY_ID='266a07d2f8af2e40a208a6c7d3382265e62700225ad4b5ade8078b3d4a92b363'
 
 
 
@@ -540,8 +544,8 @@ def import_case(project):
            'reason':'Bind the fixed S065 historical case as an untrusted, human-selected comparison premise.'}
     body=request_body('case-import',lambda:{**fixed,'expected_state_version':state['state_version']},accepted=old is not None)
     require_body(body,fixed,old['based_on_state_version'] if old else state['state_version'])
-    expected={'case_id':'s065-hotpot-support-history','case_version':1,'bundle_sha256':CASE_CANONICAL_SHA,
-              'entry_id':'266a07d2f8af2e40a208a6c7d3382265e62700225ad4b5ade8078b3d4a92b363',
+    expected={'case_id':CASE_ID,'case_version':CASE_VERSION,'bundle_sha256':CASE_CANONICAL_SHA,
+              'entry_id':CASE_ENTRY_ID,
               'inclusion_status':'active'}
     if old and any(old.get(k)!=v for k,v in expected.items()):fail('Original case import differs from its fixed identity.')
     revision=project.import_experience(request_id=body['request_id'],expected_state_version=body['expected_state_version'],
@@ -561,7 +565,7 @@ def primary(project):
                   'provider':PROVIDER,'choice':{'kind':'execute','candidate_id':candidates[0]['id']},
                   'rationale':RATIONALE,'evidence_citation_ids':[],
                   'experience_case_refs':project_selection.active_experience_case_refs(context)}
-        expected_ref={'case_id':'s065-hotpot-support-history','case_version':1,'bundle_sha256':CASE_CANONICAL_SHA}
+        expected_ref={'case_id':CASE_ID,'case_version':CASE_VERSION,'bundle_sha256':CASE_CANONICAL_SHA}
         if proposal['experience_case_refs']!=[expected_ref]:fail('Fixed historical case is unavailable in the original sealed context.')
         project_selection.validate_proposal(context,proposal)
         return {'request_id':IDS['primary'],'expected_state_version':context['state_version'],'proposal':proposal}
@@ -640,10 +644,10 @@ def shadow_and_anchor(project,action,identity,*,readonly=False):
     from autoresearch import project_experience_dispatch, project_experience_binding
     check_live_identity(identity)
     state=project.status(); raw=safe_path(WORKSPACE/'private/case.canonical.json').read_bytes()
-    if len(raw)!=1180182 or sha(raw)!=CASE_CANONICAL_SHA:fail('Original shadow case bytes changed before decision.')
+    if len(raw)!=CASE_CANONICAL_BYTES or sha(raw)!=CASE_CANONICAL_SHA:fail('Original shadow case bytes changed before decision.')
     case=project_experience_dispatch.parse_bundle(raw)
     if encoded(case)!=raw or (case['id'],case['version'],case['record']['id'])!=(
-            's065-hotpot-support-history',1,'266a07d2f8af2e40a208a6c7d3382265e62700225ad4b5ade8078b3d4a92b363'):
+            CASE_ID,CASE_VERSION,CASE_ENTRY_ID):
         fail('Original shadow case identity changed before decision.')
     revisions=state.get('experience_revisions',[])
     if len(revisions)!=1 or revisions[0].get('bundle_sha256')!=CASE_CANONICAL_SHA or revisions[0].get('inclusion_status')!='active':

@@ -4,9 +4,12 @@ import copy
 import re
 
 from . import grouped_quality_adapter as grouped, method_registry as registry, tabular_quality_adapter as tabular
+from hashlib import sha256
 from .contracts import fingerprint
-from . import project_design, workbench_prediction_experiment as prediction
+from . import project_private_oks
+from . import project_design, project_private_csv_oks, workbench_prediction_experiment as prediction
 from . import workbench_private_csv as private_csv, workbench_source_protocol as protocol
+from . import workbench_tabular_choice as tabular_choice
 
 
 _GROUP = re.compile(r"\b(?:groups?|grouped|grouping|batches|batch|concentrat\w*)\b|分组|组别|批次|集中", re.I)
@@ -33,6 +36,8 @@ def _structural_scope(question, source):
     if not source or not source.get("section"):
         return False
     normalized = _CATALOG_CONTEXT.sub(" ", question.lower())
+    if source.get("archive_url", "").endswith("/2025/title-17/CFR-2025-title17-vol1.xml"):
+        normalized = re.sub(r"\b17\s*c\.?f\.?r\.?\s+(?=§|section)", "", normalized)
     normalized, count = re.subn(r"(?:§+\s*|\b(?:section|sec\.)\s+)" + re.escape(source["section"]) + r"(?!\d|\.\d)",
                                  "section", normalized)
     normalized, chinese_count = re.subn(r"第\s*" + re.escape(source["section"]) + r"\s*条", "section", normalized)
@@ -62,6 +67,11 @@ def create(body, state, library, private=None):
     group_requested = primary == tabular.TOOL_ID and bool(_GROUP.search(question))
     association_requested = primary == tabular.TOOL_ID and bool(_ASSOCIATION.search(question))
     verify_source = bool(library or body["evidence"] or body["knowledge_scope"] or body["source_receipt_sha256s"])
+    private_gap = None
+    if private and private.get("status") == "waiting":
+        original = repr(private["file_name"]) if private.get("file_name") else "the retained private originals"
+        private_gap = {"code": private["automatic_selection"]["code"], "source_sha256": private["sha256"],
+                       "reason": f"Project-private search did not identify a unique relevant passage in {original}. Supply the exact passage."}
     design = project_design.current(state)
     if design and design["resource"]["id"] == "workbench-ridge-validation-v1" and body["mode"] == "adaptive":
         plan = {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
@@ -72,8 +82,18 @@ def create(body, state, library, private=None):
         objective = prediction.bounded_objective(design)
         if objective:
             plan["objective"] = objective
+        if private_gap:
+            plan["private_gap"] = private_gap
         return plan
+    if (body["mode"] == "adaptive" and primary == tabular.TOOL_ID and private is None and not verify_source
+            and tabular_choice.requested(question)):
+        return {"schema_version": "workbench-study-plan-v1", "question": question, "primary": primary,
+                "scope": tabular_choice.SCOPE, "group_requested": False, "association_requested": True,
+                "verify_source": False, "catalog_source": None, "checks": [primary, *tabular_choice.METHODS],
+                "selection_policy": tabular_choice.POLICY, "source_snapshot_sha256": state["source_snapshot_sha256"]}
     base_question, rule = protocol.request(question, private) if primary == tabular.TOOL_ID else (question, None)
+    if private_gap:
+        rule = None
     heading_goal = _structural_scope(base_question, source)
     pair = private_csv.pearson_pair(question, state["source_scope"].get("numeric_columns", [])) if association_requested else None
     pair = pair if pair and state["source_scope"]["target_column"] in pair else None
@@ -89,6 +109,7 @@ def create(body, state, library, private=None):
             "scope": "govinfo_heading_and_observed_counts" if heading_goal else "captured_pearson_pair" if pair else "reviewed_research_checks",
             **({"pearson_pair": pair} if pair else {}),
             **({"source_protocol": rule} if rule else {}),
+            **({"private_gap": private_gap} if private_gap else {}),
             "group_requested": group_requested, "association_requested": association_requested,
             "verify_source": verify_source, "catalog_source": source,
             "checks": checks,
@@ -97,6 +118,46 @@ def create(body, state, library, private=None):
 
 def _completed(state, method):
     return next((a for a in state["actions"] if a["command"] == method and a["status"] == "completed"), None)
+
+
+def bind_private_recipe(plan, receipt, profile):
+    if not project_private_csv_oks.is_candidate_receipt(receipt):
+        return
+    selection = receipt["selection"]
+    plan["private_recipe"] = {**selection, "receipt_sha256": receipt["receipt_sha256"]}
+    if project_private_csv_oks.is_adaptive_receipt(receipt):
+        plan.update(scope=tabular_choice.SCOPE, selection_policy=tabular_choice.POLICY, group_requested=False,
+                    association_requested=True, private_adaptive_cards=receipt["candidates"],
+                    checks=[plan["primary"], *tabular_choice.METHODS, *([registry.SOURCE] if plan["verify_source"] else [])])
+        return
+    if selection["requested"] == project_private_csv_oks.RIDGE_DESIGN:
+        _, textual_gaps = private_csv._roles(plan["question"], profile["header"])
+        plan["private_role_clarification"] = bool(textual_gaps)
+    if selection["selected"] != project_private_csv_oks.RIDGE_DESIGN:
+        plan["group_requested"] = False
+        plan["checks"] = [method for method in plan["checks"] if method != grouped.TOOL_ID]
+    if selection["selected"] == project_private_csv_oks.RECIPE_ID and selection["selected"] != selection["requested"]:
+        # The actually recalled fallback card only warrants the original audit.
+        plan.update(scope="private_csv_audit_checkpoint", association_requested=False, verify_source=False, checks=[plan["primary"]])
+        plan.pop("pearson_pair", None)
+
+
+def private_recipe_stop(state, record, receipts):
+    plan = record.get("research_plan", {})
+    selection = plan.get("private_recipe")
+    if selection is None or selection["selected"] == selection["requested"] \
+            or ("private_adaptive_cards" in plan and selection["selected"] == project_private_csv_oks.RECIPE_ID):
+        return None
+    audited = _completed(state, plan["primary"])
+    if selection["selected"] is not None and audited is None:
+        return None
+    needs_roles = audited and plan.get("private_role_clarification")
+    code = "PRIVATE_CSV_INPUT_REQUIRED" if needs_roles else "PRIVATE_CSV_RECIPE_REQUIRED"
+    reason = ("The original CSV audit is saved. The requested analysis still needs an applicable local recipe."
+              if audited else "The local project has no verified applicable recipe. No research tool has been run.")
+    if audited:
+        record["outcome"] = assessment(state, record, receipts)
+    return {"status": "waiting", "code": code, "reason": reason, "missing_evidence": selection["missing_evidence"]}
 
 
 def _audit(state, plan):
@@ -120,8 +181,20 @@ def _observed_sources(state, receipts):
     return [a for a in state["evidence_actions"] if a["status"] == "completed" and a["receipt_snapshot_sha256"] in receipts]
 
 
+def private_passage_observation(declaration, reads):
+    return next(({"action_id": action["id"], "result_sha256": action["result_sha256"], "citation": ref}
+                 for action in reads for obs in action["observations"]
+                 if obs.get("kind") == "source_observed" and obs.get("selection_id") == project_private_oks.SOURCE_ID
+                 and sha256(obs["exact_text"].encode("utf-8")).hexdigest() == declaration["selection_sha256"]
+                 for ref in obs["evidence_refs"] if ref["source_sha256"] == declaration["sha256"]
+                 and ref["locator"] == declaration["locator"]), None)
+
+
 def next_check(state, record, context, receipts):
     plan = record["research_plan"]
+    declared = plan.get("private_passage_declaration")
+    if declared and not private_passage_observation(declared, _observed_sources(state, receipts)):
+        return registry.SOURCE, "cited-document-source-review", "Read the newly identified passage from the original private source."
     if plan["primary"] != tabular.TOOL_ID:
         return None
     audit = _audit(state, plan)
@@ -154,6 +227,12 @@ def assessment(state, record, receipts):
     checked = [primary]
     audit = _audit(state, plan)
     reads = _observed_sources(state, receipts)
+    declared = plan.get("private_passage_declaration")
+    if declared:
+        if not private_passage_observation(declared, reads):
+            return None
+        prior = set(declared["prior_source_action_ids"])
+        reads = [action for action in state["evidence_actions"] if action["status"] == "completed" and action["id"] in prior] + reads
     rule = protocol.evaluate(plan["source_protocol"], reads, audit) if "source_protocol" in plan else None
     if rule and rule["status"] != "evaluated":
         return None
@@ -205,10 +284,20 @@ def assessment(state, record, receipts):
         findings["numeric_zero_counts"] = {item["name"]: item["counts"]["zero"] for item in profile["numeric_columns"]}
     group = _completed(state, grouped.TOOL_ID)
     if group is not None:
-        columns = group["observations"][0]["summary"]["numeric_columns"]
+        observed_group = group["observations"][0]
+        columns = observed_group["summary"]["numeric_columns"]
         findings["grouped_zeros"] = {col["name"]: copy.deepcopy(col["concentration"]["zero"]) for col in columns}
+        if plan["scope"] == tabular_choice.SCOPE:
+            checked.append(group)
+            findings["grouped_unusable_values"] = {"action_id": group["id"], "citation": observed_group["evidence_refs"][0],
+                "counts": {col["name"]: {event: col["concentration"][event] for event in grouped.EVENTS if event != "zero"} for col in columns}}
+    if plan.get("private_gap"):
+        findings["private_gap"] = plan["private_gap"]
+        complete = False
     relevant = {action["id"] for action in checked}
     action_ids = [step["parent"]["result"]["child"]["id"] for step in record["steps"] if step["status"] == "completed"]
+    if declared:
+        action_ids = [*declared["prior_action_ids"], *action_ids]
     return {"schema_version": "workbench-study-outcome-v1", "status": "answered" if complete else "checkpoint",
             "scope": plan["scope"], "action_ids": [action_id for action_id in action_ids if action_id in relevant], "findings": findings,
             "limitations": (["Counts refer to recorded fields and group labels. Interpreting their meaning requires independent evidence."] if audit else ["These checks cover the registered dataset and cited originals. Broader conclusions require additional evidence."])}

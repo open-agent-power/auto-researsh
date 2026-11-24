@@ -26,7 +26,7 @@ from .research_project import ResearchProject, safe_path, write_bytes_once, code
 from .research_recipe import MAX_RECIPE_BYTES, compile_recipe, parse_json
 from . import workbench_recipe_batch as recipe_batch, workbench_research_start as research_start
 from . import workbench_research_library as research_library
-from . import project_private_oks as private_oks, workbench_private_roles as private_roles
+from . import project_private_oks as private_oks, workbench_private_roles as private_roles, workbench_private_passage_supply as private_passages
 from . import workbench_research_supply as research_supply
 from . import workbench_research_delivery as research_delivery
 from . import m4_transport, matbench_citrine, matbench_original_locator, matbench_steels_adapter
@@ -83,7 +83,12 @@ def recipe_batch_code_identity():
     return fingerprint({"workbench": batch_code_identity(),
                         "recipe_policy": hashlib.sha256(Path(recipe_batch.__file__).read_bytes()).hexdigest(),
                         "material_locator": {Path(module.__file__).name: hashlib.sha256(Path(module.__file__).read_bytes()).hexdigest()
-                                             for module in (matbench_citrine, matbench_original_locator, research_library, private_oks, recipe_batch.study_plan, recipe_batch.study_plan.protocol, recipe_batch.study_plan.private_csv, recipe_batch.experiment)},
+                                             for module in (matbench_citrine, matbench_original_locator, research_library, private_oks,
+                                                            research_start.private_csv_oks, research_start.csv_methods,
+                                                            private_oks.collections, private_oks.passages, private_oks.pdf_capture,
+                                                            recipe_batch.study_plan, recipe_batch.study_plan.protocol,
+                                                            recipe_batch.study_plan.private_csv, recipe_batch.study_plan.tabular_choice,
+                                                            recipe_batch.experiment)},
                         "controller": project_controller.code_identity()})
 
 
@@ -3599,6 +3604,8 @@ class LocalWorkbench:
                 batch["research_plan"] = copy.deepcopy(record["research_plan"])
                 if "outcome" in record:
                     batch["outcome"] = copy.deepcopy(record["outcome"])
+                if gap := record["research_plan"].get("private_gap"):
+                    missing_evidence = list(dict.fromkeys([*(missing_evidence or []), gap["reason"]]))
                 for action in state["actions"]:
                     decision = action.get("next_decision") or {}
                     for item in decision.get("next_action", {}).get("required_evidence", []):
@@ -3608,6 +3615,7 @@ class LocalWorkbench:
                 batch["original_resolution"] = copy.deepcopy(record["original_resolution"])
             if missing_evidence:
                 batch["stop"]["missing_evidence"] = missing_evidence
+                batch["remaining_questions"] = list(dict.fromkeys([*missing_evidence, *batch["remaining_questions"]]))
         response["replayed"] = replayed
         record.update(status="incomplete" if incomplete else "completed", result=response)
         self._save_batch(record)
@@ -3771,7 +3779,8 @@ class LocalWorkbench:
         action = (previous["parent"]["result"]["child"]["id"] if previous is not None else
                   (state.get("evidence_task_ref") or {}).get("based_on_action_id"))
         return {**plan, "recipe_decision": recipe_decision, "snapshot_ref": context["snapshot_ref"],
-                "state_version": context["state_version"], "reason": selected["reason"], "based_on_action_id": action}, state, None
+                "state_version": context["state_version"], "reason": selected["reason"], "based_on_action_id": action,
+                **({"method_selection": selected["selection_evaluation"]} if "selection_evaluation" in selected else {})}, state, None
 
     def _recipe_batch_inputs(self, body):
         inline = None
@@ -3806,7 +3815,8 @@ class LocalWorkbench:
     def _start_research(self, body, *, adaptive_request_id=None, library=None, writer_held=False, matbench_assets=None,
                         private_assets=None, private_oks_launcher=None):
         try:
-            digest = _body(body, research_start.FIELDS)
+            mixed = type(body) is dict and "project_private" in body
+            digest = _body(body, (*research_start.FIELDS, "project_private") if mixed else research_start.FIELDS)
             entry = body["source"]
             private_profile = None
             if type(entry) is dict and entry.get("encoding") == research_start.private_csv.ENCODING:
@@ -3851,12 +3861,26 @@ class LocalWorkbench:
         _body(body, ("request_id",))
         return self.supply_private_roles(research_supply.original_body(self, body["request_id"]))
 
+    def supply_private_passage(self, body):
+        try:
+            fields = private_passages.FIELDS + (("document_sha256",) if type(body) is dict and "document_sha256" in body else ())
+            digest = _body(body, fields)
+        except ResearchError as error:
+            raise research_start.PreflightRejected(error.code, str(error)) from error
+        return research_delivery.finish(self, private_passages.submit(self, body, digest))
+
+    def resume_private_passage(self, body):
+        _body(body, ("request_id",))
+        return self.supply_private_passage(research_supply.original_body(self, body["request_id"]))
+
     def research_supply_record(self, request_id):
         return research_supply.read_record(self, request_id)
 
     def resume_research_supply(self, body):
         _body(body, ("request_id",))
         original = research_supply.original_body(self, body["request_id"])
+        if "locator" in original:
+            return self.supply_private_passage(original)
         return self.supply_private_roles(original) if "roles" in original else self.supply_research_start(original)
 
     def compare_research_start(self, body):
@@ -3884,7 +3908,7 @@ class LocalWorkbench:
     def batch(self, body):
         return self._run_batch(body, recipe_run=False)
 
-    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None, deferred_matbench=None, role_parent_id=None):
+    def _run_batch(self, body, *, recipe_run, start_request_id=None, expected_comparison_sha256=None, deferred_matbench=None, role_parent_id=None, passage_parent_id=None):
         implementation_identity = recipe_batch_code_identity if recipe_run else batch_code_identity
         fields = ("request_id", "project_id", "expected_state_version", "max_actions", "allowed_methods", "source_receipt_sha256s")
         if recipe_run:
@@ -3971,28 +3995,44 @@ class LocalWorkbench:
                                  "COMPARISON_INPUT_MISMATCH", "The fixed project has different inputs or starting limits from the adaptive study.")
                     record = self._accept(con, body, digest, "recipe_batch" if recipe_run else "batch", intent, batch_owner=start_request_id)
                     record.update(schema_version="local-workbench-batch-v1", body=copy.deepcopy(body), steps=[])
-                    if (recipe_run and start_request_id is not None
-                            and (role_parent_id or body["request_id"].startswith("research-start-batch-"))
-                            and (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)
-                                 or private_oks.is_private_project(con, state["id"]))):
-                        _, accepted_start = research_start._load(con, role_parent_id or start_request_id, linked=True)
+                    if recipe_run and start_request_id is not None and (role_parent_id or passage_parent_id or body["request_id"].startswith("research-start-batch-")):
+                        _, accepted_start = research_start._load(con, role_parent_id or passage_parent_id or start_request_id, linked=True)
                         library = accepted_start.get("library")
                         if library is None and accepted_start.get("adaptive_request_id"):
                             _, original_start = research_start._load(con, accepted_start["adaptive_request_id"], linked=True)
                             library = original_start.get("library")
-                        record["research_plan"] = recipe_batch.study_plan.create(body, state, (library or {}).get("resolution"),
-                                                                                 (library or {}).get("private_source"))
-                        profile = accepted_start["selection"].get("project_private_csv")
-                        if role_parent_id:
-                            supplement = research_supply._load(con, start_request_id)["intent"]
-                            _require(supplement["adaptive_request_id"] == role_parent_id and supplement["project_id"] == state["id"]
-                                     and supplement["batch_request_id"] == body["request_id"]
-                                     and supplement["role_event"]["source_sha256"] == profile["sha256"],
-                                     "EVIDENCE_CHANGED", "The role continuation must match its private CSV and original study.")
-                            record["research_plan"]["role_declaration"] = {"request_id": start_request_id,
-                                "original_request_id": role_parent_id, **supplement["role_event"], "private_oks": supplement["private_csv_oks"]}
-                        if profile and role_parent_id is None:
-                            record["research_plan"]["private_csv_missing"] = list(profile["missing_evidence"])
+                        resolution = (library or {}).get("resolution") or {}
+                        if (body["max_actions"] > 2 or recipe_batch.experiment.is_active(state)
+                                or private_oks.is_private_project(con, state["id"])
+                                or resolution.get("schema_version") == research_library.volume.SCHEMA):
+                            private_source = research_library.private_source(accepted_start) or (library or {}).get("private_source")
+                            if passage_parent_id:
+                                supplement = research_supply._load(con, start_request_id)["intent"]
+                                _require(supplement.get("kind") == private_passages.KIND and supplement["adaptive_request_id"] == passage_parent_id
+                                         and supplement["project_id"] == state["id"] and supplement["batch_request_id"] == body["request_id"]
+                                         and private_source and private_source.get("status") == "waiting"
+                                         and private_source["sha256"] == supplement["expected_source_sha256"],
+                                         "EVIDENCE_CHANGED", "The passage must belong to the original private study.")
+                                private_source = supplement["private_passage"]
+                            record["research_plan"] = recipe_batch.study_plan.create(body, state, (library or {}).get("resolution"), private_source)
+                            if passage_parent_id:
+                                record["research_plan"]["private_passage_declaration"] = {
+                                    "request_id": start_request_id, "original_request_id": passage_parent_id, **private_source,
+                                    "prior_source_action_ids": supplement["prior_source_action_ids"], "prior_action_ids": supplement["prior_action_ids"]}
+                            profile = accepted_start["selection"].get("project_private_csv")
+                            private_recipe_receipt = accepted_start.get("private_csv_oks")
+                            if role_parent_id:
+                                supplement = research_supply._load(con, start_request_id)["intent"]
+                                _require(supplement["adaptive_request_id"] == role_parent_id and supplement["project_id"] == state["id"]
+                                         and supplement["batch_request_id"] == body["request_id"]
+                                         and supplement["role_event"]["source_sha256"] == profile["sha256"],
+                                         "EVIDENCE_CHANGED", "The role continuation must match its private CSV and original study.")
+                                record["research_plan"]["role_declaration"] = {"request_id": start_request_id,
+                                    "original_request_id": role_parent_id, **supplement["role_event"], "private_oks": supplement["private_csv_oks"]}
+                                private_recipe_receipt = supplement["private_csv_oks"]
+                            if profile and role_parent_id is None:
+                                record["research_plan"]["private_csv_missing"] = list(profile["missing_evidence"])
+                            recipe_batch.study_plan.bind_private_recipe(record["research_plan"], private_recipe_receipt, profile)
                     self._seal_batch(record); self._save(con, body["request_id"], record)
                 else:
                     record = old
@@ -4053,20 +4093,26 @@ class LocalWorkbench:
                     if state["code_identity"] != record["intent"]["project_code_identity"] or project_controller.code_identity() != record["intent"]["controller_code_identity"]:
                         return self._finish_batch(record, state, "blocked", "CODE_CHANGED", "The frozen batch requires its original registered implementation.", replayed=old is not None)
                     if recipe_run:
+                        private_recipe_stop = recipe_batch.study_plan.private_recipe_stop(state, record, recipe_batch.allowed_sources(record))
+                        if private_recipe_stop is not None:
+                            return self._finish_batch(record, state, replayed=old is not None, **private_recipe_stop)
                         if pending_evidence:
                             state = self._register_recipe_batch_evidence(project, state, record)
                         if state["actions"] and record.get("research_plan", {}).get("private_csv_missing"):
                             return self._finish_batch(record, state, "waiting", "PRIVATE_CSV_INPUT_REQUIRED",
-                                "The private CSV audit is saved. The requested prediction needs more information or authorization.",
+                                "The private CSV audit is saved. The requested analysis needs more information or authorization.",
                                 missing_evidence=record["research_plan"]["private_csv_missing"], replayed=old is not None)
                         if "research_plan" in record and recipe_batch.experiment.is_active(state) and body["mode"] == "adaptive":
                             record["outcome"] = recipe_batch.experiment.outcome(state, record)
                             if record["outcome"]["status"] == "checks_complete":
                                 decision = recipe_batch.experiment.choose_step(state, record, {"conditions": []})
-                                if isinstance(decision, dict) and decision["status"] == "completed":
+                                gap = record["research_plan"].get("private_gap") or {}
+                                if isinstance(decision, dict) and (decision["status"] == "completed"
+                                        or decision["code"] in (gap.get("code"), "PRIVATE_PASSAGE_UNVERIFIED")):
                                     record["knowledge"] = recipe_batch.lookup(project, state, record)
                                     return self._finish_batch(record, state, decision["status"], decision["code"],
-                                                              decision["reason"], replayed=old is not None)
+                                                              decision["reason"], missing_evidence=decision.get("missing_evidence"),
+                                                              replayed=old is not None)
                         elif "research_plan" in record:
                             outcome = recipe_batch.study_plan.assessment(state, record, recipe_batch.allowed_sources(record))
                             if outcome is not None:
@@ -4074,6 +4120,9 @@ class LocalWorkbench:
                                 record["outcome"] = outcome
                                 answered = outcome["status"] == "answered"
                                 record["knowledge"] = recipe_batch.lookup(project, state, record)
+                                if gap := record["research_plan"].get("private_gap"):
+                                    return self._finish_batch(record, state, "waiting", gap["code"], gap["reason"],
+                                                              missing_evidence=[gap["reason"]], replayed=old is not None)
                                 return self._finish_batch(record, state, "completed",
                                     "RESEARCH_OBJECTIVE_MET" if answered else "RESEARCH_CHECKS_COMPLETE",
                                     "The registered question is answered by the recorded observations." if answered
@@ -4121,6 +4170,8 @@ class LocalWorkbench:
                                 record["steps"][-1]["plan_update"] = {"ordinal": ordinal, "method_id": method,
                                     "reason": plan["reason"], "based_on_action_id": plan["based_on_action_id"],
                                     "snapshot_ref": plan["snapshot_ref"]}
+                                if "method_selection" in plan:
+                                    record["steps"][-1]["plan_update"]["method_selection"] = copy.deepcopy(plan["method_selection"])
                         else:
                             record["steps"][-1]["effective_recipe_revision"] = plan["decision"]["policy_ref"]["revision"]
                     self._save_batch(record)

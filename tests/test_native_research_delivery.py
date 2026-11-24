@@ -76,6 +76,10 @@ class NativeResearchDeliveryTests(unittest.TestCase):
         waiting = self.post('research-start', body)
         old_files = self.check_delivery(waiting, kind='partial_waiting')
         self.assertEqual(waiting['batch']['stop']['code'], 'MISSING_EVIDENCE')
+        missing_original = body['knowledge_scope']['source_sha256']
+        stage = json.loads(old_files['report.json'])['research_stage']
+        self.assertIn(missing_original, stage['remaining_questions'][0])
+        self.assertIn(missing_original, old_files['report.md'].decode().split('\n---\n', 1)[0])
         followed = self.post('research-start-supply', {'request_id': 'supply', 'adaptive_request_id': body['request_id'], 'evidence': evidence})
         new_files = self.check_delivery(followed, kind='action_limit')
         self.assertEqual(waiting['project_id'], followed['project_id'])
@@ -109,6 +113,33 @@ class NativeResearchDeliveryTests(unittest.TestCase):
         self.assertEqual(recovered['batch'], first['batch'])
         self.assertEqual(project_before.status(), state)
         self.check_delivery(recovered, kind='action_limit')
+
+    def test_private_pearson_delivery_distinguishes_missing_column_and_completed_request(self):
+        for request_id, field, kind, headline in (
+                ("missing-pair", "flow_rate_ml_min", "partial_waiting", "等待补充资料，已保存阶段结果"),
+                ("completed-pair", "mpg", "completed", "已核对登记的课题问题")):
+            with self.subTest(request_id=request_id):
+                body, _ = csv_fixtures.PrivateCSVTests.study(
+                    self, f"Report Pearson correlation between `weight` and `{field}` in this table.", name=request_id)
+                body["authorization"].update(max_fit_attempts=0, max_tool_calls=2,
+                    allowed_methods=["data.tabular-quality-audit", "data.numeric-association"])
+                result = self.post("research-start", body)
+                files = self.check_delivery(result, kind=kind)
+                cover = files["report.md"].decode().split("\n---\n", 1)[0]
+                self.assertIn(headline, cover)
+                stage = json.loads(files["report.json"])["research_stage"]
+                conclusion = json.loads(files["research-result.json"])
+                self.assertEqual((stage["request_id"], stage["kind"], stage["status"], stage["stop"], stage["result_sha256"]),
+                                 (request_id, kind, result["status"], conclusion["stop"], hashlib.sha256(files["research-result.json"]).hexdigest()))
+                self.assertEqual(result["batch"]["budget"]["fit_attempts_used"], 0)
+                if kind == "partial_waiting":
+                    missing = "The requested CSV column 'flow_rate_ml_min' is missing."
+                    self.assertEqual(stage["remaining_questions"][0], missing)
+                    self.assertEqual(conclusion["remaining_questions"][0], missing)
+                    self.assertIn(r"column &#x27;flow\_rate\_ml\_min&#x27; is missing.", cover)
+                    self.assertNotIn("有效配对", cover)
+                else:
+                    self.assertIn("有效配对 36 行，排除 0 行", cover)
 
     def test_prepared_but_unpublished_atomic_report_reuses_identical_manifest(self):
         body = self.body()
@@ -186,7 +217,13 @@ class NativeResearchDeliveryTests(unittest.TestCase):
         manual = self.post('report', {'request_id': 'manual-proof', 'project_id': state['id'],
                                       'expected_state_version': state['state_version']})
         self.assertEqual(manual['status'], 'exported')
-        self.assertEqual(self.read('/api/project/report.json'), (200, files['report.json']))
+        code, raw = self.read('/api/project/report.json')
+        self.assertEqual(code, 200)
+        manual_report = json.loads(raw)
+        self.assertEqual(manual_report.pop('snapshot_sha256'), fingerprint(manual_report))
+        stage = report.pop('research_stage')
+        self.assertEqual(stage['result_sha256'], original['conclusion']['sha256'])
+        self.assertEqual(manual_report, report)
         self.assertFalse(self.read('/api/project/report.md')[1].decode().startswith('# 研究答案\n'))
 
     def test_historical_native_start_without_enrollment_stays_readable_and_does_not_auto_export(self):

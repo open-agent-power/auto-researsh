@@ -66,4 +66,6 @@ def open_starter(root, executable):
                 require(not folder.exists() and not folder.is_symlink(), "STARTER_LIBRARY_CHANGED", "The starter path appeared during preparation.")
                 stage.rename(folder)
                 _sync_directory(root)
-        return LocalOKSSourceCatalog.open(folder / MANIFEST, executable)
+        catalog = LocalOKSSourceCatalog.open(folder / MANIFEST, executable)
+        catalog.volume_headings_enabled = True
+        return catalog

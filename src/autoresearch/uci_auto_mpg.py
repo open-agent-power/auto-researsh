@@ -34,8 +34,14 @@ RIDGE_RECIPE = "workbench-ridge-validation-v1"
 RIDGE_RANDOM = "data.ridge-random-validation"
 RECIPES = ("tabular-quality-audit", RIDGE_RECIPE, "cited-document-source-review")
 NAMES_ID = "uci-auto-mpg-names"
-_PREDICTED_TARGET = re.compile(r"\b(?:predict(?:s|ed|ing)?|estimat(?:e|es|ed|ing))\s+(?P<en>[^.!?;。！？；]+)|"
-                               r"(?:预测|估计|目标(?:是|为))\s*(?P<zh>[^。！？；，,]+)", re.I)
+_PREDICTED_TARGET = re.compile(r"\b(?:predict(?:s|ed|ing)?|estimat(?:e|es|ed|ing))\s+(?=(?P<en>[^.!?;。！？；]+))|"
+                               r"(?:预测|估计|目标(?:是|为))\s*(?=(?P<zh>[^。！？；，,]+))", re.I)
+_TRAINING_MEAN_REFERENCE = re.compile(
+    r"\b(?:compar(?:e|es|ed|ing)\s+(?:(?:it|the (?:model|results?|performance))\s+)?(?:with|to|against)|"
+    r"against|versus|baseline of)\s+"
+    r"(?:(?:always|simply)\s+)?predict(?:s|ed|ing)?\s+(?:the\s+)?"
+    r"(?:training[- ]fold\s+(?:mean|average)|(?:mean|average)\s+from\s+(?:each|the)\s+training[- ]fold)\b"
+    r"(?!\s*(?:of\b|\())", re.I)
 _PURPOSE = re.compile(r"\bridge\s+(?:model|regression)\s+for\s+([^.!?;。！？；]+)", re.I)
 _FUEL_TARGET = re.compile(r"^(?:the\s+)?(?:city[- ]cycle\s+)?(?:mpg\b|miles[- ]per[- ]gallon\b|fuel (?:economy|consumption)\b)|"
                           r"^(?:(?:汽车|车辆|城市(?:循环|工况)?)\s*)*(?:油耗|燃油(?:经济性|消耗)|每加仑英里)", re.I)
@@ -124,8 +130,11 @@ def requests_ridge_study(question):
 def matches_target(question):
     from .workbench_prediction_experiment import uci_objective_roles
 
+    # Remove only the explicit comparison baseline. Independent target verbs in
+    # the same sentence must still identify the approved fuel-economy outcome.
+    targets = _TRAINING_MEAN_REFERENCE.sub(" ", question)
     return topic_roles(question) is not None or uci_objective_roles(question) is not None or (all(
-            _FUEL_TARGET.match((match["en"] or match["zh"]).strip()) for match in _PREDICTED_TARGET.finditer(question))
+            _FUEL_TARGET.match((match["en"] or match["zh"]).strip()) for match in _PREDICTED_TARGET.finditer(targets))
             and all(_FUEL_TARGET.match(subject.strip()) or _DATASET_PREFIX.match(subject.strip()) for subject in _PURPOSE.findall(question)))
 
 

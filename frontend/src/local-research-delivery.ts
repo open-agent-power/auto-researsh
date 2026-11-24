@@ -25,6 +25,20 @@ function showStatistics(container: HTMLElement, findings: Obj): void {
     container.append(el("p", "recipe-batch-observation", row.predictor + " 与 " + pearson.target + " 的样本 Pearson r " + estimate
       + "。有效配对 " + row.n + " 行，排除 " + row.excluded + " 行。"));
   }
+  const threshold = object(findings.zero_threshold);
+  if (typeof threshold.field === "string" && typeof threshold.group_column === "string" && typeof threshold.zero_count === "number"
+      && typeof threshold.rows === "number" && threshold.rows > 0 && typeof threshold.observed_percent === "number"
+      && typeof threshold.threshold_percent === "number" && typeof threshold.exceeds === "boolean" && typeof threshold.grouped === "boolean"
+      && threshold.audit_action_id && threshold.source_action_id) {
+    container.append(el("p", "recipe-batch-observation", threshold.field + " 的零值为 " + String(threshold.zero_count) + " / " + String(threshold.rows)
+      + "（" + shortNumber(threshold.observed_percent) + "%），" + (threshold.exceeds ? "超过" : "未超过") + "原方案 " + shortNumber(threshold.threshold_percent) + "% 的阈值。"));
+    if (threshold.grouped && threshold.group_action_id && typeof threshold.group_count === "number")
+      container.append(el("p", "recipe-batch-observation", "已按 " + threshold.group_column + " 核对 " + String(threshold.group_count) + " 个分组。"
+        + (typeof threshold.unassigned_zero_count === "number" && threshold.unassigned_zero_count > 0 ? "其中 " + String(threshold.unassigned_zero_count) + " 个零值缺少组别。" : "")));
+    else if (!threshold.exceeds && !threshold.grouped)
+      container.append(el("p", "recipe-batch-observation", "按原方案，本轮无需按 " + threshold.group_column + " 分组。"));
+    return;
+  }
   const rule = object(findings.source_protocol);
   if (rule.status === "evaluated" && rule.measure === "zero_count_over_all_rows" && typeof rule.field === "string"
       && typeof rule.zero_count === "number" && typeof rule.rows === "number" && rule.rows > 0 && typeof rule.threshold_percent === "number"
@@ -72,6 +86,39 @@ function showFindings(container: HTMLElement, receipt: Obj): void {
   const privateSource = object(receipt.private_source ?? object(receipt.library).private_source), privateLocator = object(privateSource.locator);
   if (privateSource.lookup_count === 1 && privateLocator.kind === "text_lines" && typeof privateLocator.value === "string")
     container.append(el("p", "recipe-batch-observation", "项目私密知识库已召回第 " + privateLocator.value + " 行。"));
+  if (privateSource.lookup_count === 1 && privateLocator.kind === "pdf_page" && typeof privateLocator.value === "string")
+    container.append(el("p", "recipe-batch-observation", "项目私密知识库已召回 PDF 原文，页码 " + privateLocator.value + "。"));
+  const documents = privateSource.schema_version === "project-private-document-collection-v1" && Array.isArray(privateSource.documents)
+    ? privateSource.documents.map(object).filter(doc => typeof doc.file_name === "string" && /^[a-f0-9]{64}$/.test(String(doc.sha256))) : [];
+  if (documents.length) {
+    const originals = el("details", "local-advanced"); originals.append(el("summary", "", "本项目的 " + String(documents.length) + " 份私密原件"));
+    for (const doc of documents) {
+      const link = el("a", "text-button", "下载 " + String(doc.file_name)); link.download = String(doc.file_name);
+      link.href = "/api/local-workbench/research-start/" + encodeURIComponent(String(receipt.request_id)) + "/private-original/" + String(doc.sha256); originals.append(link);
+    }
+    container.append(originals);
+    if (privateSource.status === "selected" && typeof privateSource.file_name === "string")
+      container.append(el("p", "recipe-batch-observation", "已选原件 · " + privateSource.file_name));
+  } else if (typeof privateSource.file_name === "string" && typeof privateSource.sha256 === "string" && /^[a-f0-9]{64}$/.test(privateSource.sha256)) {
+    const link = el("a", "text-button", "下载本项目私密原件"); link.download = privateSource.file_name;
+    link.href = "/api/local-workbench/research-start/" + encodeURIComponent(String(receipt.request_id)) + "/private-original"; container.append(link);
+  }
+  const choice = object(privateSource.automatic_selection);
+  if (privateSource.status === "waiting" && (choice.code === "PROJECT_PRIVATE_NO_MATCH" || choice.code === "PROJECT_PRIVATE_AMBIGUOUS")) {
+    const pdf = /\.pdf$/i.test(String(privateSource.file_name ?? ""));
+    const reason = pdf && choice.code === "PROJECT_PRIVATE_NO_MATCH" && choice.candidate_count === 0 ? "原件没有符合上限的可检索文本页。未执行 OCR。"
+      : choice.code === "PROJECT_PRIVATE_AMBIGUOUS" ? pdf ? "PDF 中有多个相符页，请核对原件并确认页码。" : "私密知识库中有多个相符段落。"
+      : "私密知识库未找到可确认的相关段落。";
+    container.append(el("p", "recipe-batch-observation", reason + (typeof choice.candidate_count === "number" ? "已检索 " + String(choice.candidate_count) + (pdf ? " 个候选页。" : " 个候选段落。") : "")));
+    if (typeof privateSource.sha256 === "string") {
+      const details = el("details", "local-advanced"); details.append(el("summary", "", "核对私密原件指纹"), el("code", "private-source-digest", privateSource.sha256)); container.append(details);
+    }
+  }
+  const declared = object(receipt.private_passage), confirmed = object(declared.locator);
+  if (typeof confirmed.value === "string" && ["text_lines", "pdf_page"].includes(String(confirmed.kind)))
+    container.append(el("p", "recipe-batch-observation", "本项目已确认原件" + (confirmed.kind === "pdf_page" ? "页码" : "行号") + " " + confirmed.value + "。"));
+  if (typeof declared.file_name === "string" && typeof receipt.expected_source_sha256 === "string" && receipt.expected_source_sha256 !== declared.sha256)
+    container.append(el("p", "recipe-batch-observation", "已确认原件 · " + declared.file_name));
   const stop = object(batch.stop);
   if (Array.isArray(stop.missing_evidence)) {
     for (const gap of stop.missing_evidence) if (typeof gap === "string") container.append(el("p", "detail-note", "还需补充 · " + gap));

@@ -738,6 +738,8 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                             "/api/local-workbench/research-start-library": "start_research_library",
                             "/api/local-workbench/research-start-resume": "resume_research_start",
                             "/api/local-workbench/research-start-compare": "compare_research_start",
+                            "/api/local-workbench/research-start-passages": "supply_private_passage",
+                            "/api/local-workbench/research-start-passages-resume": "resume_private_passage",
                             "/api/local-workbench/research-start-roles": "supply_private_roles",
                             "/api/local-workbench/research-start-roles-resume": "resume_private_roles",
                             "/api/local-workbench/research-start-supply": "supply_research_start",
@@ -813,7 +815,7 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                               "/api/local-workbench/research-start-resume", "/api/local-workbench/research-start-supply-resume")) else 400)
                 details = ({"preflight_rejected": True} if getattr(error, "research_start_preflight", False)
                            and parsed.path in ("/api/local-workbench/research-start", "/api/local-workbench/research-start-compare",
-                                               "/api/local-workbench/research-start-supply",
+                                               "/api/local-workbench/research-start-supply", "/api/local-workbench/research-start-passages",
                                                "/api/local-workbench/research-start-library") else {})
                 message = "Local command rejected; saved inputs and execution history were preserved."
                 if error.code == "WORKBENCH_RESTART_REQUIRED":
@@ -856,9 +858,20 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     description = local_workspace.describe()
                     if "research_start" in description:
                         library_entries = research_library.discover(research_catalog)
+                        description["research_start"]["private_csv"]["method_notes_enabled"] = allow_local_actions and private_oks_launcher is not None
                         description["research_start"].update(enabled=allow_local_actions, compare_enabled=allow_local_actions,
                                                              library_entries=library_entries,
                                                              private_oks_available=private_oks_launcher is not None,
+                                                             project_private_documents=({"max_documents": 4, "max_bytes": 16384, "max_passages": 64}
+                                                                 if allow_local_actions and any(e.get("project_private_enabled") for e in library_entries) else None),
+                                                             project_private_collection_passage_supply_enabled=allow_local_actions and (private_oks_launcher is not None or any(
+                                                                 entry.get("project_private_enabled") is True for entry in library_entries)),
+                                                             project_private_passage_supply_enabled=allow_local_actions and (private_oks_launcher is not None or any(
+                                                                 entry.get("project_private_enabled") is True for entry in library_entries)),
+                                                             project_private_auto_passages=allow_local_actions and any(
+                                                                 entry.get("project_private_enabled") is True for entry in library_entries),
+                                                             project_private_pdf_enabled=allow_local_actions and any(
+                                                                 entry.get("project_private_pdf_enabled") is True for entry in library_entries),
                                                              project_private_enabled=allow_local_actions and any(
                                                                  entry.get("project_private_enabled") is True for entry in library_entries),
                                                              public_intake_enabled=allow_local_actions and any(
@@ -967,6 +980,23 @@ def create_project_server(*, workspace=None, bundle=None, report=None, port=1878
                     mime = ("application/pdf" if filename.endswith(".pdf") else "text/markdown; charset=utf-8"
                             if filename.endswith(".md") else "application/json; charset=utf-8")
                     return self.send_data(200, raw, mime, filename)
+                if (parsed.path.startswith("/api/local-workbench/research-start/") and "/private-original/" in parsed.path
+                        and local_workspace is not None):
+                    from .project_private_oks import read_original
+                    path = parsed.path.removeprefix("/api/local-workbench/research-start/")
+                    encoded, _, digest = path.partition("/private-original/")
+                    _require(not parsed.query and re.fullmatch(r"[a-f0-9]{64}", digest), "INVALID_QUERY",
+                             "Choose one sealed document by its SHA-256.")
+                    request_id = identifier(unquote(encoded, encoding="utf-8", errors="strict"))
+                    return self.send_data(200, read_original(local_workspace, request_id, digest), "application/octet-stream", "project-private-original")
+                if (parsed.path.startswith("/api/local-workbench/research-start/") and parsed.path.endswith("/private-original")
+                        and local_workspace is not None):
+                    from .project_private_oks import read_original
+                    _require(not parsed.query, "INVALID_QUERY", "Use one active private original by its saved request ID.")
+                    encoded = parsed.path.removeprefix("/api/local-workbench/research-start/").removesuffix("/private-original")
+                    request_id = identifier(unquote(encoded, encoding="utf-8", errors="strict"))
+                    raw, media, filename = read_original(local_workspace, request_id, download=True)
+                    return self.send_data(200, raw, media, filename)
                 if (parsed.path.startswith("/api/local-workbench/research-start/") and parsed.path.endswith("/private-csv-original")
                         and local_workspace is not None):
                     from .project_private_csv_oks import read_original

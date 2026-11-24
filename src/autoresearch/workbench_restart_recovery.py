@@ -5,7 +5,7 @@ import json
 import threading
 
 from . import workbench_research_delivery as delivery, workbench_research_start as start, workbench_research_supply as supply
-from . import workbench_private_roles as roles
+from . import workbench_private_roles as roles, workbench_private_passage_supply as passages
 from .contracts import ResearchError
 from .research_project import require
 from .tabular_quality_adapter import _parse
@@ -98,6 +98,8 @@ def recover(manager):
                 digest = saved["intent"]["request_sha256"]
                 if saved["intent"].get("kind") == roles.KIND:
                     result = roles.submit(manager, original, digest, writer_held=True)
+                elif saved["intent"].get("kind") == passages.KIND:
+                    result = passages.submit(manager, original, digest, writer_held=True)
                 else:
                     result = supply.submit(manager, original, digest, identity=manager.restart_supply_identity, writer_held=True)
         # The exporter verifies its frozen parent, snapshot and selected project under its own writer.

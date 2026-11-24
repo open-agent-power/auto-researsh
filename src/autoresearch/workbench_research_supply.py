@@ -73,6 +73,9 @@ def _parent_for_record(parent_record, record):
     if record["intent"].get("kind") == "private_csv_roles":
         from . import workbench_private_roles
         return workbench_private_roles.parent_inputs(parent_record)
+    if record["intent"].get("kind") == "private_passage_lines":
+        from . import workbench_private_passage_supply
+        return workbench_private_passage_supply.parent_inputs(parent_record)
     return _parent_inputs(parent_record)
 
 
@@ -115,6 +118,9 @@ def _check_completed(manager, record):
     if record["intent"].get("kind") == "private_csv_roles":
         from . import workbench_private_roles
         return workbench_private_roles.check_completed(manager, record)
+    if record["intent"].get("kind") == "private_passage_lines":
+        from . import workbench_private_passage_supply
+        return workbench_private_passage_supply.check_completed(manager, record)
     intent, result = record["intent"], record["result"]
     try:
         batch = manager._read_batch_record(intent["batch_request_id"], expect_recipe=True)
@@ -237,5 +243,6 @@ def add_link(manager, parent_record):
         record = _load(con, request_id)
         parent, expected = _parent_for_record(parent_record, record)
         _bind_parent(con, record["intent"], parent, expected)
-    field = "role_supply_request_id" if record["intent"].get("kind") == "private_csv_roles" else "supply_request_id"
+    field = {"private_csv_roles": "role_supply_request_id", "private_passage_lines": "passage_supply_request_id"}.get(
+        record["intent"].get("kind"), "supply_request_id")
     return {**parent_record, field: request_id}
