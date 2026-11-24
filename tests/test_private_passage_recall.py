@@ -118,3 +118,13 @@ class PrivatePassageTests(unittest.TestCase):
         choice, code = recall._decision([{"uri": "oks://raw/passage-1-1.md"}], candidates, "", set(), fields)
         self.assertIsNone(choice)
         self.assertEqual(code, "PROJECT_PRIVATE_AMBIGUOUS")
+
+    def test_current_pair_rejects_transformed_fields_and_preserves_saved_v1_policy(self):
+        fields = (("Wall Area", "墙面积"), ("Cooling Load", "制冷负荷"))
+        for text in ("不建议使用皮尔逊相关系数衡量墙面积和制冷负荷。",
+                     "Estimate Pearson correlation between Wall Area and Cooling Load residuals.",
+                     "Use Pearson correlation between Wall Area and Cooling Load and a third variable."):
+            with self.subTest(text=text):
+                self.assertTrue(recall._topic_matches(text, fields, recall._TOPIC_LEGACY_BASIS))
+                self.assertFalse(recall._topic_matches(text, fields))
+        self.assertTrue(recall._topic_matches("Pearson's r for Wall Area versus Cooling Load on the recorded finite pairs.", fields))
