@@ -1704,5 +1704,92 @@
     },
     "new_billable_model_api_calls": 0,
     "next_automation": "2026-11-24T21:42:13+08:00"
+  },
+  "automation_20261124_2142": {
+    "timezone": "Asia/Shanghai",
+    "previous_head": "46c0dec2eb02d234a97114de66a5eb23e40f95b2",
+    "live_code": "c753c74920a540e5c836692926ba5809b816f95b",
+    "live_source_sha256": "0436ebbed52054d27907f568e53487d92827f535e18764c9bf381d5a0a4668c8",
+    "subagent_model": "gpt-6.2-sol",
+    "developer_agents": 3,
+    "releases": {
+      "9fc1b00": {"purpose": "signed Matbench global extrema", "targeted_passed": 61, "subtests_passed": 55},
+      "feb94fe": {"purpose": "same-grant separately supplied HMDA archive", "targeted_passed": 49, "subtests_passed": 40},
+      "c753c74": {"purpose": "fold-scoped Matbench, exact match or partial report", "targeted_passed": 63, "subtests_passed": 65}
+    },
+    "full_regression": {
+      "commit": "c753c74920a540e5c836692926ba5809b816f95b",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 2458,
+      "skipped": 35,
+      "passed_subtests": 2386,
+      "warnings": 1,
+      "test_runs_directory_prepared": true,
+      "original_log_sha256": "b8d37b0c6abc348e0fd3d7076f0855e09b942239878233e435610aa24080b897"
+    },
+    "prior_full_attempt": {
+      "commit": "feb94fefd8e5140aa8e013d29b5f14ec1fbc0b84",
+      "failed": 113,
+      "passed": 2426,
+      "skipped": 34,
+      "affected_test_files": 5,
+      "test_setup_gap": "archive checkout omitted the empty runs directory required by synthetic fixtures",
+      "original_log_sha256": "d98abee6060b5f50ff4cfaf1c231ef2f8e4dc47e42088b03dfcf59b722ba0017",
+      "affected_files_retry_status": "passed",
+      "affected_files_retry_passed": 65,
+      "affected_files_retry_passed_subtests": 113,
+      "affected_files_retry_original_log_sha256": "6227d0fabae3c8be99250d0867701b74dcfeb5b61d91656313839142895c8b83"
+    },
+    "matbench_global": {
+      "held_out_rows": 312,
+      "underprediction_mpa": -1082.7703021752284,
+      "overprediction_mpa": 1142.9223293706248,
+      "underprediction_original": "/83",
+      "overprediction_original": "/542",
+      "tools_and_reads_each": [1, 1],
+      "fixed_overprediction_same_original_and_usage": true,
+      "independent_legacy_and_underprediction_sha256": "05c448735cb75ab6c92cb3b0f72f6520ffb52f121d1fac8e6fc6bf0563ac40b4",
+      "independent_overprediction_and_fixed_sha256": "4f556bf6869457c9af49c7a2eadcfbdb3207147802622af8e794cef3d33188d4"
+    },
+    "matbench_fold": {
+      "preregistered_native_cases_passed": 2,
+      "original_match_tools_and_reads": [1, 1],
+      "unresolved_original_tools_and_reads": [1, 0],
+      "same_request_cold_replay": true,
+      "redacted_review_sha256": "f7ae99de54b4a971e72101f1a14985a31c428dc3edd3611004046ecffa7d3a18",
+      "separate_waiting_browser_sha256": "201b80f19bbf2fc4f22f96b4eadbdc584ea6c473dd5754043d7624ba5cb93d02"
+    },
+    "hmda": {
+      "held_out_rows": 13481,
+      "native_score_summary_sha256": "9c4fc39b3ffcf14dbbac66725a3016501849ceeae6697de39fb071ab457203fa",
+      "first_stage_tools_and_reads": [1, 0],
+      "wrong_original_reads": 0,
+      "correct_original_additional_tools_and_reads": [0, 1],
+      "same_project_three_processes": true,
+      "cold_verification_sha256": "b37a06771df0cf4686b6d0325614a9363b93a63426d645cbfbec8dcbaa90a015",
+      "openhands_scripted_interface_archive_sha256": "990f730699ccc7896a09895d85b9582d4673d5caba1ee30ec4814f778b8e6ead",
+      "openhands_separate_custody_archive_sha256": "4003447b6808fccc7e6be3b720bc141c0e5e497574e13c2f99e9abbe03dcc1b1",
+      "separate_custody_cases": ["supported", "withheld"],
+      "same_model_live_comparison_run": false
+    },
+    "package": {
+      "wheel_sha256": "a2856479307f43978d4a089ef501bb6a7ce723fdf25ed45f63aaeccc28bbb7cd",
+      "runtime_context_sha256": "a7b9342369ca7af926d85e4d5a748671464c332666c9fc9b49b9c3c149cf1326",
+      "checked_packaged_source_paths": 257,
+      "clean_offline_install_and_same_id_replay_verified": true,
+      "checked_downloads_in_installed_workbench": 5,
+      "judge_zip_sha256": "dcc853190705e44b76eb834a088d7811c47ea402203916810f1de148ff24a684",
+      "judge_zip_payloads_verified": 15,
+      "judge_zip_local_http_verified": true
+    },
+    "installed_local_agentarts_sdk": {
+      "version": "0.1.8", "machine": "x86_64", "cold_processes": 2, "application_state_replayed": true,
+      "trial_consumption": 0, "platform_trace_verified": false,
+      "archive_sha256": "c7fa5de137bd0b1266d1967f8eb2b8064076c736be49f32d600886ee8b6a1159"
+    },
+    "new_billable_model_api_calls": 0,
+    "new_agentarts_platform_calls": 0,
+    "next_automation": "2026-11-25T00:42:13+08:00"
   }
 }
