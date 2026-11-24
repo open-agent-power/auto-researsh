@@ -508,6 +508,8 @@ unknown Controller 查询要求 `project_id` 和 `snapshot_ref` 各恰好一次�
 
 HMDA 在授权包含两轮与来源读取时，可从同一封存包提取已核验的 `validation.json`。工作台固定到该划分的档案 SHA-256，读回验证口径与选臂位置。声明其他资料库 SHA 会在启动前拒绝。 [原生评分与原件](project/workbuddy/p3-fairlearn-hmda-native-20261123.md)
 
+直接上传已核 HMDA 包的 API 客户端可在 `authorization` 传 `"require_separate_original": true`。起步时 `evidence` 为 `null`，预留一次原件读取和第二项行动，并授权 `research.source-selection`。工作台完成评分后，在原项目等待该划分的 `validation.json`，保留原额度与摘要。通过 `research-start-supply` 补交可核的原件和选区。其他划分或数据集的原件会因摘要不符在预检时被拒，读取额度仍可用。正确原件只增加一次读取，原评分保持。此模式核实同一封存划分的验证口径。本机拥有者仍可从复现输入读取已封存资料，盲测须另设受限执行入口。 [原件续作](#补交原件并继续原项目)
+
 | 字段 | 约束 |
 | --- | --- |
 | `request_id` 与 `question` | 原请求身份及 1–512 字的研究问题 |

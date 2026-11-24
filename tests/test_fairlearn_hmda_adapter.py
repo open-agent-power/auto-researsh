@@ -1,6 +1,7 @@
 import unittest
 
 from autoresearch import fairlearn_hmda_adapter as adapter
+from autoresearch import method_registry as methods, workbench_research_start as start
 from autoresearch.contracts import ResearchError, canonical, fingerprint
 
 
@@ -33,6 +34,24 @@ class FairlearnHmdaAdapterTests(unittest.TestCase):
         with self.assertRaises(ResearchError) as caught:
             adapter.load_source(canonical(packet).encode("utf-8"))
         self.assertEqual("INVALID_SOURCE", caught.exception.code)
+
+    def test_separate_original_requires_direct_hmda_and_leaves_the_source_for_later(self):
+        authorization = {"budget_ref": "fairlearn-archive", "allowed_methods": [adapter.TOOL_ID, methods.SOURCE],
+                         "max_actions": 2, "max_tool_calls": 1, "max_evidence_reads": 1,
+                         "require_separate_original": True}
+        body = {"evidence": None, "knowledge_scope": None, "authorization": authorization}
+        chosen = {"method_id": adapter.TOOL_ID}
+        grant = start.authorize(body, chosen)
+        resolved = start._hmda_followup(body, {}, grant)
+        self.assertIsNone(resolved["evidence"])
+        self.assertEqual(resolved["knowledge_scope"], {"document_id": None, "source_sha256": adapter.VALIDATION_SHA})
+        self.assertEqual(grant["max_evidence_reads"], 1)
+        with self.assertRaisesRegex(ResearchError, "exact fresh-project authorization fields"):
+            start.validate_grant(authorization)
+        with self.assertRaisesRegex(ResearchError, "authorized follow-up source read"):
+            start._hmda_followup(body, {}, {**grant, "max_evidence_reads": 0})
+        with self.assertRaisesRegex(ResearchError, "after the score"):
+            start._hmda_followup({**body, "evidence": {}}, {}, grant)
 
 
 if __name__ == "__main__":

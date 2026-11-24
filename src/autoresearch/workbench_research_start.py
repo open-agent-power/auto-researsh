@@ -31,6 +31,7 @@ ROUTES = {"tabular-quality-source-v1": tabular, matbench.SOURCE_SCHEMA: matbench
           M4_SCHEMA: m4}
 TOOLS = {jobshop.adapter.TOOL_ID, tabular.TOOL_ID, matbench.TOOL_ID, hmda.TOOL_ID, m4.TOOL_ID, grouped.TOOL_ID, registry.NUMERIC, registry.COMMON_NUMERIC, *registry.RIDGE, "data.prediction-negative-control", registry.SOURCE}
 READ_LIMIT = 8
+SEPARATE_ORIGINAL = "require_separate_original"
 
 
 class PreflightRejected(ResearchError):
@@ -80,10 +81,16 @@ def select_source(raw, expected_sha256, *, encoding=None):
     return selection, verified
 
 
-def validate_grant(grant):
+def validate_grant(grant, *, allow_separate_original=False):
     fields = {"budget_ref", "max_tool_calls", "max_evidence_reads", "max_actions", "allowed_methods"}
-    require(type(grant) is dict and fields <= set(grant) <= fields | {"max_fit_attempts", "resume_on_restart", "max_private_followup_lookups"}
-            and type(grant.get("resume_on_restart", False)) is bool and _int(grant.get("max_private_followup_lookups", 0), 0, 1), "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
+    optional = {"max_fit_attempts", "resume_on_restart", "max_private_followup_lookups"}
+    if allow_separate_original:
+        optional.add(SEPARATE_ORIGINAL)
+    require(type(grant) is dict and fields <= set(grant) <= fields | optional
+            and type(grant.get("resume_on_restart", False)) is bool
+            and type(grant.get(SEPARATE_ORIGINAL, False)) is bool
+            and _int(grant.get("max_private_followup_lookups", 0), 0, 1),
+            "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
     lineage, allowed = grant["budget_ref"], grant["allowed_methods"]
     require(type(lineage) is str and 1 <= len(lineage) <= 500 and lineage.strip() and "\x00" not in lineage
             and _int(grant["max_tool_calls"], 1, 8) and _int(grant["max_evidence_reads"], 0, READ_LIMIT)
@@ -95,9 +102,9 @@ def validate_grant(grant):
 
 def authorize(body, selected):
     grant = body["authorization"]
-    validate_grant(grant)
-    allowed = grant["allowed_methods"]
     method = selected["method_id"]
+    validate_grant(grant, allow_separate_original=method == hmda.TOOL_ID)
+    allowed = grant["allowed_methods"]
     require(method in allowed, "METHOD_NOT_AUTHORIZED", "The recipe supported by this packet requires its primary tool in the authorization.")
     require(body["evidence"] is None or (grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed),
             "METHOD_NOT_AUTHORIZED", "Attached evidence requires an authorized source read.")
@@ -119,6 +126,11 @@ def batch_body(body, intent):
 
 def _hmda_followup(body, verified, grant):
     evidence = body["evidence"]
+    separate = grant.get(SEPARATE_ORIGINAL, False)
+    if separate:
+        require(evidence is None, "INVALID_SOURCE_SELECTION", "Supply the archived HMDA validation record after the score.")
+        require(grant["max_actions"] > 1 and grant["max_evidence_reads"] > 0 and registry.SOURCE in grant["effective_methods"],
+                "METHOD_NOT_AUTHORIZED", "A separately supplied HMDA original requires an authorized follow-up source read.")
     sources = evidence.get("sources") if isinstance(evidence, dict) else None
     if isinstance(sources, list) and any(isinstance(source, dict) and source.get("id") == "uci-credit-historical" for source in sources):
         fairlearn.retained(body)
@@ -126,8 +138,8 @@ def _hmda_followup(body, verified, grant):
     scope = {"document_id": None, "source_sha256": hmda.VALIDATION_SHA}
     require(body["knowledge_scope"] is None or body["knowledge_scope"] == scope,
             "INVALID_SOURCE_SELECTION", "The HMDA holdout uses the archived validation record from its own split.")
-    evidence = body["evidence"]
-    if evidence is None and grant["max_actions"] > 1 and grant["max_evidence_reads"] > 0 and registry.SOURCE in grant["effective_methods"]:
+    if (not separate and evidence is None and grant["max_actions"] > 1
+            and grant["max_evidence_reads"] > 0 and registry.SOURCE in grant["effective_methods"]):
         evidence = {"sources": [{"id": "hmda-validation", "file_name": hmda.VALIDATION_FILE,
                                   "bytes_base64": verified["archive_base64"][hmda.VALIDATION_FILE],
                                   "url": hmda.STUDY_URL, "media_type": "text/plain",
@@ -422,6 +434,7 @@ def start(manager, body, digest, raw, prepared, *, identity, max_projects, adapt
     batch_id = "research-start-batch-" + digest[:32]
     mode = "fixed" if adaptive_request_id is not None else "adaptive"
     if library is not None:
+        require(SEPARATE_ORIGINAL not in grant, "INVALID_REQUEST", "The separate original authorization requires direct HMDA intake.")
         require(mode == "adaptive", "INVALID_REQUEST", "A library intake binds the original adaptive study.")
         library_start.validate_metadata(library, request_id=request_id, question=body["question"], selected=selected)
         library_start.check_original(body, library)
