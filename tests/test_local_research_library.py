@@ -129,6 +129,11 @@ class LocalResearchLibraryTests(unittest.TestCase):
             self.assertEqual((response.status, response.read()), (200, original))
         create = start_fixtures.fixtures.LocalWorkbenchHTTPTests.input_body(self)
         self.assertEqual(self.post("create", create)[0], 200)
+        overview = self.get("")[1]
+        self.assertNotIn(attachment.excerpt.decode().strip(), str(overview))
+        self.assertNotIn(self.body["question"], str(overview))
+        self.assertFalse(any(item["project_id"] == project.status()["id"] for item in overview["recipe_batches"]))
+        self.assertIn(project.status()["id"], {item["id"] for item in overview["projects"]})
         for path in paths:
             with self.subTest(path=path):
                 status, unavailable = self.get(path)

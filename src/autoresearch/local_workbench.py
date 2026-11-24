@@ -552,8 +552,34 @@ class LocalWorkbench:
 
     def describe(self):
         with self._connect(readonly=True) as con:
-            projects = [{"id": row["id"], "goal": row["goal"]} for row in con.execute("SELECT id,goal FROM projects ORDER BY rowid")]
             active = self._active(con)
+            # Keep an opaque selector so the local owner can reopen a private project.
+            hidden = {row[0].removeprefix("private-project:") for row in
+                      con.execute("SELECT key FROM metadata WHERE key GLOB 'private-project:*'")}
+            hidden.discard(active)
+            projects = [{"id": row["id"], "goal": "私密项目 " + row["id"][-8:] if row["id"] in hidden else row["goal"]}
+                        for row in con.execute("SELECT id,goal FROM projects ORDER BY rowid")]
+
+            def visible(record):
+                intent = record.get("intent") or {}
+                owner = (intent.get("project_id") or (record.get("body") or {}).get("project_id")
+                         or (record.get("result") or {}).get("project_id"))
+                if owner is None and (research_library.private_source(intent) is not None
+                                      or "project_private_csv" in (intent.get("selection") or {})):
+                    return False
+                return owner not in hidden
+
+            def recent_records(command):
+                rows = con.execute("SELECT id,digest,record FROM requests WHERE command=? ORDER BY rowid DESC", (command,))
+                recent = []
+                for row in rows:
+                    record = tabular._parse(row["record"].encode("utf-8"))
+                    if visible(record):
+                        recent.append((row, record))
+                        if len(recent) == 8:
+                            break
+                return recent
+
             pending = []
             active_plan_pending = 0
             active_staged_pending = 0
@@ -617,6 +643,8 @@ class LocalWorkbench:
                 if any(item["request_id"] == row["id"] for item in pending):
                     continue
                 record = tabular._parse(row["record"].encode("utf-8"))
+                if not visible(record):
+                    continue
                 if row["command"] == "export" and record.get("intent", {}).get("delivery_parent") is not None:
                     continue
                 quality_terminal = row["command"] in ("advance_tabular_quality_feedback", "advance_tabular_quality_feedback_v2") and record["status"] in ("completed", "failed", "waiting", "needs_review", "rejected")
@@ -636,11 +664,14 @@ class LocalWorkbench:
                         break
             batches, recipe_batches = [], []
             for command, collection in (("batch", batches), ("recipe_batch", recipe_batches)):
-                recent = list(con.execute("SELECT id,digest,record FROM requests WHERE command=? ORDER BY rowid DESC LIMIT 8", (command,)))
+                recent = recent_records(command)
                 if command == "recipe_batch" and active is not None:
-                    recent.extend(self._active_native_batch_history(con, active, {row["id"] for row in recent}))
-                for row in recent:
-                    record = tabular._parse(row["record"].encode("utf-8"))
+                    older = self._active_native_batch_history(con, active, {row["id"] for row, _ in recent})
+                    for row in older:
+                        record = tabular._parse(row["record"].encode("utf-8"))
+                        if visible(record):
+                            recent.append((row, record))
+                for row, record in recent:
                     self._check_batch_record(record, row["digest"])
                     item = {"request_id": row["id"], "project_id": record["body"]["project_id"],
                             "status": (record.get("result") or {}).get("status", record["status"]),
@@ -652,8 +683,7 @@ class LocalWorkbench:
                         item.update(research_start.batch_comparison_link(con, row["id"]))
                     collection.append(item)
             continuations = []
-            for row in con.execute("SELECT id,digest,record FROM requests WHERE command='continue' ORDER BY rowid DESC LIMIT 8"):
-                record = tabular._parse(row["record"].encode("utf-8"))
+            for row, record in recent_records("continue"):
                 self._check_continuation(record, row["digest"])
                 continuations.append(copy.deepcopy(record["result"]))
         result = {"schema_version": "local-research-workbench-v1", "active_project_id": active, "projects": projects,
