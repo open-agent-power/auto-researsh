@@ -35,6 +35,9 @@ const sourceNames: Record<string, string> = {
 const m4Encoding = "m4-hourly-gzip-base64-v1";
 const matbenchMethod = "materials.matbench-steels-published-score";
 const sourceMethod = "research.source-selection";
+const topicEntry = "@topic";
+const topicHint = "工作台按课题检索已核准的原件和配方。请授权本次研究需要的工具和原件读取。";
+const matbenchHint = "先复算 Matbench 钢材公开预测，再核查 Citrine v3 原件。工具调用和原件读取各至少 1 次，连续行动设为 2。保留五折评分和来源读取两项工具。";
 
 function field(label: string, control: HTMLElement, hint?: string): HTMLElement {
   const wrapper = el("label", "local-field"); wrapper.append(el("span", "local-label", label), control);
@@ -72,7 +75,7 @@ export function createLocalResearchStart(host: Host): {
   const source = el("input"); source.type = "file"; source.accept = ".json,application/json"; source.required = true;
   const entry = el("select"), libraryField = field("资料入口", entry), fileField = field("已登记格式的资料包", source);
   entry.setAttribute("aria-label", "资料入口");
-  const libraryHint = el("p", "", "先复算 Matbench 钢材公开预测，再核查 Citrine v3 原件。工具调用和原件读取各至少 1 次，连续行动设为 2。保留五折评分和来源读取两项工具。");
+  const libraryHint = el("p");
   libraryHint.id = "research-start-library-scope"; libraryHint.hidden = true;
   const sourceHint = el("p", "detail-note");
   const capTools = amount(2, 1), capReads = amount(1, 0), capActions = amount(2, 1);
@@ -126,16 +129,19 @@ export function createLocalResearchStart(host: Host): {
     const allowOriginalRetry = originalPending() && notFound && !!marker?.bodySha256;
     fields.disabled = busy || locked || pending() && !allowOriginalRetry;
     const fromLibrary = !!entry.value;
-    const matbenchLibrary = fromLibrary && Array.isArray(config.library_entries) && config.library_entries.map(object)
+    const byTopic = entry.value === topicEntry;
+    const matbenchLibrary = fromLibrary && !byTopic && Array.isArray(config.library_entries) && config.library_entries.map(object)
       .some(item => item.entry_id === entry.value && object(item.scope).dataset === "matbench_steels");
     const incompatibleGrant = matbenchLibrary && (!(capTools.valueAsNumber >= 1) || !(capReads.valueAsNumber >= 1)
       || capActions.valueAsNumber !== 2 || !chosen.has(matbenchMethod) || !chosen.has(sourceMethod));
-    libraryHint.hidden = !matbenchLibrary;
-    if (matbenchLibrary) entry.setAttribute("aria-describedby", libraryHint.id);
+    libraryHint.hidden = !byTopic && !matbenchLibrary;
+    libraryHint.textContent = matbenchLibrary ? matbenchHint : topicHint;
+    if (!libraryHint.hidden) entry.setAttribute("aria-describedby", libraryHint.id);
     else entry.removeAttribute("aria-describedby");
     source.required = !fromLibrary; fileField.hidden = sourceHint.hidden = more.hidden = fromLibrary;
-    for (const control of originalFields) { control.disabled = !original.files?.length; control.required = !control.disabled; }
-    for (const control of originalFields) if (fromLibrary) control.disabled = true;
+    source.disabled = original.disabled = knowledgeHash.disabled = fromLibrary;
+    const attached = !fromLibrary && !!original.files?.length;
+    for (const control of originalFields) { control.disabled = !attached; control.required = attached; }
     submit.disabled = fields.disabled || incompatibleGrant || !chosen.size || !question.value.trim() || !fromLibrary && !source.files?.length;
     submit.textContent = allowOriginalRetry ? "用原资料重试同一请求" : "授权并开始研究";
     check.hidden = !marker || terminal; check.disabled = busy || config.enabled !== true;
@@ -257,8 +263,17 @@ export function createLocalResearchStart(host: Host): {
       if (route === "research-start-library" && result.status === "waiting" && result.project_id === null) {
         store(null); notFound = false;
         const library = object(result.library);
-        status.textContent = library.code === "OKS_QUESTION_SCOPE_MISMATCH" ? "问题需要与这个资料入口的适用范围一致。"
-          : "未在指定资料入口找到可核验的原件与配方，可补齐资料后再提交。";
+        switch (library.code) {
+          case "OKS_NO_MATCH":
+            status.textContent = "知识库中没有与课题匹配的已核准条目。可调整课题或上传资料包。"; break;
+          case "OKS_ENTRY_AMBIGUOUS":
+            status.textContent = "课题匹配多个已核准条目。请缩小问题范围或选择一个具体资料入口。"; break;
+          case "OKS_QUESTION_SCOPE_MISMATCH":
+            status.textContent = "问题需要与这个资料入口的适用范围一致。"; break;
+          default:
+            status.textContent = body.entry_id ? "未在指定资料入口找到可核验的原件与配方，可补齐资料后再提交。"
+              : "知识库未能核验本次研究的原件与配方，可检查资料或上传资料包。";
+        }
         return;
       }
       if (["preparing", "incomplete", "interrupted", "needs_review"].includes(string(result.status))) await reconcile();
@@ -294,7 +309,8 @@ export function createLocalResearchStart(host: Host): {
     const submittedQuestion = question.value.trim(), knowledge = knowledgeHash.value.trim();
     busy = true; controls();
     try {
-      const body: Obj = entryId ? { request_id: id, question: submittedQuestion, entry_id: entryId, authorization }
+      const body: Obj = entryId ? { request_id: id, question: submittedQuestion,
+        ...(entryId === topicEntry ? {} : { entry_id: entryId }), authorization }
         : { request_id: id, question: submittedQuestion, source: await packet(file!), authorization, evidence: await attachment(),
           knowledge_scope: knowledge ? { source_sha256: knowledge, document_id: null } : null };
       const encoded = new TextEncoder().encode(JSON.stringify(body));
@@ -348,14 +364,17 @@ export function createLocalResearchStart(host: Host): {
     note.textContent = "工作台会核验资料并选择配方，按反馈继续。最多使用上方授权次数。";
     const entries = Array.isArray(config.library_entries) ? config.library_entries.map(object).filter(item => requestPattern.test(string(item.entry_id))) : [];
     const choices = entries.map(item => [string(item.entry_id), string(item.label) || string(item.entry_id)]);
-    libraryField.hidden = choices.length === 0;
+    const catalogAvailable = choices.length > 0;
+    libraryField.hidden = !catalogAvailable;
     if (libraryKey !== JSON.stringify(choices)) {
-      const previous = entry.value;
+      const previous = libraryKey ? entry.value : null;
+      const defaultEntry = catalogAvailable ? topicEntry : "";
+      const items = [...(catalogAvailable ? [[topicEntry, "按课题从知识库检索"], ...choices] : []), ["", "上传已登记格式的资料包"]];
       libraryKey = JSON.stringify(choices); entry.replaceChildren();
-      for (const [id, label] of [["", "上传已登记格式的资料包"], ...choices]) {
-        const option = el("option", "", label); option.value = id; entry.append(option);
+      for (const [id, label] of items) {
+        const option = el("option", "", label); option.value = id; option.defaultSelected = id === defaultEntry; entry.append(option);
       }
-      entry.value = choices.some(([id]) => id === previous) ? previous : "";
+      entry.value = previous !== null && items.some(([id]) => id === previous) ? previous : defaultEntry;
     }
     const methods = Array.isArray(config.allowed_methods) ? config.allowed_methods.filter((id): id is string => typeof id === "string") : [];
     if (optionsKey !== JSON.stringify(methods)) {

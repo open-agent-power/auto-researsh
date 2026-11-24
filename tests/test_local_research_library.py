@@ -102,6 +102,18 @@ class LocalResearchLibraryTests(unittest.TestCase):
         self.assertEqual((status, error["code"]), (409, "IDEMPOTENCY_CONFLICT"))
         self.assertEqual(self.catalog.calls, [(ENTRY, QUESTION)])
 
+    def test_topic_only_request_replays_the_frozen_automatic_selection(self):
+        body = {key: value for key, value in self.body.items() if key != "entry_id"}
+        resolved = self.catalog.resolve(entry_id=ENTRY, question=QUESTION)
+        with patch.object(self.catalog, "resolve", return_value=resolved) as lookup:
+            status, result = self.post("research-start-library", body)
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["library"]["entry_id"], ENTRY)
+            lookup.assert_called_once_with(question=QUESTION, allowed_entry_ids={ENTRY})
+        self.use_server(None)
+        self.assertEqual(self.post("research-start-library", body), (200, {**result, "replayed": True}))
+        self.assertEqual(self.start()[1]["code"], "IDEMPOTENCY_CONFLICT")
+
     def test_fixed_companion_uses_the_frozen_original_without_another_lookup(self):
         grant = {**self.body["authorization"], "max_tool_calls": 2,
                  "allowed_methods": [*self.body["authorization"]["allowed_methods"], "data.grouped-quality-profile"]}

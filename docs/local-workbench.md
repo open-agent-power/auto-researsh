@@ -493,7 +493,7 @@ Matbench 新项目和固定伴随项目会在受理前验证评分环境。`MATB
 
 ### 从核准的本机 OKS 资料库启动
 
-用 `--enable-local-actions`、`--research-catalog` 与 `--oks-executable` 启动主机后，用户可在工作台选择 `research_start.library_entries` 公布的资料入口。`POST /api/local-workbench/research-start-library` 接收 `request_id`、`question`、`entry_id`、`authorization`。项目沿用原生开始与恢复入口。已受理的原请求可在重启后恢复，资产和额度来自受理时保存的原件。 [资料库合同](project/workbuddy/p3-oks-native-library-20261123.md)
+用 `--enable-local-actions`、`--research-catalog` 与 `--oks-executable` 配置工作台后，总览默认提供「按课题从知识库检索」。`POST /api/local-workbench/research-start-library` 接收 `request_id`、`question` 和 `authorization`。系统先核对可用方法、预算与目录范围，再用课题检索本机 OKS。原资料及所需配方卡共同命中一个可用入口时，校验原件与卡片，沿原生研究入口执行。无匹配或多个入口均可用时，返回等待原因，项目尚未创建。用户也可显式传原有的 `entry_id` 限定资料，或切换到资料包上传。已受理的原请求保留其自动或显式选择方式、实际选中入口和原授权。重启后可用同一请求回读。主机配置目前包含经过审核的目录，普通上传仍保存在本机项目。 [资料库合同](project/workbuddy/p3-oks-native-library-20261123.md)
 
 Matbench 钢材入口的主机清单由 `scripts/run_oks_matbench_library.py provision` 生成，包含已核验评分包、完整 Citrine v3 原档、成分表和两张配方卡。启动时无需指定样本或原档行号。授权两轮后，首轮评分确定最大留出误差，再在同一个批次定位并读取原件。在准备命令中提供 `--with-govinfo-xml` 可把同样核验过的 GovInfo § 19.01 加入同一资料库。 [准备与启动命令](project/workbuddy/p3-oks-matbench-library-probe-20261123.md#在主机准备目录)
 

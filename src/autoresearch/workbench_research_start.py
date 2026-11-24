@@ -71,8 +71,7 @@ def select_source(raw, expected_sha256, *, encoding=None):
     return selection, verified
 
 
-def authorize(body, selected):
-    grant = body["authorization"]
+def validate_grant(grant):
     fields = {"budget_ref", "max_tool_calls", "max_evidence_reads", "max_actions", "allowed_methods"}
     require(type(grant) is dict and set(grant) == fields, "INVALID_REQUEST", "Use the exact fresh-project authorization fields.")
     lineage, allowed = grant["budget_ref"], grant["allowed_methods"]
@@ -82,6 +81,12 @@ def authorize(body, selected):
             and all(type(item) is str for item in allowed) and len(allowed) == len(set(allowed)),
             "INVALID_REQUEST", "Provide one bounded tool pool and cumulative budget for the fresh project.")
     require(set(allowed) <= TOOLS, "METHOD_NOT_SUPPORTED", "Use only reviewed fresh-start tools.")
+
+
+def authorize(body, selected):
+    grant = body["authorization"]
+    validate_grant(grant)
+    allowed = grant["allowed_methods"]
     method = selected["method_id"]
     require(method in allowed, "METHOD_NOT_AUTHORIZED", "The recipe supported by this packet requires its primary tool in the authorization.")
     require(body["evidence"] is None or (grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed),

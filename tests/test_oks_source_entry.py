@@ -1,5 +1,6 @@
 """Scope selection and output ceilings for the approved local OKS bridge."""
 
+from hashlib import sha256
 import os
 from pathlib import Path
 import sys
@@ -8,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from autoresearch.contracts import ResearchError
-from autoresearch.oks_source_entry import GovInfoEntry, _bounded_command, _check_scope, _matbench_scope
+from autoresearch.oks_source_entry import GovInfoEntry, LocalOKSSourceCatalog, RecipeCard, _bounded_command, _check_scope, _matbench_scope
 
 
 class OKSApprovedSourceTests(unittest.TestCase):
@@ -28,6 +29,36 @@ class OKSApprovedSourceTests(unittest.TestCase):
         self.assertFalse(_matbench_scope("What original describes the greatest Matbench glass error?"))
         self.assertFalse(_matbench_scope("Find the greatest Matbench steels error for mb-steels-101."))
         self.assertFalse(_matbench_scope("Find the average Matbench steels error."))
+        self.assertTrue(_matbench_scope("Matbench 钢材留出折中，屈服强度预测与实测相差最大的是哪个试样？"))
+        self.assertFalse(_matbench_scope("不要查 Matbench 钢材的最大误差。请找误差最小的试样。"))
+
+    @unittest.skipUnless(os.name == "posix", "Local OKS runs on the reviewed POSIX host.")
+    def test_automatic_selection_requires_one_matching_raw_and_recipe_set(self):
+        cards = tuple(RecipeCard(key, f"wiki/{key}.md", "a" * 64)
+                      for key in ("tabular-quality-audit", "cited-document-source-review"))
+        entry = GovInfoEntry(2025, 17, 1, "19.01", "archive.xml", "", "raw/section.md", "", "packet.json", "", cards)
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        launcher = root / "oks"
+        launcher.write_bytes(b"fixture")
+        with patch("autoresearch.oks_source_entry._bounded_command", return_value=b"oks 0.6.23"):
+            catalog = LocalOKSSourceCatalog(kb_root=root, executable=launcher, executable_sha256=sha256(b"fixture").hexdigest(),
+                                            entries={"original": entry, "alias": entry})
+        raw = {"schema_version": "recall-hit/v1", "channel": "episodic", "rank": 1, "uri": "oks://raw/section.md", "type": "raw"}
+        knowledge = [{"schema_version": "recall-hit/v1", "channel": "knowledge", "rank": i,
+                      "uri": "oks://" + card.wiki_path, "slug": card.recipe_id} for i, card in enumerate(cards, 1)]
+        question = "Is § 19.01 reserved?"
+        with patch.object(catalog, "_recall") as recall:
+            denied = catalog.resolve(question=question, allowed_entry_ids=set())
+            self.assertEqual((denied.receipt["code"], denied.receipt["lookup_count"]), ("METHOD_NOT_AUTHORIZED", 0))
+            recall.assert_not_called()
+        with patch.object(catalog, "_recall", return_value={"episodic": [raw], "knowledge": knowledge}) as recall:
+            result = catalog.resolve(question=question)
+            self.assertEqual((result.receipt["code"], result.receipt["lookup_count"]), ("OKS_ENTRY_AMBIGUOUS", 1))
+            recall.assert_called_once_with(question)
+        with patch.object(catalog, "_recall", return_value={"episodic": [raw], "knowledge": knowledge[:1]}):
+            result = catalog.resolve(question=question)
+            self.assertEqual(result.receipt["code"], "OKS_NO_MATCH")
+            self.assertIsNone(result.materials)
 
     @unittest.skipUnless(os.name == "posix", "Local OKS runs on the reviewed POSIX host.")
     def test_process_stdout_boundary_and_timeout(self):

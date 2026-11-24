@@ -1,6 +1,6 @@
 # AgentArts Auto Research
 
-研究者提供问题、资料入口和额度。工作台在已接入的资料和配方范围内执行分析，根据结果读取原件或做后续检查，将工具结果、出处、待补证据和用量留在同一项目。
+产品目标是让研究者输入课题和预算，可提交私密资料。系统摄取相关公开资料，按访问范围把资料和研究配方纳入知识库。Agent 经 OKS 召回后，自主制定计划、执行实验、根据结果继续推进，直至交付研究成果、证据与复现工件。 [产品纲领](docs/execution/pack-v2/00-charter/PRODUCT_CHARTER.md)
 
 本机已用同一份资料库分别完成 GovInfo 和 Matbench 两轮研究。Matbench 从公开预测计算最大误差，再定位 Citrine 原始归档。两臂同预算对照得到相同字段。AgentArts 中国站已有 GovInfo 两轮实跑，材料案例的平台调用和回流待验。 [双领域回执](docs/project/workbuddy/p4-multidomain-handoff-20261123.md) · [平台记录](docs/project/workbuddy/agentarts-title17-20261122.md) · [核心计划](docs/project/workbuddy/continuous-plan.md)
 

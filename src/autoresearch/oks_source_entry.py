@@ -120,9 +120,13 @@ def _check_scope(question, entry):
 
 
 def _matbench_scope(question):
+    # This reviewed scoring recipe only investigates the largest absolute error.
+    if re.search(r"最小|最少|平均|(?:不要|不查|排除|忽略)[^。？！；，,.;!?]{0,32}(?:最大|最远)|"
+                 r"\b(?:smallest|lowest|least|mean|average)\b|\b(?:not|ignore|exclude)\b[^.,;!?]{0,40}\b(?:greatest|largest|maximum|worst)\b", question, re.I):
+        return False
     return (re.search(r"\bmatbench[_ -](?:steels?\b|钢材)", question, re.I) is not None
-            and re.search(r"\b(?:maximum|largest|greatest|worst)\b|最大", question, re.I) is not None
-            and re.search(r"\berror\b|误差", question, re.I) is not None
+            and re.search(r"\b(?:maximum|largest|greatest|worst)\b|最大|最远", question, re.I) is not None
+            and re.search(r"\berror\b|误差|偏离|相差", question, re.I) is not None
             and re.search(r"\bmb-steels-[0-9]+\b", question, re.I) is None)
 
 
@@ -249,29 +253,56 @@ class LocalOKSSourceCatalog:
                 and quote.casefold() in raw_hit["snippet"].casefold(), "OKS_WRONG_SOURCE", "OKS Raw differs from the exact original heading.")
         return raw, quote
 
-    def resolve(self, *, entry_id, question):
-        identifier(entry_id, "entry_id")
+    def resolve(self, *, question, entry_id=None, allowed_entry_ids=None):
+        if entry_id is not None:
+            identifier(entry_id, "entry_id")
         require(type(question) is str and 1 <= len(question) <= 512 and question.strip() == question
                 and not any(ord(char) < 32 for char in question), "INVALID_REQUEST", "Provide one bounded research question.")
         receipt = {"schema_version": _SCHEMA, "entry_id": entry_id, "question": question,
                    "oks_version": OKS_VERSION, "lookup_limit_per_channel": RECALL_LIMIT, "lookup_count": 0}
-        entry = self.entries.get(entry_id)
-        if entry is None:
+        if entry_id is not None and entry_id not in self.entries:
             return Resolution({**receipt, "status": "waiting", "code": "OKS_ENTRY_UNKNOWN"})
-        is_matbench = isinstance(entry, MatbenchEntry)
-        if is_matbench:
+        entries = self.entries if entry_id is None else {entry_id: self.entries[entry_id]}
+        scoped = {}
+        for key, entry in entries.items():
+            is_matbench = isinstance(entry, MatbenchEntry)
+            in_scope = _matbench_scope(question) if is_matbench else _check_scope(question, entry)
+            if in_scope:
+                scoped[key] = entry
+            elif entry_id is not None:
+                detail = ({"schema_version": MATBENCH_SCHEMA, "required_dataset": matbench.SCOPE["dataset"]}
+                          if is_matbench else {"required_section": entry.section})
+                return Resolution({**receipt, **detail, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH"})
+        if not scoped:
+            return Resolution({**receipt, "status": "waiting", "code": "OKS_NO_MATCH"})
+        if allowed_entry_ids is not None:
+            scoped = {key: entry for key, entry in scoped.items() if key in allowed_entry_ids}
+            if not scoped:
+                return Resolution({**receipt, "status": "waiting", "code": "METHOD_NOT_AUTHORIZED"})
+        if entry_id is not None and isinstance(scoped[entry_id], MatbenchEntry):
             receipt["schema_version"] = MATBENCH_SCHEMA
-            if not _matbench_scope(question):
-                return Resolution({**receipt, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH",
-                                   "required_dataset": matbench.SCOPE["dataset"]})
-        elif not _check_scope(question, entry):
-            return Resolution({**receipt, "status": "waiting", "code": "OKS_QUESTION_SCOPE_MISMATCH",
-                               "required_section": entry.section})
         recall = None
         try:
             receipt["lookup_count"] = 1
             recall = self._recall(question)
-            return (self._resolved_matbench if is_matbench else self._resolved)(entry, receipt, recall)
+            if entry_id is None:
+                matches = []
+                for key, entry in scoped.items():
+                    path = entry.raw_reference_path if isinstance(entry, MatbenchEntry) else entry.raw_path
+                    if (any(_hit("episodic", hit, path) and hit.get("type") == "raw" for hit in recall["episodic"])
+                            and all(any(_hit("knowledge", hit, card.wiki_path) and hit.get("slug") == card.recipe_id
+                                        for hit in recall["knowledge"]) for card in entry.recipe_cards)):
+                        matches.append(key)
+                if len(matches) != 1:
+                    code = "OKS_ENTRY_AMBIGUOUS" if matches else "OKS_NO_MATCH"
+                    return Resolution({**receipt, "status": "waiting", "code": code}, raw_recall=recall)
+                entry_id = matches[0]
+            entry = scoped[entry_id]
+            receipt["entry_id"] = entry_id
+            if isinstance(entry, MatbenchEntry):
+                receipt["schema_version"] = MATBENCH_SCHEMA
+                return self._resolved_matbench(entry, receipt, recall)
+            return self._resolved(entry, receipt, recall)
         except ResearchError as error:
             return Resolution({**receipt, "status": "waiting", "code": error.code}, raw_recall=recall)
         except (OSError, ValueError, ElementTree.ParseError):

@@ -5,6 +5,7 @@ from binascii import Error as Base64Error
 from hashlib import sha256
 import re
 
+from . import method_registry as registry
 from . import matbench_citrine as citrine, matbench_steels_adapter as matbench, tabular_quality_adapter as tabular
 from .contracts import ResearchError, canonical, fingerprint, identifier
 from .oks_source_entry import MATBENCH_PACKET_LIMIT, MATBENCH_SCHEMA, MatbenchEntry, MatbenchOriginalAssets
@@ -40,9 +41,10 @@ def discover(catalog):
 
 
 def _request(body):
-    require(type(body) is dict and set(body) == FIELDS, "INVALID_REQUEST", "Use the exact research library request fields.")
+    require(type(body) is dict and set(body) in (FIELDS, FIELDS - {"entry_id"}), "INVALID_REQUEST", "Use the exact research library request fields.")
     identifier(body["request_id"])
-    identifier(body["entry_id"], "entry_id")
+    if "entry_id" in body:
+        identifier(body["entry_id"], "entry_id")
     question = body["question"]
     require(type(question) is str and 1 <= len(question) <= 512 and question.strip() == question
             and not any(ord(c) < 32 for c in question), "INVALID_REQUEST", "Provide one bounded research question.")
@@ -76,7 +78,9 @@ def validate_metadata(value, *, request_id, question, selected):
     _metadata_error(set(receipt) == {"schema_version", "entry_id", "question", "oks_version", "lookup_limit_per_channel",
                     "lookup_count", "status", "reviewed_recipes", "resolution_sha256"} | source_fields)
     _metadata_error(receipt["schema_version"] in {"local-oks-source-resolution-v1", MATBENCH_SCHEMA}
-                    and receipt["status"] == "ready" and receipt["entry_id"] == request["entry_id"] and receipt["question"] == question
+                    and receipt["status"] == "ready" and type(receipt["entry_id"]) is str
+                    and ("entry_id" not in request or receipt["entry_id"] == request["entry_id"])
+                    and receipt["question"] == question
                     and receipt["lookup_count"] == 1 and receipt["lookup_limit_per_channel"] == 4
                     and _sha(receipt["resolution_sha256"])
                     and fingerprint({key: item for key, item in receipt.items() if key != "resolution_sha256"}) == receipt["resolution_sha256"])
@@ -166,7 +170,7 @@ def check_original(body, metadata):
     _metadata_error(type(evidence) is dict and type(evidence.get("sources")) is list and len(evidence["sources"]) == 1
                     and type(evidence.get("selections")) is list and len(evidence["selections"]) == 1)
     source, selection = evidence["sources"][0], evidence["selections"][0]
-    _metadata_error(source.get("id") == selection.get("source_id") == request["entry_id"]
+    _metadata_error(source.get("id") == selection.get("source_id") == resolution["entry_id"]
                     and source.get("url") == original["archive_url"] and selection.get("locator") == original["locator"])
     value = source.get("bytes_base64")
     _metadata_error(type(value) is str and 0 < len(value) <= 80_000)
@@ -175,6 +179,12 @@ def check_original(body, metadata):
     except (Base64Error, ValueError):
         _metadata_error(False)
     _metadata_error(raw == (original["quote"] + "\n").encode("utf-8") and sha256(raw).hexdigest() == original["source_sha256"])
+
+
+def _entry_authorized(entry, grant):
+    is_matbench = isinstance(entry, MatbenchEntry)
+    method = matbench.TOOL_ID if is_matbench else tabular.TOOL_ID
+    return method in grant["allowed_methods"] and (not is_matbench or grant["max_actions"] == 2)
 
 
 def start(manager, body, *, catalog):
@@ -203,13 +213,23 @@ def start(manager, body, *, catalog):
         if catalog is None:
             raise native.PreflightRejected("RESEARCH_LIBRARY_DISABLED", "The host has not enabled a research library catalog.")
         try:
-            is_matbench = isinstance(catalog.entries.get(body["entry_id"]), MatbenchEntry)
-            native.authorize({"authorization": body["authorization"], "evidence": {}, "knowledge_scope": None},
-                             {"method_id": matbench.TOOL_ID if is_matbench else tabular.TOOL_ID})
-            if is_matbench:
-                require(body["authorization"]["max_actions"] == 2, "METHOD_NOT_AUTHORIZED",
-                        "This approved Matbench entry requires one score and one source action in the same grant.")
-            resolved = catalog.resolve(entry_id=body["entry_id"], question=body["question"])
+            grant = body["authorization"]
+            native.validate_grant(grant)
+            allowed = grant["allowed_methods"]
+            require(grant["max_evidence_reads"] > 0 and registry.SOURCE in allowed
+                    and (tabular.TOOL_ID in allowed or matbench.TOOL_ID in allowed), "METHOD_NOT_AUTHORIZED",
+                    "A library study requires an authorized primary method and source read.")
+
+            requested = body.get("entry_id")
+            if requested is None:
+                eligible = {key for key, entry in catalog.entries.items() if _entry_authorized(entry, grant)}
+                resolved = catalog.resolve(question=body["question"], allowed_entry_ids=eligible)
+                authorized = resolved.receipt.get("code") != "METHOD_NOT_AUTHORIZED"
+            else:
+                authorized = _entry_authorized(catalog.entries.get(requested), grant)
+            require(authorized, "METHOD_NOT_AUTHORIZED", "The matching entry needs its primary method and sufficient actions.")
+            if requested is not None:
+                resolved = catalog.resolve(entry_id=requested, question=body["question"])
         except ResearchError as error:
             raise native.PreflightRejected(error.code, str(error)) from error
         if resolved.materials is None:
