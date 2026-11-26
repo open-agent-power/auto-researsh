@@ -1,0 +1,28 @@
+# Run artifacts and local state
+/runs/
+/.autoresearch/
+/tmp/
+/.tmp/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Local credentials
+.env
+.env.*
+!.env.example
+/.secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Python environment and build artifacts
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+/build/
+/dist/
