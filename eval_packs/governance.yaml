@@ -1,0 +1,7 @@
+# eval_packs/governance.yaml（开跑前锁定，M4.3 只读加载并记入 governance_policy_sha256）
+schema_version: "auto-research.governance/v0.4"
+zero_regression_min: 1.00            # 既有测试零回归一票否决线
+max_infra_error_rate: 0.05           # 基础设施报错超过 5% 整批作废重跑
+min_repeats_per_task: 3              # 每题最小重复次数（计算 pass^3）
+min_independent_tasks_for_keep: 15   # 低于此独立题量强制标 inconclusive
+pareto_min_pass_at_1_gain: 0.05      # 效果维最小正向改进幅度

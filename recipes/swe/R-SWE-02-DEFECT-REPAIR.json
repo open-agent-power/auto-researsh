@@ -1,0 +1,64 @@
+{
+  "schema_version": "auto-research.recipe/v0.4",
+  "recipe_id": "R-SWE-02-DEFECT-REPAIR",
+  "version": "1.0.0",
+  "domain": "software-engineering",
+  "maturity": {
+    "evidence": "experimental",
+    "adaptation": "conditional"
+  },
+  "stages": [
+    "plan",
+    "build",
+    "verify_repair",
+    "review"
+  ],
+  "guardrails": {
+    "max_budget_usd": 0.5,
+    "max_total_steps": 24,
+    "max_unverified_diff_lines": 150,
+    "forbid_test_weakening": true,
+    "hide_eval_tests": true
+  },
+  "tunable_params": {
+    "task_granularity": "medium",
+    "oks_recall_top_k": 3,
+    "reset_after_failed_repairs": 2
+  },
+  "stage_skills": {
+    "plan": [
+      "code-locator",
+      "root-cause-analyzer"
+    ],
+    "build": [
+      "minimal-patch-editor"
+    ],
+    "verify_repair": [
+      "targeted-test-runner",
+      "error-reducer"
+    ],
+    "review": [
+      "blind-diff-reviewer"
+    ]
+  },
+  "feedback_branches": [
+    {
+      "branch_id": "FB-01-reset-on-stuck-repair",
+      "condition": {
+        "metric": "consecutive_failed_repairs",
+        "operator": "gte",
+        "threshold_ref": "tunable_params.reset_after_failed_repairs"
+      },
+      "action": "hard_reset_workspace_and_replan_with_error_summary"
+    },
+    {
+      "branch_id": "FB-02-scope-creep-escalate",
+      "condition": {
+        "metric": "owned_paths_violation_count",
+        "operator": "gte",
+        "threshold_value": 2
+      },
+      "action": "stop_and_escalate_to_human"
+    }
+  ]
+}

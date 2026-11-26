@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:v0.4:lineage-receipt",
+  "title": "Lineage Receipt",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "auto-research.lineage-receipt/v0.4"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "idempotency_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "repo_commit_sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "recipe_content_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "oks_snapshot_ref": {
+      "type": "string",
+      "pattern": "^(git:[a-f0-9]{40}|dir_sha256:[a-f0-9]{64})$"
+    },
+    "model_snapshot_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "isolation_mode": {
+      "enum": [
+        "subprocess_worktree",
+        "rootless_docker"
+      ]
+    },
+    "docker_image_digest": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "parent_run_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reconcile_status": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "run_id",
+    "idempotency_key",
+    "repo_commit_sha",
+    "recipe_content_sha256",
+    "oks_snapshot_ref",
+    "model_snapshot_id",
+    "isolation_mode",
+    "docker_image_digest"
+  ]
+}

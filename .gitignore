@@ -26,3 +26,10 @@ __pycache__/
 *.egg-info/
 /build/
 /dist/
+
+# Data that belongs outside the repository
+/kb_public/
+/kb_private/
+/drafts/
+sealed_holdout/
+hidden_tests.patch

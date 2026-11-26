@@ -7,6 +7,22 @@ name = "auto-research"
 version = "0.1.0"
 description = "A headless engine for reproducible research workflows"
 requires-python = ">=3.11"
+dependencies = [
+    "jsonschema==4.23.0",
+    "pydantic==2.13.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==8.3.4"]
+models = ["openai==2.37.0", "google-genai==1.75.0"]
+# OKS v0.6.23 was published from Git commit 300f507b6e5594f1a2d30d1307f23a249dca0d35.
+# OKS is independent and requires Python 3.12+.
+oks = [
+    "open-knowledge-studio==0.6.23; python_version >= '3.12'",
+]
+
+[project.scripts]
+ar-validate-contracts = "autoresearch._contracts:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

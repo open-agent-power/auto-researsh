@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:v0.4:oks-candidate",
+  "title": "OKS Candidate",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "auto-research.oks-candidate/v0.4"
+    },
+    "candidate_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "draft_path": {
+      "type": "string",
+      "minLength": 1
+    },
+    "failure_pattern": {
+      "type": "string",
+      "minLength": 1
+    },
+    "evidence_run_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "proposed_anti_pattern": {
+      "type": "string",
+      "minLength": 1
+    },
+    "overfit_check_passed": {
+      "type": "boolean"
+    },
+    "applicability_scope": {
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "object",
+            "array"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reviewer_signoff": {
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "object"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "candidate_id",
+    "draft_path",
+    "failure_pattern",
+    "evidence_run_ids",
+    "proposed_anti_pattern",
+    "overfit_check_passed"
+  ]
+}

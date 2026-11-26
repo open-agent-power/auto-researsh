@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:v0.4:task-trial",
+  "title": "Task Trial",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "auto-research.task-trial/v0.4"
+    },
+    "trial_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dataset_split": {
+      "enum": [
+        "smoke",
+        "dev",
+        "validation",
+        "sealed_holdout"
+      ]
+    },
+    "recipe_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "recipe_content_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "status": {
+      "enum": [
+        "passed",
+        "failed",
+        "patch_apply_failed",
+        "stop_gate_blocked",
+        "budget_exceeded",
+        "infra_error"
+      ]
+    },
+    "isolation_mode": {
+      "enum": [
+        "subprocess_worktree",
+        "rootless_docker"
+      ]
+    },
+    "patch_applied": {
+      "type": "boolean"
+    },
+    "patch_sha256": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "target_tests_passed": {
+      "type": "boolean"
+    },
+    "regression_tests_passed": {
+      "type": "boolean"
+    },
+    "tokens": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completion": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "prompt",
+        "completion"
+      ]
+    },
+    "cost_usd": {
+      "type": "number",
+      "minimum": 0
+    },
+    "wall_clock_s": {
+      "type": "number",
+      "minimum": 0
+    },
+    "repair_rounds": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "docker_image_digest": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "target_tests_summary": {
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "object"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "localization_precision": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "localization_recall": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "verifier_precision": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "trial_id",
+    "run_id",
+    "task_id",
+    "dataset_split",
+    "recipe_id",
+    "recipe_content_sha256",
+    "status",
+    "isolation_mode",
+    "patch_applied",
+    "patch_sha256",
+    "target_tests_passed",
+    "regression_tests_passed",
+    "tokens",
+    "cost_usd",
+    "wall_clock_s",
+    "repair_rounds"
+  ]
+}
