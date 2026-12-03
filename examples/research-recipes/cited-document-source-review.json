@@ -1,0 +1,18 @@
+{
+  "schema_version": "research-recipe-v1",
+  "id": "cited-document-source-review",
+  "version": 1,
+  "question": "引文的研究对象是否与原问题相符？如果缺少适用原文，先补证再核答案。",
+  "scope_match": {
+    "domain": "data",
+    "contract": "tabular-quality-v1"
+  },
+  "need": "next_check",
+  "ordered_methods": [
+    {
+      "method_id": "research.source-selection",
+      "evaluation_ref": "source-extraction-only-not-scientific-approval"
+    }
+  ],
+  "on_no_match": "wait"
+}

@@ -1,0 +1,149 @@
+{
+  "purpose": "Cross-volume development validation. Questions and paired confusable sources reviewed by one author before scoring. Fixed methods from the Title 17 comparison, no training on this volume.",
+  "source_url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-34/CFR-2025-title34-vol1.xml",
+  "source_sha256": "46accb8a1985bd86b4e05b5f647ecaec2070bc6b2ac29705e9137ea5afeee4fb",
+  "sections": 1200,
+  "primary": "MRR@10 against the specified direct source",
+  "secondary": "annotated wrong-scope source ahead of direct within the top 20, including when only the wrong source is present",
+  "arms": [
+    "section_bm25",
+    "section_rm3_always_retain",
+    "hierarchy_bm25"
+  ],
+  "questions": [
+    {
+      "id": "payroll-overpayment",
+      "query": "For Education Department employees who were overpaid their salary, how far in advance must they receive written notice before a payroll deduction?",
+      "direct": "§ 32.3",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 31.3",
+      "scope_note": "Program-debt salary offset has a different notice period."
+    },
+    {
+      "id": "garnishment-debt",
+      "query": "In an administrative wage garnishment hearing, which side must establish that the debt exists and how much is owed?",
+      "direct": "§ 34.14",
+      "paragraphs": [
+        1,
+        2,
+        3
+      ],
+      "wrong_scope": "§ 81.40",
+      "scope_note": "Grant disallowance proceedings allocate the burden for a different dispute."
+    },
+    {
+      "id": "award-to-state",
+      "query": "For a state-administered formula grant, what document does the Secretary issue to the State to tell it how much has been awarded?",
+      "direct": "§ 76.235",
+      "paragraphs": [
+        1,
+        2
+      ],
+      "wrong_scope": "§ 75.235",
+      "scope_note": "Direct grants have a notification rule with the same heading."
+    },
+    {
+      "id": "direct-evaluation",
+      "query": "When evaluating a direct grant, can the Secretary ask a grantee to pilot activities with a randomly selected subset of participants?",
+      "direct": "§ 75.591",
+      "paragraphs": [
+        1,
+        3
+      ],
+      "wrong_scope": "§ 76.591",
+      "scope_note": "The state-administered provision describes general cooperation."
+    },
+    {
+      "id": "waiver-state",
+      "query": "Under a state-administered formula grant, can an Education Department employee waive a program regulation simply by failing to enforce it?",
+      "direct": "§ 76.900",
+      "paragraphs": [
+        1,
+        2
+      ],
+      "wrong_scope": "§ 75.900",
+      "scope_note": "The direct grant part contains nearly identical text."
+    },
+    {
+      "id": "credit-enhancement",
+      "query": "Can a private nonprofit entity apply for the credit enhancement program for charter school facilities? Locate the eligibility rule.",
+      "direct": "§ 225.2",
+      "paragraphs": [
+        1,
+        3
+      ],
+      "wrong_scope": "§ 226.2",
+      "scope_note": "Only states are eligible for the separate facilities incentive program."
+    },
+    {
+      "id": "facilities-incentive",
+      "query": "For the State Charter School Facilities Incentive Program, where are applicants told the points available for criteria and competitive preferences?",
+      "direct": "§ 226.11",
+      "paragraphs": [
+        1,
+        2
+      ],
+      "wrong_scope": "§ 225.10",
+      "scope_note": "The credit enhancement program uses a different scoring rule."
+    },
+    {
+      "id": "equity-centers",
+      "query": "Which provision lists the Education Department General Administrative Regulations governing the Equity Assistance Center Program?",
+      "direct": "§ 270.6",
+      "paragraphs": [
+        1,
+        2,
+        3
+      ],
+      "wrong_scope": "§ 280.3",
+      "scope_note": "The similarly worded list belongs to the Magnet Schools Assistance Program."
+    },
+    {
+      "id": "enforcement-contact",
+      "query": "In a General Education Provisions Act enforcement case, may a participant talk to the administrative law judge about the merits without the other parties being given a chance to take part?",
+      "direct": "§ 81.10",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 101.113",
+      "scope_note": "Part 101 governs hearings under Title VI."
+    },
+    {
+      "id": "fraud-record",
+      "query": "In a Program Fraud Civil Remedies Act hearing, which rule identifies the papers and testimony forming the record for the Department head and says who can inspect or copy it?",
+      "direct": "§ 33.35",
+      "paragraphs": [
+        2,
+        3
+      ],
+      "wrong_scope": "§ 81.18",
+      "scope_note": "The other record is under General Education Provisions Act enforcement."
+    },
+    {
+      "id": "selection-test",
+      "query": "Under the prohibition on sex discrimination in education programs, what must be shown about an employment test that disproportionately excludes one sex?",
+      "direct": "§ 106.52",
+      "paragraphs": [
+        1,
+        2,
+        3
+      ],
+      "wrong_scope": "§ 104.13",
+      "scope_note": "The parallel employment criteria provision addresses disability."
+    },
+    {
+      "id": "state-subgrant-records",
+      "query": "For a state-administered grant, who must keep records showing the amount of grant or subgrant funds and how they were used?",
+      "direct": "§ 76.730",
+      "paragraphs": [
+        1,
+        2,
+        3
+      ],
+      "wrong_scope": "§ 75.730",
+      "scope_note": "The direct grant provision describes the grantee's records."
+    }
+  ]
+}

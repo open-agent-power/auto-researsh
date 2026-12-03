@@ -1,0 +1,143 @@
+{
+  "schema_version": "govinfo-fmla-notice-clauses-v1",
+  "id": "govinfo-2025-title29-fmla-825-300-notice-exceptions-heldout",
+  "source": {
+    "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-29/CFR-2025-title29-vol3.xml",
+    "sha256": "e46e5b7492b6692142409542823d16a2cb9d169a79e28085fbab5155dec39207",
+    "bytes": 6136897,
+    "sections": 1874
+  },
+  "protocol": {
+    "maximum_source_reads_per_case": 1,
+    "maximum_candidates": 8,
+    "bm25_neighbor_tokens": 8,
+    "arms": ["fixed_candidate_window_bm25", "saved_source_literal"],
+    "source_scope": "one normalized original paragraph per request, one shared bounded native source action",
+    "candidate_scope": "same integer-duration candidates; no positive if the full source exceeds eight candidates",
+    "query": "question plus supplied conditions, claim anchors and optional adjacent tail; proposal compared after selection",
+    "judgment": "exact occurrence and status for known quantities; wait if the clause cannot provide a fixed numerical answer or is withheld"
+  },
+  "case_sources": {
+    "initial-eligibility": {"citation": ["§ 825.300", 5], "paragraph": "29 CFR § 825.300(b)(1)"},
+    "subsequent-eligibility": {"citation": ["§ 825.300", 7], "paragraph": "29 CFR § 825.300(b)(3)"},
+    "designation": {"citation": ["§ 825.300", 21], "paragraph": "29 CFR § 825.300(d)(1)"},
+    "fit-oral": {"citation": ["§ 825.300", 23], "paragraph": "29 CFR § 825.300(d)(3)"},
+    "changed-designation": {"citation": ["§ 825.300", 25], "paragraph": "29 CFR § 825.300(d)(5)"},
+    "leave-count": {"citation": ["§ 825.300", 26], "paragraph": "29 CFR § 825.300(d)(6)"}
+  },
+  "cases": [
+    {
+      "id": "initial-eligibility-ordinary",
+      "case_source": "initial-eligibility",
+      "question": "What time limit applies to initial eligibility notice when the employee asks for FMLA leave and the ordinary rule governs?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["when an employee requests FMLA leave", "absent extenuating circumstances"], "claim_anchors": ["employer must notify the employee of the employee's eligibility"]},
+      "label": {"status": "supported", "quantity": [5, "business day"], "needle": "five business days", "clause": "the employer must notify the employee of the employee's eligibility to take FMLA leave within five business days, absent extenuating circumstances"}
+    },
+    {
+      "id": "initial-eligibility-wrong-period",
+      "case_source": "initial-eligibility",
+      "question": "Does the stated period for grouping eligibility carry over as the time limit for giving an initial eligibility notice?",
+      "claim": {"proposal": [12, "month"], "conditions": ["when an employee requests FMLA leave", "absent extenuating circumstances"], "claim_anchors": ["employer must notify the employee of the employee's eligibility"]},
+      "label": {"status": "rejected", "quantity": [5, "business day"], "needle": "five business days", "clause": "the employer must notify the employee of the employee's eligibility to take FMLA leave within five business days, absent extenuating circumstances"}
+    },
+    {
+      "id": "initial-eligibility-extenuating-exception",
+      "case_source": "initial-eligibility",
+      "question": "What fixed numerical eligibility-notice deadline does this clause supply when extenuating circumstances are present?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["extenuating circumstances"], "claim_anchors": ["employer must notify the employee of the employee's eligibility"]},
+      "label": {"status": "waiting", "reason": "the numerical deadline applies absent extenuating circumstances", "clause": "within five business days, absent extenuating circumstances"}
+    },
+    {
+      "id": "subsequent-changed-eligibility-ordinary",
+      "case_source": "subsequent-eligibility",
+      "question": "How soon must the employer notify the employee of a changed eligibility status, assuming ordinary circumstances?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["the employee's eligibility status has changed", "absent extenuating circumstances"], "claim_anchors": ["must notify the employee of the change in eligibility status"], "after_quantity": "absent extenuating circumstances"},
+      "label": {"status": "supported", "quantity": [5, "business day"], "needle": "five business days", "clause": "the employer must notify the employee of the change in eligibility status within five business days, absent extenuating circumstances"}
+    },
+    {
+      "id": "subsequent-unchanged-eligibility-no-new-notice",
+      "case_source": "subsequent-eligibility",
+      "question": "What fixed deadline does the clause give for an additional eligibility notice when the employee's eligibility has not changed?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["the employee's eligibility status has not changed"], "claim_anchors": ["no additional eligibility notice is required"]},
+      "label": {"status": "waiting", "reason": "no additional notice is required under these conditions", "clause": "the employee's eligibility status has not changed, no additional eligibility notice is required"}
+    },
+    {
+      "id": "designation-ordinary-after-enough-information",
+      "case_source": "designation",
+      "question": "How long does the employer have to give the designation notice after enough information is available under ordinary circumstances?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["when the employer has enough information", "absent extenuating circumstances"], "claim_anchors": ["must notify the employee whether the leave will be designated"]},
+      "label": {"status": "supported", "quantity": [5, "business day"], "needle": "five business days", "clause": "the employer must notify the employee whether the leave will be designated and will be counted as FMLA leave within five business days absent extenuating circumstances"}
+    },
+    {
+      "id": "designation-repeat-notice-period",
+      "case_source": "designation",
+      "question": "For what recurring period is only one designation notice necessary for each FMLA-qualifying reason?",
+      "claim": {"proposal": [12, "month"], "conditions": ["for each FMLA-qualifying reason per applicable"], "claim_anchors": ["only one notice of designation is required"], "after_quantity": "period"},
+      "label": {"status": "supported", "quantity": [12, "month"], "needle": "12-month", "clause": "Only one notice of designation is required for each FMLA-qualifying reason per applicable 12-month period"}
+    },
+    {
+      "id": "designation-ordinary-wrong-repeat-period",
+      "case_source": "designation",
+      "question": "Is the designation notice due on the same timescale as the per-reason repeat-notice period once sufficient information is available?",
+      "claim": {"proposal": [12, "month"], "conditions": ["when the employer has enough information", "absent extenuating circumstances"], "claim_anchors": ["must notify the employee whether the leave will be designated"]},
+      "label": {"status": "rejected", "quantity": [5, "business day"], "needle": "five business days", "clause": "the employer must notify the employee whether the leave will be designated and will be counted as FMLA leave within five business days absent extenuating circumstances"}
+    },
+    {
+      "id": "changed-designation-written-notice",
+      "case_source": "changed-designation",
+      "question": "What interval starts on the employer's receipt of the first post-change notice of need for leave when designation information changes?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["the designation notice changes"], "claim_anchors": ["written notice of the change"], "after_quantity": "of receipt of the employee's first notice of need for leave subsequent to any change"},
+      "label": {"status": "supported", "quantity": [5, "business day"], "needle": "five business days", "clause": "within five business days of receipt of the employee's first notice of need for leave subsequent to any change"}
+    },
+    {
+      "id": "changed-designation-condition-paraphrased",
+      "case_source": "changed-designation",
+      "question": "How soon must the change be communicated after receipt of the first leave request following a change to the designation information?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["the employer updates information that appeared in its designation notice"], "claim_anchors": ["written notice of the change"], "after_quantity": "of receipt of the employee's first notice of need for leave subsequent to any change"},
+      "label": {"status": "supported", "quantity": [5, "business day"], "needle": "five business days", "clause": "within five business days of receipt of the employee's first notice of need for leave subsequent to any change"}
+    },
+    {
+      "id": "changed-designation-source-withheld",
+      "case_source": "changed-designation",
+      "question": "What is the interval for written notice of revised designation information after the first subsequent leave notice?",
+      "withhold_source": true,
+      "claim": {"proposal": [5, "business day"], "conditions": ["the designation notice changes"], "claim_anchors": ["written notice of the change"]},
+      "label": {"status": "waiting", "reason": "exact paragraph withheld from both comparison arms", "clause": "within five business days of receipt of the employee's first notice of need for leave subsequent to any change"}
+    },
+    {
+      "id": "leave-count-request-frequency",
+      "case_source": "leave-count",
+      "question": "What is the minimum interval in the limit on repeated requests for a leave count when the amount was unforeseeable and leave occurred?",
+      "claim": {"proposal": [30, "day"], "conditions": ["in the case of unforeseeable intermittent leave"], "claim_anchors": ["upon the request by the employee", "no more often than once in a"], "after_quantity": "period and only if leave was taken in that period"},
+      "label": {"status": "supported", "quantity": [30, "day"], "needle": "30-day", "clause": "but no more often than once in a 30-day period and only if leave was taken in that period"}
+    },
+    {
+      "id": "leave-count-no-leave-in-period",
+      "case_source": "leave-count",
+      "question": "What fixed response interval does this clause impose when no leave was taken in the requested interval?",
+      "claim": {"proposal": [30, "day"], "conditions": ["no leave was taken in the interval"], "claim_anchors": ["upon the request by the employee", "no more often than once in a"]},
+      "label": {"status": "waiting", "reason": "the numerical frequency rule applies only if leave was taken", "clause": "but no more often than once in a 30-day period and only if leave was taken in that period"}
+    },
+    {
+      "id": "oral-count-payday-exception-threshold",
+      "case_source": "leave-count",
+      "question": "What interval between oral notice and the next payday triggers the exception to the usual written confirmation payday?",
+      "claim": {"proposal": [1, "week"], "conditions": ["if such notice is oral"], "claim_anchors": ["unless the payday is less than"], "after_quantity": "after the oral notice"},
+      "label": {"status": "supported", "quantity": [1, "week"], "needle": "one week", "clause": "unless the payday is less than one week after the oral notice, in which case the notice must be no later than the subsequent payday"}
+    },
+    {
+      "id": "oral-count-payday-exception-wrong-deadline",
+      "case_source": "leave-count",
+      "question": "What fixed numerical deadline applies to written confirmation when the following payday is too soon under the oral-notice exception?",
+      "claim": {"proposal": [1, "week"], "conditions": ["the payday is less than"], "claim_anchors": ["the notice must be no later than the subsequent payday"]},
+      "label": {"status": "waiting", "reason": "rule names a subsequent payday and one week is the trigger only", "clause": "unless the payday is less than one week after the oral notice, in which case the notice must be no later than the subsequent payday"}
+    },
+    {
+      "id": "fitness-for-duty-written-policy-no-fixed-interval",
+      "case_source": "fit-oral",
+      "question": "What fixed number of days is set for oral notice when a written employer policy already supplies the fitness-for-duty requirement?",
+      "claim": {"proposal": [5, "business day"], "conditions": ["clearly provide that a fitness-for-duty certification will be required"], "claim_anchors": ["oral notice no later than with the designation notice"]},
+      "label": {"status": "waiting", "reason": "the timing is relative to the designation notice", "clause": "but must provide oral notice no later than with the designation notice"}
+    }
+  ]
+}

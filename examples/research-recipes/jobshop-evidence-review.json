@@ -1,0 +1,12 @@
+{
+  "schema_version": "research-recipe-v1",
+  "id": "jobshop-evidence-review",
+  "version": 2,
+  "question": "机器可用时刻变化后，原排程还能继续使用吗？",
+  "scope_match": {"domain": "data", "contract": "tabular-quality-v1"},
+  "need": "next_check",
+  "ordered_methods": [
+    {"method_id": "research.source-selection", "evaluation_ref": "source-extraction-only-not-scientific-approval"}
+  ],
+  "on_no_match": "wait"
+}

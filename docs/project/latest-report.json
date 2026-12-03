@@ -1,0 +1,1795 @@
+{
+  "cloud_active_20261123_evening": {
+    "schema_version": "project-progress-report-v2",
+    "timezone": "Asia/Shanghai",
+    "start_time": "2026-11-23T21:44:05+08:00",
+    "checkpoint_time": "2026-11-24T00:44:06+08:00",
+    "next_alignment": null,
+    "status": "aligned_local_acceptance_complete_cloud_and_source_dependencies_open",
+    "base_commit": "a53f59c2f633bee788e20a6cd1c98638ac1f8adc",
+    "verified_browser_source": "7e6131ca9a88ad2bb34b4a4cb6ff675952865e09",
+    "run_root": "runs/continuous-20261123-second",
+    "matbench": {
+      "browser_report": "runs/continuous-20261123-second/deferred-matbench-browser-final/verification.json",
+      "browser_report_sha256": "8418f75a432d1faf4013d780fa83f52feae6465b153b74076242228b62f74954",
+      "cold_browser_resume_report": "runs/continuous-20261123-second/deferred-matbench-cold-browser/verification.json",
+      "video_path": "runs/continuous-20261123-second/deferred-matbench-browser-final/matbench-library-workbench.mp4",
+      "video_sha256": "787ae48c343f75f45c9f61769a668725c744228ab2aa4f406c8f82fedd801ff4",
+      "video_duration_seconds": 19.25,
+      "cases": 312,
+      "scores_verified": 20,
+      "largest_abs_error_mpa": 1142.922,
+      "largest_error_row": "mb-steels-101",
+      "original_record": "/542",
+      "original_locator_lines": "51047-51141",
+      "temperature_value_c": 816,
+      "yield_strength_mpa": 1233.3,
+      "unresolved": [
+        "temperature_stage",
+        "specimen_identity"
+      ],
+      "shared_library_lookups": 1,
+      "per_arm_usage": {
+        "local_tool_calls": 1,
+        "evidence_reads": 1
+      },
+      "crash_recovery_added": {
+        "local_tool_calls": 0,
+        "evidence_reads": 1
+      },
+      "latest_paired_readback": "runs/continuous-20261123-second/p4-final-readback-video/verification.json",
+      "latest_paired_readback_video": "runs/continuous-20261123-second/p4-final-readback-video/matbench-saved-study-readback.mp4",
+      "agentarts_local_code_node_diagnostic": "runs/continuous-20261123-second/agentarts-diagnostic-101/verification.json",
+      "agentarts_operator_input_bundle": "runs/continuous-20261123-second/agentarts-101-operator-pack/agentarts-matbench-101-operator-input.zip"
+    },
+    "verification": {
+      "p2_gates_passed": 11,
+      "python_targeted_source": "c1d8991",
+      "python_targeted_passed": 37,
+      "python_targeted_skipped": 9,
+      "python_targeted_subtests_passed": 3,
+      "frontend_test_files_passed": 5,
+      "normalized_full_status": "finished_with_inherited_failures",
+      "normalized_full": {
+        "exact_source_commit": "eb3351e792c1e0d355572e9f0e6f03f435525d07",
+        "published_software_commit": "7c36baa89a09ada906e4fea6203c747edd1bee2b",
+        "same_python_product_blob_and_mode_count": 217,
+        "preserved_baseline_source_commit": "a53f59c2f633bee788e20a6cd1c98638ac1f8adc",
+        "passed": 2290,
+        "failed": 14,
+        "skipped": 30,
+        "passed_subtests": 2113,
+        "same_failure_entries": 14,
+        "new_failure_entries": [],
+        "removed_failure_entries": [],
+        "matrix": "runs/continuous-20261123-second/full-regression-comparison/observed-matrix.json",
+        "independent_review": "runs/continuous-20261123-second/full-regression-comparison/independent-eb3351e.json",
+        "archive": "runs/continuous-20261123-second/final-source-full-eb3351e"
+      },
+      "focused_after_full": {
+        "released_package_source_changed": false,
+        "integrated_source_commit": "17e898a69af6a85fd5518dd8235cc614ad5abe74",
+        "standalone_cli_source": "936a1f0239d2935c93e9be46331929c1c56c1e97",
+        "test_only_source": "17e898a",
+        "integrated_passed": 39,
+        "integrated_passed_subtests": 63,
+        "integrated_log": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/focused-integrated-final/pytest.log",
+          "sha256": "e9ae6697380d9c67297fc2590a6c188616659a45249d4f5ff33060291fc467bb"
+        },
+        "earlier_matrix_failures_addressed_in_focused_run": {
+          "cli_recovery": [
+            "FAILED tests/test_experience_pair.py::ExperiencePairTests::test_pair_and_cli_preserve_native_prompts_all_other_values_and_source_bytes",
+            "SUBFAILED(change='project') tests/test_experience_pair.py::ExperiencePairTests::test_snapshot_or_host_change_during_publication_stops_and_retains_artifacts",
+            "SUBFAILED(change='host') tests/test_experience_pair.py::ExperiencePairTests::test_snapshot_or_host_change_during_publication_stops_and_retains_artifacts",
+            "FAILED tests/test_experience_pair.py::ExperiencePairTests::test_verifier_rejects_changed_raw_bytes_even_when_json_values_are_identical"
+          ],
+          "expectations_only": [
+            "FAILED tests/test_local_host_model_http.py::LocalHostModelHTTPTests::test_default_disabled_origin_active_and_host_path_gates_precede_dispatch",
+            "FAILED tests/test_method_budget_costs.py::SourceBudgetCostTests::test_missing_materials_stay_blocked_and_unknown_source_keeps_reservation",
+            "FAILED tests/test_project_multi_method.py::ProjectMultiMethodTests::test_unknown_followup_blocks_new_work_and_allowance_change"
+          ]
+        },
+        "unretested_full_after_focused_patch": [
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_audit_receipt_interruption_resumes_original_action_ids",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_changed_case_between_primary_and_decision_cannot_dispatch",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_different_rules_measure_both_final_arms",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_partial_shadow_publication_cannot_dispatch",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_state_drift_after_anchor_cannot_accept_conditional",
+          "FAILED tests/test_boolq_case_comparison_study.py::BoolQPolicyTests::test_synthetic_native_lifecycle_with_fixed_history",
+          "FAILED tests/test_unchanged_recall_mrr_loss.py::UnchangedRecallLossTests::test_verified_source_loader_ignores_valid_but_forged_pyc"
+        ],
+        "remaining_historical_bundle_references": 6,
+        "remaining_harness_prefix_couplings": 1,
+        "harness_probe": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/independent-harness-cache-prefix.json",
+          "sha256": "7ed3855b4e165420bbcd3b5090515bf04730887fbc259d074144f9d190c908dd"
+        },
+        "independent_cli_log": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/focused-experience-cli.log",
+          "sha256": "96727e05d742f4766de90c2040a256ff1314edc1c9149bd57e6d78c9c18934cb"
+        },
+        "independent_host_before": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/isolated-host-contract/before.log",
+          "sha256": "468d222e79270f5685a22d2d2f7bdc9b39df712ee163463020d2bc5064bf3e87"
+        },
+        "independent_host_after": {
+          "path": "runs/continuous-20261123-second/full-regression-comparison/isolated-host-contract/after.log",
+          "sha256": "fe4da531b2a73ad81ceeb74992c44d597b5a8382b12915ede021d482c5dee666"
+        }
+      }
+    },
+    "new_paid_model_or_api_calls": 0,
+    "historical_cash_settlement": "unknown",
+    "next": "In the existing verified AgentArts China workspace in cn-southwest-2, confirm available authorized usage and run the separate mb-steels-101 draft for two rounds. Capture original Trace, raw node output and resource usage before evaluating the platform-native response intake.",
+    "blocked": [
+      "verified AgentArts China session, authorized remaining usage, live material Trace and native platform intake",
+      "native ARM64 build and deployment runner",
+      "official Word template bytes and team member handoff, fields and photo",
+      "publisher specimen crosswalk and matched experiment header or procedure",
+      "historical author stages, Windows artifacts and budget ledger"
+    ],
+    "final_runtime_source": "7c36baa89a09ada906e4fea6203c747edd1bee2b",
+    "evidence_index": "runs/continuous-20261123-second/release-evidence-index.json",
+    "alignment": {
+      "aligned_at": "2026-11-24T00:44:06+08:00",
+      "due_at": "2026-11-24T00:44:05+08:00",
+      "last_lease_takeover": "2026-11-23T22:55:17+08:00",
+      "lease_takeover_scope": "same owner re-claimed after expiry; no competing owner observed in the accessible lease journal",
+      "previous_scheduled_automation": "paused",
+      "p2_gate": "PASS (11/11)",
+      "historical_w05_draft_gate": "DRAFT_NEEDS_PLAN",
+      "g5_pin": "PINS_MATCH_LIVE_BYTES",
+      "round_receipt": "runs/continuous-20261123-second/round-align-0044.json"
+    }
+  },
+  "cloud_continuation_20261123": {
+    "schema_version": "project-progress-report-v2",
+    "timezone": "Asia/Shanghai",
+    "start_time": "2026-11-23T18:42:13+08:00",
+    "status": "cloud_checkpoint_completed_with_open_evidence_requirements",
+    "base_commit": "75b1048bd7d9b2eb45cfd2947d28cc669b6d4148",
+    "completed": [
+      "P0 verified the current checkout, dependencies and cooperative lease",
+      "P1 reran both pinned M4 submissions directly and natively, and ran original BEIR Elasticsearch evaluation",
+      "P2 restored ten call records, verified eight minimum examples and kept two partial",
+      "P3 verified bounded native Matbench and actual OKS workbench runs, original-request resume and a same-budget comparison",
+      "P3 ran independent Fairlearn HMDA, FCC Title 47 and a pinned GPT Researcher applicability failure audit",
+      "P4 verified a clean wheel install, original artifacts, four-page PDF and a local browser recording"
+    ],
+    "open_tasks": [
+      {
+        "stage": "P2",
+        "task": "data-to-paper complete historical B1 run",
+        "blocker": "Original model, citation and publication replay artifacts are absent from public sources."
+      },
+      {
+        "stage": "P2",
+        "task": "Agent Laboratory complete original MATH YAML",
+        "blocker": "No original stage replies/recording or authorized original hosted-model runtime in the new cloud."
+      },
+      {
+        "stage": "P3",
+        "task": "AgentArts live materials workflow, remote OKS and platform-native response intake",
+        "blocker": "No verified AgentArts browser session or current platform usage ledger."
+      },
+      {
+        "stage": "P4",
+        "task": "Original platform video, control receipts and team submission materials",
+        "blocker": "The historical outputs are absent from the cloud checkout."
+      }
+    ],
+    "verification": {
+      "focused_python": {
+        "passed": 46,
+        "subtests_passed": 98
+      },
+      "frontend_tests": {
+        "passed": 5
+      },
+      "browser_viewports": [
+        "1440x900",
+        "390x844"
+      ],
+      "isolated_full_baseline": {
+        "passed": 2205,
+        "failed": 127,
+        "skipped": 21,
+        "subtests_passed": 2025
+      },
+      "isolated_full_integration": {
+        "status": "finished",
+        "source_commit": "ff47d05",
+        "passed": 2212,
+        "failed": 128,
+        "skipped": 21,
+        "subtests_passed": 2027,
+        "shared_failure_entries": 127,
+        "integration_only_socket_timeout": 1,
+        "isolated_timeout_rechecks": {
+          "baseline": 3,
+          "integration": 3,
+          "current": 3,
+          "passed": 9
+        }
+      }
+    },
+    "evidence_index": "docs/project/workbuddy/cloud-continuation-20261123.md",
+    "run_root": "runs/continuous-20261123",
+    "next_alignment": "2026-11-23T21:42:13+08:00",
+    "scheduled_execution": null,
+    "new_paid_model_calls": 0,
+    "historical_cash_settlement": "unknown",
+    "end_time": "2026-11-23T19:44:47+08:00",
+    "p2": {
+      "call_records_available": 10,
+      "verified_minimum_examples": 8,
+      "partial_examples": [
+        "data-to-paper social_network",
+        "Agent Laboratory YAML"
+      ]
+    },
+    "local_workbench_service": "http://127.0.0.1:18797/#/research?focus=recipe-batch",
+    "active_research_execution": false
+  },
+  "schema_version": "project-progress-report-v2",
+  "timezone": "Asia/Shanghai",
+  "start_time": "2026-11-16T10:43:55+08:00",
+  "end_time": "2026-11-16T10:53:11+08:00",
+  "status": "S139_reviewed_incomplete_platform_filter_unresolved",
+  "base_commit": "63496eb3b869c34ee356fff887f046365a4e3aba",
+  "source_freeze_sha256": "2400df6fa2129e6897864fbd5eddec65e8e115b9635fc8f003897ed6494df19f",
+  "core_identity": "d1cfdd6d686efdce39807ae8c9e0b41f5acf28c238b8e97bf412ea1b36d9e81a",
+  "completed": [
+    "S082 preregistration and read-only authentication completed and independently reviewed",
+    "Author new quality tests 16/16, root related regression 50/50, independent 31+35 synthetic checks passed",
+    "Bike original Project and manager SQLite SHA unchanged",
+    "S083 opt-in native Controller quality feedback route independently reviewed, 17 synthetic policy tests; original nonterminal request not redispatched",
+    "S083 explicit verified-quality Controller route completed and reviewed",
+    "S084 LocalWorkbench registration/feedback/advance and transaction-bound manager ownership completed and reviewed",
+    "S085 Project opt-in structured quality action reference and direct successor plan verified; old policy waits and Workbench rejects the new field",
+    "S086 explicit Controller v2 authenticates actual latest structured quality plan and routes bounded candidate, independently reviewed",
+    "S087 structured quality plan and Controller v2 integrated with LocalWorkbench/HTTP; independently reviewed with transaction-bound manager ownership",
+    "S088 verified five actual SIGKILL cut points with original-ID recovery in isolated synthetic projects",
+    "Reviewed Meta Ax fd8a67a524b063b2615815c638af2c94b034f476 MIT source without installing or running it",
+    "S089 fixed reachable unknown controller parent hole; original-ID recovery preserved, new IDs blocked",
+    "S090 blocked new Project operations with unknown controller parent and allowed safe read-only selection/report of recovered child",
+    "S091 exposed bounded unknown parent identities without request bodies",
+    "S092 safely exposed that specific GET in restricted read-only host using immutable SQLite and sidecar checks",
+    "S093 legal manager feedback/core selection no longer falsely classified as integrity failure; current-reader semantic match remains partial",
+    "Research baseline updated for completed Bike study and independently reviewed",
+    "S094 explicit Host adoption retains model proposal text while host attaches authenticated quality reference; synthetic validation only",
+    "S095 pre-existing Workbench same-ID conflict priority fixed, pending/active safety retained, independently reviewed",
+    "S096 actual SIGKILL at two Host/Project cut points, author and independent reviewer 2/2, no additional real model/API or study",
+    "S097 Host quality adoption integrated into Workbench with manager→Host→Project intent and transaction claim; synthetic author/independent verification",
+    "S098 four manager→Host→Project fixed cut points independently verified with actual SIGKILL and original-ID recovery, isolated synthetic project",
+    "S099 explicitly supplies original registered quality conditions and reader outcome in frozen Host plan context; independent 38/38 and final related 71/71 synthetic checks; no real model or research",
+    "S100 Python opt-in strictly binds frozen registered quality material, original reply citation, quality ref and adopted plan; 54 independent, 63 related synthetic checks",
+    "S101 strict supplied quality plan adoption connected to Workbench/HTTP with manager→Host v4→Project claim; synthetic 36 independent and 65 related checks",
+    "S102 four strict three-layer fixed windows independently verified using actual SIGKILL and distinct recovery PIDs; synthetic 4/4 each",
+    "S103 existing Workbench fact check compares explicitly mapped original response span with frozen registered quality feedback; final author/independent 50/50 and additional independent 20/20 synthetic checks",
+    "S104 workbench UI quality fact checks over previously supplied frozen materials; independent actual Chromium/HTTP and 23 related synthetic checks",
+    "S105 quality registration selector and read-only preview in Workbench plan UI; independent dual-project Chromium/HTTP and 36 Python synthetic tests",
+    "S106 Workbench strict supplied-quality adoption and resume-only endpoint independently validated in actual Chromium and synthetic Project; missing original manager intent cannot be accepted",
+    "S106 strict quality adoption UI with resume-only original intent; independently verified synthetic browser/HTTP",
+    "S107 same-project synthetic UI: original quality preview, direct Host manual response, fact check, strict adoption, report and original-ID replay independently verified via Chromium/HTTP",
+    "S108 published fixed protocol/reader before real input, computed S065/S067 saved validation subgroup and independently recomputed Decimal; original states and budgets unchanged",
+    "S109 versioned S108 posthoc binding-only Memory type with Native Project/selection/plan/report and display; independent 29+27 synthetic checks",
+    "S109 actual published S065/S067 aggregates imported into independent persistent Memory; two per-case bundles independently verified and published; no new research project or model",
+    "S110 Workbench file selector accepts S109 posthoc bundle; independently verified browser/HTTP import and same-ID replay in isolated synthetic target",
+    "S111 Workbench staged dual-metric preregistration and read-only feedback with manager/Project same-transaction ownership; independently verified synthetic tests/browser/process interruptions",
+    "S112 staged primary backend binds original registered future ID, parent and child transaction claims; independently verified 43+42 synthetic tests",
+    "S113 independently verified seven real synthetic SIGSTOP/SIGKILL windows and old Controller genuine multi-process race, 8/8 original claim checks",
+    "S114 UI explicitly executes registered future Controller ID with preserved body and resume-only; synthetic browser and 29+43 independent backend tests",
+    "S115 strict staged feedback backend for fully authenticated completed primary and known outcomes; independently verified 52+51 synthetic tests",
+    "S116 independent 10 synthetic real SIGKILL transaction windows, 2 actual old-entry multiprocess races, 4 asymmetric branch cases and claims verified",
+    "S117 workbench explicitly handles authenticated known staged feedback with original-ID resume-only; independent synthetic UI and backend validation",
+    "S118 independent Chromium/HTTP full workflows in two isolated synthetic Projects: public posthoc experience→manual plan ref→preregistration→original-ID primary→known feedback→report/replay",
+    "S119 explicit opt-in posthoc plan guidance implemented and independently reviewed; synthetic browser verification, no model or new study",
+    "S120 fixed registered feedback freeze replay; independent synthetic two-arm final, original-ID recovery, corruption and prior contract checks",
+    "S121 explicit known staged feedback to operator successor plan via Python manager, independently verified synthetic; no UI or automatic policy",
+    "S122 Python successor decision preview default wait, no ledger mutation or dispatch, independently verified synthetic",
+    "S123 workbench HTTP/UI successor preview independently validated with synthetic browser/HTTP and prior manager pin",
+    "S124 Python resume-only for new manager pin, independently tested synthetic transaction windows and prior pin",
+    "S125 workbench successor plan save and original-ID resume, independently verified synthetic HTTP/browser with pending scans and cooperative tab locks",
+    "Metadata-only UCI 501 candidate review and NFCorpus sample exposure recorded; Wikinews conditional protocol independently reviewed, not authorized or executable",
+    "S126 opt-in staged research-purpose declaration, synthetic old/new 14/14 and pinned-source cross-process verification",
+    "S127 deterministic built-in synthetic staged preparation independently recomputed; no real Wikinews data or research",
+    "S128 one synthetic S127 packet preregistered primary, wait and plan-v2 original-ID recovery, independently recalculated saved metrics",
+    "S129 second synthetic white-box fixture fixed and independently checked without ranking; -0.5 MRR is unmeasured expectation",
+    "S130 two independently reviewed preregistered synthetic branches under same pin; no new real research",
+    "S131 original S130 synthetic projects saved operator successor plans, dropped response and original-ID resume, independently reviewed",
+    "UCI 501 conditional descriptive protocol independently reviewed, not authorized or ready to execute",
+    "S132 fixed synthetic-packet quality primary strict ownership and original-ID terminal recovery; independent 72/72",
+    "S133 nine actual SIGKILL synthetic windows and two actual old-entry races; original verifier stopped on preserved journals, adapted copy verifier checked 11 cases",
+    "S134 fixed synthetic hourly time packet and report independently recomputed, no Project or real UCI data",
+    "S135 synthetic-only time report preregistration after quality registration and before action; independent 53/53; not a dispatch gate",
+    "S136 fixed synthetic time preregistration bound to opt-in strict quality primary, independently verified",
+    "S137 six SIGKILL, two real old-entry races, three real local source/report drifts on separate synthetic projects; copy-based verification of 11 cases",
+    "S138 two real synthetic drifts showed second numeric association executes without rechecking original report/source; each tool 2/2"
+  ],
+  "research_actions": 0,
+  "research_models": 0,
+  "research_fits": 0,
+  "development_tokens": "unknown",
+  "development_cost": "unknown",
+  "failures": [
+    "Synthetic source/project path overlap rejected before action; fixture fixed",
+    "Artifact whitespace integrity gap fixed with canonical-byte check",
+    "Independent test PYTHONPATH failure and concurrent source modifications invalidated two interim runs; frozen version rechecked",
+    "S083 review found predecessor/child fingerprint, plan-drift wait replay, rejected-before-child and orphan replay gaps; fixed and retested",
+    "Report fixture initially used items instead of records; fixed",
+    "S084 manager/core same-ID race, missing intent and nondistinct intent identified in review; transactional nonce-bound ownership and tests added",
+    "S085 review identified source-code drift after evidence read; final identity recheck and injection added",
+    "S086 orphan replay target in parent ID precheck found by independent review, fixed and reverified",
+    "S089 pre-fix synthetic action recovered but unknown parent allowed new candidate/parent; test intercepted before second tool. Three old test expectations changed, original failing regression retained.",
+    "S090 reachable unknown parent allowed new Project budget/source/step/upgrade and simulated Europe PMC fetch; fixed, original pre-fix evidence retained",
+    "S091 missing unknown IDs in manager pending projection fixed with bounded explicit GET",
+    "Clean HEAD pre-existing one test failure OPERATION_INCOMPLETE vs IDEMPOTENCY_CONFLICT preserved; excluded from S094 70 passing regression, separate fix in progress",
+    "S099 independent review found changed plan causes reader early unknown before SQL/artifact authentication; two pre-fix failing cases retained, fixed by refusing supplied material on plan drift.",
+    "S103 original context/prompt relationship allowed synchronized ledger+prompt tamper; retained failing synthetic log and added current-reader prompt recompilation check.",
+    "S105 repeated preview left submit temporarily enabled; fixed and independently browser verified. Test fixture timing failure and BrokenPipe retained.",
+    "S106 test SQL INSERT column order wrong, so same-digest different-command was initially not covered; independent direct verification and corrected independent 5/5 preserved.",
+    "S107 deletion of manual marker allowed existing old import and successful terminal replay in synthetic negative cases; fixed same-journal version/marker consistency and intent SHA claim binding, retained original failure logs.",
+    "S109 first actual Memory capture stopped before creation because leader handoff files were dirty; failure retained, documents committed and source identity verified before retry.",
+    "S110 independent loading test initially lost its synthetic service, connection refused; reran new service successfully.",
+    "S111 late-loaded pyc after preflight previously left manager intent before CODE_CHANGED; reproduced synthetic and fixed pre-accept. Independent initial tests without empty cache failed 2+3 and retained.",
+    "S112 prior regression encountered one failure and one error CODE_CHANGED because author edited source while running; retained and reran fixed version.",
+    "S113 author fixed2 timed out on repeated trace barrier after seven windows; fixed3 expected wrong error EVIDENCE_CHANGED and failed; later separate run plus independent eight-scenario run passed.",
+    "S114 test harness initially timed out selecting hidden project switch; corrected using programmatic hidden control; did not prove visible user interaction.",
+    "S115 initial synthetic audit completed but terminal inspector used parameters instead of original action and returned EVIDENCE_CHANGED; corrected and retained initial logs.",
+    "S117 feedback UI originally did not block nonempty/missing context.blockers; fixed and independently verified. Independent unknown test initially waited outdated text, retained and reran.",
+    "S118 isolated fixture path/hidden locator and verifier actions assumption failed initially; logs retained and continued original manager/IDs where accepted."
+  ],
+  "limitations": [
+    "S082 does not route Controller decisions or prove scientific benefit",
+    "No new real research or model actions; synthetic tests execute local tools",
+    "Original cloud disk and global worker status unknown",
+    "Protected Bike 2/2 budget and prior pin preserved"
+  ],
+  "lease_owner": "root-quality-20261115T1806",
+  "next": "Read-only assess existing real research/model authorization and feasible scientific work; no new paid/model/API budget.",
+  "next_planned_trigger": "2026-11-16T04:47:27+08:00",
+  "automation_completion": "unknown",
+  "delivery": "unknown",
+  "code_commit": "68972e4937a98d7f957150a90d6e085159add681",
+  "last_checkpoint": "2026-11-16T03:59:55+08:00",
+  "source_pin": "/workspace/development-continuation-20261114/source-pins/7926608",
+  "code_commits": {
+    "S062": "8090aa7191b3cff8132edd6dcff7e9309ba90e62",
+    "S063": "a7f6284cd648e875f2fa309219cfd29e5242706e",
+    "S064": "5e397b2693f2385f26e203af12e7f3f02c6d2507",
+    "S065_driver": "5d431097f3b4846ac240745121e56070edd78e86"
+  },
+  "S063_source_pin": "/workspace/development-continuation-20261114/source-pins/a7f6284",
+  "S064": {
+    "source_freeze_sha256": "ee64cd443857b1aff03429cb2f8cfb62ef54c7f2d94cbac19bcb057134e1bae4",
+    "core_identity": "ca09803b71c2bfd82a3356d428f4f05b8a311da433ea1109019e556b53d7c572",
+    "original_real_files_unchanged": 100,
+    "scientific_actions_models_fits": 0,
+    "independent_assessment": "runs/s064-review/independent-assessment.md",
+    "evidence": "docs/execution/g5-local/feedback-experience-verification.json",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/5e397b2"
+  },
+  "S065": {
+    "source_sha256": "4e9ecb5c8d3b719f624d66b60f8d56bf227f03914f5f0753d6fa1b359d7104ea",
+    "source_bytes": 46320117,
+    "protocol_sha256": "3772acf2ba1a458a0bae834205b77b840deaeae70fb33d5a1e64b23aeb0f5fef",
+    "status": "actual_completed_independently_verified",
+    "one_public_schema_sample_observed": true,
+    "full_original_json_parsed": true,
+    "evidence": "docs/execution/g5-local/new-retrieval-source-audit.json",
+    "driver_freeze_sha256": "a66dc739740d3ebc1c053b3ae4b8e56c0038d254079c66fa5aaec2c89bc0557f",
+    "author_related_tests": 48,
+    "independent_tests": 7,
+    "preparation_independent_verified": true,
+    "prepared_sha256": "1b2b594c632ad2c7ab80baf1301cfbd02b8e29d6698501fd3cecb9ba4d6f97a2",
+    "source_snapshot_sha256": "c7bd3a7286072af61cd53b20465bc6f5dde3ecefae759cc5b0d08fb4c9da9dfb",
+    "workspace": "/workspace/development-continuation-20261114/source-pins/5d43109/runs/s065-hotpot-support-v1",
+    "project_id": "project-2376ca4a6db64027a1099bd737ca9640",
+    "run_id": "run-a1a631efa41541e2800b43ae047c4c66",
+    "summary_sha256": "a0eff1bf71981b4a41774e70fcf2fa5aedd0f4c9e421ff250c2bfa52048edcb3",
+    "feedback": {
+      "condition": {
+        "all": [
+          {
+            "measure": "candidate_minus_baseline",
+            "metric": "recall@20",
+            "operator": "gt",
+            "split": "validation",
+            "threshold": 0
+          },
+          {
+            "measure": "candidate_minus_baseline",
+            "metric": "mrr@10",
+            "operator": "gte",
+            "split": "validation",
+            "threshold": 0
+          }
+        ],
+        "leave_one_out": {
+          "measure": "leave_one_out_mean",
+          "metric": "recall@20",
+          "operator": "gt",
+          "split": "validation",
+          "threshold": 0
+        }
+      },
+      "outcome": "condition_met",
+      "registration_request_id": "s065-hypothesis",
+      "registration_sha256": "cbe521e2311697716033e866731574d008d0d1441ebb9d4c089427ad7572a24e",
+      "unknown_reason": null,
+      "value": {
+        "leave_one_out": {
+          "maximum": 0.015151515151515152,
+          "minimum": 0.005050505050505051,
+          "queries": 100
+        },
+        "means": [
+          0.01,
+          0.00855952380952381
+        ]
+      }
+    },
+    "selected_method": "tfidf_cosine",
+    "final_status": "measured",
+    "final_summary": {
+      "baseline": {
+        "mrr@10": 0.865984126984127,
+        "ndcg@10": 0.7585466521607508,
+        "recall@10": 0.855,
+        "recall@20": 0.91,
+        "recall@5": 0.715
+      },
+      "delta": {
+        "mrr@10": -0.03588888888888889,
+        "ndcg@10": -0.009793754037605568,
+        "recall@10": 0.01,
+        "recall@20": 0.01,
+        "recall@5": 0.015
+      },
+      "selected": {
+        "mrr@10": 0.8300952380952381,
+        "ndcg@10": 0.7487528981231452,
+        "recall@10": 0.865,
+        "recall@20": 0.92,
+        "recall@5": 0.73
+      }
+    },
+    "budget": {
+      "cash_settlement": "unknown",
+      "evidence_read_limit": 0,
+      "evidence_reads_reserved": 0,
+      "evidence_reads_used": 0,
+      "existing_cash_cap_cny": 5,
+      "fit_attempts_used": 0,
+      "fit_limit": 0,
+      "fits_completed": 0,
+      "fits_reserved": 0,
+      "historical_request_counts": null,
+      "historical_spend_cny": null,
+      "historical_unknowns_resolved": false,
+      "lineage_ref": "s065-hotpot-support-v1",
+      "local_tool_call_limit": 3,
+      "local_tool_calls_reserved": 0,
+      "local_tool_calls_used": 3,
+      "local_tool_dispatches": 3,
+      "model_requests_allowed": 0,
+      "model_requests_reserved": 0,
+      "new_fits": 0,
+      "new_model_requests": 0,
+      "preprocessing_fits": 0,
+      "preprocessing_fits_completed": 0,
+      "ridge_fits_completed": 0
+    },
+    "original_same_id_resume_42_files_unchanged": true,
+    "independent_assessment": "runs/s065-review/actual-study-assessment.md",
+    "results": "docs/execution/g5-local/hotpot-support-results.json",
+    "source_commit": "5d431097f3b4846ac240745121e56070edd78e86",
+    "primary_result_sha256": "32ced585400985fc64fb30b97877ba2ccc71c1164a651766764af4b49f0a9b1a",
+    "audit_result_sha256": "7768e2a766cad2e43fbbba5abf00dff248b1b31678af145675fa453364b9943b",
+    "final_result_sha256": "a6eba064723a9c7881765d9c5b4c89bf2881284ea77d573eaa1dec458bb4dd71",
+    "public_results_sha256": "ec43c26e7da8f86194f83df7dffe37835ef17debe0e7ea068965dc556c3a3cde",
+    "public_results_independent_canary": "runs/s065-review/public-results-check.json"
+  },
+  "S066": {
+    "source_project_id": "project-2376ca4a6db64027a1099bd737ca9640",
+    "case_id": "s065-hotpot-support-history",
+    "bundle_file_sha256": "67deff921b5a42c28d075ec84129fce6df199aa3f7d5f50ae671b42d75f3d4b2",
+    "canonical_bundle_sha256": "4ff88cb1fb5c365b9cd333f9dd56035d7d2cc366b2df98a2a6ddf8ded4a7712a",
+    "target_project_id": "project-e01204bfc84846e593c5d655e3530798",
+    "target_tool_limit": 1,
+    "target_tools_used": 0,
+    "source_42_files_claim_budget_unchanged": true,
+    "independent_assessment": "runs/s066-review/independent-assessment.md",
+    "status": "independently_verified",
+    "scientific_transfer_gain": "unknown",
+    "public_aggregate_sha256": "08dd897627bb9856ec5ea13c679fb01a320a970ab2f93257eabbbc0490bbefa5",
+    "public_aggregate_independent_check": "runs/s066-review/public-results-check.json"
+  },
+  "checkpoint_time": "2026-11-15T17:01:26.679231+08:00",
+  "S067": {
+    "status": "real_study_independently_verified",
+    "actual_cohort_selected": true,
+    "actual_project_created": true,
+    "actual_research_dispatched": true,
+    "source_previously_exposed": true,
+    "design": "runs/s067-exploration/boolq-dual-policy-feasibility.md",
+    "case_bundle_canonical_sha256": "4ff88cb1fb5c365b9cd333f9dd56035d7d2cc366b2df98a2a6ddf8ded4a7712a",
+    "constraints": "one native A, one pre-final sealed external B; same arm comparison unknown; no model learning or causal memory claim",
+    "source_commit": "5bd9883dd435a1d39b857a51bb6f4d20a53f156b",
+    "project_id": "project-dc1b1b59889f49c0b744254b1a1afd68",
+    "run_id": "run-276475c33d7542509c840bc575005271",
+    "budget": "3/3 tools; 0 model/fit/evidence; cash/token unknown",
+    "validation_recall_delta": 0.0,
+    "validation_mrr_delta": -0.02336706349206349,
+    "selected_A": "bm25",
+    "selected_B": "bm25",
+    "final_bm25_recall20": 0.97,
+    "final_bm25_mrr10": 0.8587281746031746,
+    "comparison": "unknown: same_arm; TFIDF final counterfactual unmeasured",
+    "same_id_resume": "stdout and 48 workspace files byte-equal; private bytes read",
+    "canonical_summary_sha256": "99ea63fe98bb5a8cb2bd7dc6d9da7ff257f3a423a8b9bfb2f6caced4dec421a7",
+    "stdout_sha256": "6bae1097902d05bb64ecd2a09b92d91ae783f59902a42fc93381a6a04f47d94a",
+    "public_aggregate_sha256": "9dc9d6af354b7aaf7cdaed8b8ae1d5e90450ecb81bacb56f4eed612e6e0114f6",
+    "independent_review": "runs/s067-review/actual-study-assessment.md",
+    "finite_canary": "runs/s067-review/public-results-check.json"
+  },
+  "S068": {
+    "status": "independently_verified",
+    "case_id": "s067-boolq-paired-history",
+    "entry_id": "5035f02118207618dbf252b82da13170c14b76425035bb1e0232d26dc115ca91",
+    "bundle_file_sha256": "027b35124677af1c90c8ff98369468ecfcdf29363a37bc545db75128eff4b191",
+    "canonical_bundle_sha256": "dc8e4ccf9e90c2d7f77bc90ca5c8cf4b1644b393d9b595eef24d6c644674c66b",
+    "target_project_id": "project-e1ba4a7bfe3241c4b7838f199070212a",
+    "target_tool_limit": 1,
+    "target_tools_used": 0,
+    "source_48_files_and_claim_unchanged": true,
+    "outer_B": "unverified_operator_statement",
+    "comparison": "unknown_same_arm",
+    "scientific_transfer_gain": "unknown",
+    "limits_correction_sha256": "8f4f4b5111f911ad4f9535c51730b807d679648783ce361831630746953d8d0d",
+    "public_aggregate_sha256": "c9a8cee69cb7944840fcc366abfa02988f40a2c6651f038f6d6db8ab2e155aa0",
+    "independent_review": "runs/s068-review/independent-assessment.md"
+  },
+  "S069": {
+    "status": "independently_verified_and_pushed",
+    "description": "optional versioned source-checked outer-rule comparison; v1/v2 preserved",
+    "completed": true,
+    "checkpoint_path": "runs/s069-verification/checkpoint-002",
+    "checkpoint_manifest_sha256": "33a7d8fc691a1c691e18ed9155ff62a68f03ffc986a670c88f49a8b167004dae",
+    "checkpoint_base": "cd184c816fc646da721c5837331dbeb9e235f829",
+    "remaining": "generality and real model-driven adoption not demonstrated",
+    "commit": "5d091b16e45b5b172bf8bee1dc8cbd05c78eccc9",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/5d091b1",
+    "source_freeze_sha256": "1e4782f4c6f859088c84456bd2aca5e00f3e331ba753fbdd9a1df3bc6c57e6ed",
+    "source_pin_files_verified": 192,
+    "project_core": "4ee10be6c711eff1aeb026294989d5c5e939b8be01f25719feae3dcbce896ae6",
+    "related_tests": 40,
+    "independent_tests": 7,
+    "target_project_id": "project-e89d2344bc2d4f69ab673a4a4c36a5e4",
+    "target_tools_used": 0,
+    "original_48_files_and_claim_unchanged": true,
+    "comparison": "unknown_same_arm",
+    "scope": "fixed S067 source only; operator shadow; offline origin and pre-anchor snapshot unverifiable",
+    "public_aggregate_sha256": "ae332c592a173602816b6b64d19b9dc4df1e09aefd6bb43ebe381558ca2008fe",
+    "independent_review": "runs/s069-review/final-assessment.md"
+  },
+  "latest_trigger_start_time": "2026-11-15T13:50:27+08:00",
+  "next_scheduled_time": "2026-11-15T16:47:27+08:00",
+  "S070": {
+    "status": "independently_verified_and_pushed",
+    "commit": "dd7cf66cefe1940d96c08e5e7e7a7388a9439301",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/dd7cf66",
+    "source_freeze_sha256": "5bc999e0fc2a7f6293543a9af73c90926b2607dc142ae5d1952adf14ece2ad79",
+    "source_pin_files_verified": 238,
+    "frontend_tests": 4,
+    "frontend_lint": "passed",
+    "build_reproduced_outputs": 4,
+    "independent_browser": "v1/v2/v3 actual local HTTP, original bytes, same ID after server restart",
+    "ridge_cpu_independent_scope": "browser selection and preview only",
+    "target_tools_used": 0,
+    "original_48_files_and_claim_unchanged": true,
+    "rejected_synthetic_400_request_id": "not_saved",
+    "public_aggregate_sha256": "c18268fc97522e97f5e80f2f4a285a182be45ca7a9eb9e6640962d214c7a185a",
+    "independent_review": "runs/s070-review/independent-assessment.md"
+  },
+  "S071": {
+    "status": "independently_verified_and_pushed",
+    "completed": true,
+    "goal": "capture known-wait and controller-not-started unknown as original-request bound experience",
+    "checkpoint_path": "runs/s071-verification/checkpoint-001",
+    "checkpoint_manifest_sha256": "1fc23f4a6dedbd5b0fa49d91259d7e8445880bb41526fa1fa03336c53aeff8fb",
+    "limits": "not independently reviewed; worktree may change after checkpoint; waiting means unmeasured at that time only",
+    "remaining": "offline wait binding requires original source; waiting does not preclude future execution",
+    "commit": "49a9274dc243eb311e18eb00615ba873917a11f0",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/49a9274",
+    "source_freeze_sha256": "bd976322248e6fec265338e53e591ef7c03f27820394eb171eed8fc7283c2c92",
+    "source_pin_files_verified": 196,
+    "project_core": "ef12a853fad1c85671b3d43f7a87dfa33d3e87b577f043acae4a43f81e7c355b",
+    "fixed_related_tests": 23,
+    "previous_related_tests": 59,
+    "independent_tests": 4,
+    "independent_browser": "known and unknown imported through local HTTP and unknown original ID replayed",
+    "target_project_id": "project-187eb7a2fe134bab96ed763edaa9926b",
+    "target_actions": 0,
+    "real_research_actions": 0,
+    "independent_review": "runs/s071-review/independent-assessment.md"
+  },
+  "S072": {
+    "status": "independently_verified_and_pushed",
+    "commit": "9df7f3ad6743763a2471ac45d9ae6d0982da1b32",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/9df7f3a",
+    "source_freeze_sha256": "2fe9b276e3bcd98474060565cd48b048c4dc60f42e729e479d5a97d34dc6ff16",
+    "source_pin_files_verified": 193,
+    "local_only_probes": 3,
+    "author_tests": 3,
+    "independent_tests": 3,
+    "synthetic_tool_calls": 4,
+    "model_calls": 0,
+    "fits": 0,
+    "development_cost": "unknown",
+    "normal": "same-project unknown wait -> explicit case refs -> original primary known met -> new conditional final; original IDs replayed",
+    "budget": "1/1: candidate unavailable, wait; no final",
+    "unknown": "null, no action; stale capture rejected",
+    "independent_review": "runs/s072-review/independent-assessment.md",
+    "private_read": "synthetic manager/report bytes hashed; no blanket isolation claim"
+  },
+  "S073": {
+    "status": "independently_verified_and_pushed",
+    "completed": true,
+    "scope": "optional explicit plan case references; operator statement not model adoption",
+    "checkpoint_path": "runs/s073-verification/checkpoint-001",
+    "checkpoint_manifest_sha256": "2c70b43de05e62d20d986d8dec016f063959a1f724a2e7f76125341b0cc0a80f",
+    "remaining": "hypothesis plan timing, old wire, concurrency and independent review",
+    "limits": "operator statement; no model adoption; no dedicated Workbench editing control; plan changes do not bypass original registration",
+    "commit": "340e198ec5bc5a45585e4ddd2360d31d6f0741c3",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/340e198",
+    "source_freeze_sha256": "acb42c4749f85033b4e6f99256a656d7376a2f32f33d9dcfa1424054b7db8514",
+    "source_pin_files_verified": 193,
+    "local_only_probes": 1,
+    "project_core": "e4424e6e8b1d0927f1d6dd71d412767b1210a29e4dc84f1b1b76ae6b92084f91",
+    "fixed_related_tests": 33,
+    "previous_related_tests": 71,
+    "independent_tests": 5,
+    "author_tests_repeated_independently": 2,
+    "independent_review": "runs/s073-review/independent-assessment.md"
+  },
+  "S074": {
+    "status": "independently_verified_and_pushed",
+    "completed": true,
+    "scope": "operator plan refs UI and same-ID recovery with local durable original request body",
+    "checkpoint_path": "runs/s074-verification/checkpoint-003",
+    "checkpoint_manifest_sha256": "9b9ee418f7d167409d6565bbcadeff95b6ca3750038399039e963dd8e0f44598",
+    "wip_backend_tests": 14,
+    "limits": "independent cross-project unsaved draft return incomplete; original body local manager; source drift stops both windows; legacy without original body unknown",
+    "remaining": "final backend, cross-process HTTP, real browser, independent review",
+    "ui": "work_in_progress_typecheck_passed",
+    "checkpoint_matches_worktree": true,
+    "active_test_processes": false,
+    "commit": "ea8152e595abca322870a9eb6c7fbc0b9e1eebbf",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/ea8152e",
+    "source_freeze_sha256": "f0bf9a9d8a6f27e3564cc5350ad06b45ceed516e88db24f4114e94e36c1742f4",
+    "source_pin_files_verified": 195,
+    "independent_review": "runs/s074-review/independent-assessment.md"
+  },
+  "focus_review": {
+    "start_time": "2026-11-15T15:38:20+08:00",
+    "report_checkpoint_time": "2026-11-15T15:42:30.306213+08:00",
+    "independent_report": "runs/review/focused-adversarial-assessment.md",
+    "tracked_report": "docs/project/focused-review-20261115.md",
+    "report_commit": "bea4fe2",
+    "S074": "safely_paused_uncommitted_checkpoint_003",
+    "next_scheduled_time": "2026-11-15T16:47:27+08:00",
+    "delivery_status": "unknown",
+    "lease_release_receipt": "runs/review/focused-lease-release.json"
+  },
+  "rebaseline": {
+    "status": "independently_reviewed_and_in_effect",
+    "document": "docs/project/research-baseline-20261115.md",
+    "objective": "real research evidence -> next plan or explicit wait -> same-ID continuation",
+    "team": [
+      "root: integration, identity, budget, reporting",
+      "engineering: S074 and minimal execution implementation",
+      "capability_review: independent evidence and review"
+    ],
+    "completed_research_claim": "none in this rebaseline; historic and current evidence separately classified",
+    "current_lease_owner": "root-rebaseline-20261115T1548",
+    "S074": "checkpoint-003 preserved, verification in progress"
+  },
+  "baseline_research": {
+    "status": "independently_reviewed",
+    "document": "docs/project/baseline-research-20261115.md",
+    "methods": [
+      "ScienceAgentBench v3",
+      "MLAgentBench v2",
+      "Negative Knowledge v1 commit 015ac48",
+      "Agent Laboratory v2",
+      "AgentBench v3"
+    ],
+    "key_limits": "same-task 38 cases, unequal attempts, about one-case difference; total tokens not memory length; no claim of replication or transfer",
+    "models_called": 0,
+    "paid_api_calls": 0,
+    "new_research_actions": 0,
+    "cost": "unknown",
+    "remaining": "select licensed real dataset and preregister task/metrics/budget under existing authorization; S074 still in progress"
+  },
+  "S075": {
+    "status": "independently_verified",
+    "reader_commit": "a8207f63c3201eb2e601dc81642d15342943813b",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/a8207f6",
+    "source_pin_files_verified": 195,
+    "result_sha256": "c0adf1d0edda145af95da1dfdf94f19a85ceb71decb0e290a90fbdd3734e31cb",
+    "S065_matrix": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        16,
+        62,
+        18
+      ],
+      [
+        2,
+        1,
+        0
+      ]
+    ],
+    "S067_matrix": [
+      [
+        0,
+        1,
+        0
+      ],
+      [
+        24,
+        162,
+        12
+      ],
+      [
+        0,
+        1,
+        0
+      ]
+    ],
+    "rows": "recall20 negative/zero/positive",
+    "columns": "mrr10 negative/zero/positive",
+    "new_research_actions": 0,
+    "new_models": 0,
+    "new_fits": 0,
+    "new_rank_score": 0,
+    "scope": "previously exposed validation, descriptive only; dev+validation public source and SQLite metadata read; no final query/qrel",
+    "independent_review": "runs/s075-review/actual-independent-assessment.md",
+    "canary": "runs/s075-review/public-results-check.json",
+    "development_cost": "unknown"
+  },
+  "S076": {
+    "status": "proposal_only_not_authorized_s077_api_gap_resolved",
+    "proposal": "docs/project/bike-sharing-2011-study-proposal.md",
+    "proposal_sha256": "e98d2a4af1be31f17de80cec691925015e35da6fbe3ba051d36069e411222d1b",
+    "candidate": "UCI Bike Sharing 2011 descriptive association",
+    "proposed_budget": "at most 2 native tools, 0 model, 0 fit, 0 additional native evidence reads",
+    "source_zip_sha256": "unknown_not_downloaded",
+    "source_labels_read": false,
+    "project_created": false,
+    "actual_research_actions": 0,
+    "authorization": "separate request pending, no execution",
+    "code_gap": "S077 Python opt-in implemented; no automatic authorization, no UI create",
+    "independent_review": "metadata and API static audit; unknown-first correction applied"
+  },
+  "S077": {
+    "status": "independently_verified_and_pushed",
+    "commit": "3ba33b62a0d8456fb0d04765285e11d0b7e1195c",
+    "source_pin": "/workspace/development-continuation-20261114/source-pins/3ba33b6",
+    "source_freeze_sha256": "60e9c7928183b654e9c69bd5cfe31f068df89c368e8fe335a2153dd5f4d30ad4",
+    "source_pin_files_verified": 193,
+    "project_core": "3bcccb20f6b428795fe7563ba9892af99fa83ed06704923fefe9e3f70c846f0e",
+    "author_related_tests": 27,
+    "independent_tests": 4,
+    "author_tests_repeated_independently": 6,
+    "extra_synthetic_activity": "accidentally collected 2 author tests: synthetic project 2/2 tools, 4 adapter successes and 1 expected rejection",
+    "limits": "opt-in Python create only; operator declaration not authorization/scientific validation; no separate fit/network sentinel on all synthetic work",
+    "independent_review": "runs/s077-review/independent-assessment.md"
+  },
+  "S078": {
+    "status": "synthetic_preflight_independently_reviewed",
+    "source_commit": "3ba33b62a0d8456fb0d04765285e11d0b7e1195c",
+    "case_count": 2,
+    "synthetic_tools_each": 2,
+    "total_synthetic_tools": 4,
+    "models": 0,
+    "fits": 0,
+    "native_evidence_reads": 0,
+    "conditions": [
+      "all_positive",
+      "unknown_constant_predictor"
+    ],
+    "author_original_body_id_replay": "separate invocation, PID not retained",
+    "independent_replay": "receipt review only",
+    "power_failure_tested": false,
+    "source_freeze_sha256": "8af21e1467c4d15ba31db9e32124114868866f34a491b282eb2e4f1ac877513b",
+    "independent_report_sha256": "fb6f700a16d1bb1aaf360c95857e9898441af6ff8b1fe252f4dc3c9448998ba9",
+    "real_bike_downloaded": false,
+    "real_bike_project_created": false,
+    "scientific_gain": "unknown"
+  },
+  "S079": {
+    "status": "metadata_only_no_ready_candidate",
+    "audit": "docs/project/retrieval-candidate-audit-20261115.md",
+    "exposure": "QASPER published test examples and PubMedQA published example fragments surfaced unexpectedly; no example content copied; not fully unexposed or blind",
+    "candidate_data_downloaded": false,
+    "new_project_created": false,
+    "new_ranking_scoring": 0,
+    "new_models": 0,
+    "limits": "PubMedQA source rights unknown; bioCADDIE corpus exceeds cap and qrels rights unknown",
+    "development_cost": "unknown"
+  },
+  "current_round": {
+    "start_time": "2026-11-15T15:47:44+08:00",
+    "automation_trigger_time": "2026-11-15T16:46:04+08:00",
+    "report_checkpoint_time": "2026-11-15T17:01:26.679231+08:00",
+    "owner": "root-rebaseline-20261115T1548",
+    "baseline_commit": "9a7cb5a8be052b0ef8345e69f9346d5faa5e8eb5",
+    "research_method_commit": "ca3f40a82feb60a564bd362c416c8878f6560166",
+    "S074_commit": "ea8152e595abca322870a9eb6c7fbc0b9e1eebbf",
+    "S075_result_commit": "62bdd712bfe8689767b03dc152ac091521158cd7",
+    "S077_commit": "3ba33b62a0d8456fb0d04765285e11d0b7e1195c",
+    "S078_record_commit": "5fa6f48b8947ef8ea8a7f5818b3807f6fdeeeb25",
+    "reference_commit": "015ac48da8a9ebd2420ffee0f4f84bd5d1d8bbb9",
+    "S079_audit": "docs/project/retrieval-candidate-audit-20261115.md",
+    "bike_scope": "separate user request pending; no data/real project",
+    "source_exposure": "QASPER/PubMedQA public examples surfaced; not blind",
+    "next_planned_trigger": "2026-11-15T19:47:27+08:00",
+    "platform_completion_delivery": "unknown",
+    "lease_release_receipt": "runs/review/rebaseline-lease-release.json",
+    "development_cost_token": "unknown"
+  },
+  "S080": {
+    "source_commit": "7926608e981eaf1fdfc94c0d125ae04b7f4423da",
+    "project_id": "project-4654ecc751e94e92ba61ea22178360f5",
+    "run_id": "run-f78600530c7546d09fdd7bd8016d0576",
+    "project_snapshot": "c41d3a0245a0ff308f1b031fbef0f4e615b5967b2bdadc4756366b5d7d6efd06",
+    "source_snapshot": "6d9b7d96b9999a969c926cdf03fdc182779f8b5ac544b41ab9cbfcaa891885af",
+    "zip_sha256": "b70182d0d0508e9abbb79306ce5c0cec34869000f8220175ac83d11dbe845401",
+    "study_workspace": "/workspace/development-continuation-20261114/source-pins/7926608/runs/bike-sharing-2011-v1",
+    "status": "completed_waiting",
+    "tool_calls_used": 2,
+    "tool_call_limit": 2,
+    "model_requests": 0,
+    "fit_attempts": 0,
+    "native_evidence_reads": 0,
+    "cash_settlement": "unknown",
+    "overall_r": 0.7712141978934428,
+    "workingday_0_r": 0.7624328784923204,
+    "workingday_1_r": 0.7798472351298569,
+    "decision": "condition_met",
+    "results": "docs/execution/g1-local/bike-2011-results.md",
+    "independent_review_sha256": "193cbe6ad3a684d8c032400a9990a8e14dc4b6271b133b0a428c92afdf463fa2",
+    "report_manifest_sha256": "c6fe091677d3d2d253e07b534c9de11b90ce858780f46659c24fcaddc1a85e6a"
+  },
+  "S081": {
+    "source_commit": "45eaa95c3568ecf44f90749d790f4d22c95da023",
+    "module_sha256": "affbb1d515b48833c1145573d8430dc3d10cf9522d06c6346b7e88935540a171",
+    "tests": 15,
+    "independent_review": "15/15, group profile enumeration 376761 on unchanged group code",
+    "limitations": "Pure supplied-profile evaluation only; no registration, original evidence authentication, controller or budget integration."
+  },
+  "S082": {
+    "code_commit": "7514b93039f842d96fa1b7c9e3d0285984dadf67",
+    "author_tests": 16,
+    "root_regression": 50,
+    "independent_tabular_tests": 31,
+    "independent_retrieval_tests": 35,
+    "report": "docs/execution/SPRINT-082.md",
+    "real_research_actions": 0
+  },
+  "S083": {
+    "code_commit": "67bf2b8a147c6d5346085a9e92bb4edf2384cbef",
+    "author_policy_tests": 17,
+    "independent_policy_tests": 17,
+    "author_legacy_regression": 62,
+    "root_legacy_selection": 7,
+    "independent_legacy_regression": 11,
+    "real_research_actions": 0
+  },
+  "S084": {
+    "code_commit": "bd4d23594b39099777b8f901b773131d4b9706df",
+    "author_related_tests": 66,
+    "independent_manager_tests": 14,
+    "independent_regression": 41,
+    "real_research_actions": 0,
+    "limitations": "Trusted local synthetic/mocked failures and lock competition, not actual power failure or hostile process isolation; read-only host GET unavailable, UI absent."
+  },
+  "S085": {
+    "code_commit": "860eac3ec1d077270546d05a57b587a59a35df37",
+    "author_related_tests": 64,
+    "independent_new_tests": 8,
+    "independent_legacy_tests": 21,
+    "real_research_actions": 0,
+    "limitations": "Project Python only; context validates shape, not original evidence; old Controller waits and Workbench rejects."
+  },
+  "S086": {
+    "code_commit": "649e6faa6f757afd7e063f459970aafd42973c91",
+    "author_related_tests": 78,
+    "independent_new_tests": 14,
+    "independent_legacy_tests": 29,
+    "real_research_actions": 0,
+    "limitations": "Python opt-in only, Workbench/HTTP v2 not integrated; synthetic, no proof of actual power-failure recovery or scientific benefit."
+  },
+  "S087": {
+    "code_commit": "11db75aa76e6c3eb5d1fdbd7cbc257ae0b59b63c",
+    "author_related_tests": 90,
+    "independent_new_tests": 15,
+    "independent_legacy_tests": 40,
+    "real_research_actions": 0,
+    "limitations": "Isolated synthetic HTTP/mocked interruptions only; true process kill/power failure unproven; read-only host GET unavailable, UI absent."
+  },
+  "S088": {
+    "code_commit": "edb87187dc41f09f95841e1d141ec86e2dd4748e",
+    "kill_cuts": 5,
+    "author_passed": 5,
+    "root_passed": 5,
+    "independent_passed": 5,
+    "log_sha256": "c1c465ff2d8789b6da8614e7d7374e6dc2630fd261acddbbd254cb9c369c7946",
+    "limits": "Synthetic selected SIGKILL cuts, not power failure or all timing windows."
+  },
+  "S089": {
+    "code_commit": "d62f31edee0d758a097a822a14369ae85ebab35b",
+    "pre_fix_sha256": "6c9ecf595b68e157c56f50fbcc4184ebff2294b1e05a481bbd87d920d7c2120f",
+    "old_regression_failure_sha256": "9b32f99796ae72962bfff7fea203b2884d468fd40f374e0e9cd5f484a52563bc",
+    "fixed_regression_sha256": "f8855b0023f60e3e7f4e6d9ae591c6e0cad59f1f837eb26b4941b74236bd889c",
+    "regressions_passed": 75,
+    "independent_regressions": 36,
+    "independent_updated_tests": 13,
+    "real_research_actions": 0
+  },
+  "S090": {
+    "code_commit": "3dbb516912695f23a690f972d38714f8d31a1a4e",
+    "joint_unittest_log": "d390fa66aa4d5a9a909144a683f65f0b650699f26e1d55d565b94dcc8f71d461",
+    "joint_tests": 112,
+    "shell_exit": "unknown",
+    "independent_targeted_tests": 21,
+    "independent_legacy_tests": 42,
+    "real_research_actions": 0
+  },
+  "S091": {
+    "code_commit": "c04a4fabc67d81e588504b394267998e0c540685",
+    "author_tests": 15,
+    "independent_tests": 13,
+    "scope": "Bounded saved-state projection; no body or proof of recovery."
+  },
+  "S092": {
+    "code_commit": "b1a522f20ba3bf9b82649f0fe7d943524924f38c",
+    "author_tests": 22,
+    "independent_tests": 19,
+    "scope": "This restricted-host GET only; immutable/stability checks are not adversarial isolation."
+  },
+  "S093": {
+    "commit": "5c056f2eee8eaf91a946d8765e6832708840665c",
+    "author_tests": 25,
+    "independent_tests": 25,
+    "limits": "partial; producer unverified; no body disclosed or authorization"
+  },
+  "S094": {
+    "commit": "8700a9ee0cb705881883caf9f5b597bb62edda4d",
+    "author_new_tests": 16,
+    "author_legacy_tests": 70,
+    "independent_tests": 41,
+    "preexisting_head_failure": "runs/s094-host-quality/preexisting-head-plan-failure.log",
+    "preexisting_failure_sha256": "1720419730f29410db4d93240d9dd3ef6a3781d1255e552113376408c1a87a2a",
+    "scope": "Python opt-in only; synthetic Host responses, zero real model/API, Workbench/HTTP not integrated"
+  },
+  "S095": {
+    "commit": "27c52df4015f1052df504a290824e57d8fc1bfa2",
+    "baseline_failure_sha256": "1720419730f29410db4d93240d9dd3ef6a3781d1255e552113376408c1a87a2a",
+    "author_synthetic_tests": 23,
+    "independent_tests": 20,
+    "real_research_actions": 0
+  },
+  "S096": {
+    "commit": "dec89d711324c0cab2f465356aa216db461ab232",
+    "author_kill_cuts": 2,
+    "independent_kill_cuts": 2,
+    "author_log_sha256": "4dfb9f2bfc5b2fd562fc4e0cf30e647d368fc4b0b2879199768b6639cc254662",
+    "scope": "Synthetic selected process termination cut points; no actual model, power-failure or scientific result."
+  },
+  "S097": {
+    "commit": "18377f23a6be1d5b3f72bb7d2de0d34213155499",
+    "verification": "12 new + 63 related author, 43 independent synthetic checks; no real model"
+  },
+  "S098": {
+    "commit": "203468ebeca9fed023692bcea9e16d0be979cfb8",
+    "verification": "author and independent each 4/4 actual SIGKILL cut points; synthetic only",
+    "log": "runs/s098-manager-host-process/initial.log",
+    "log_sha256": "7639d8e41f2422204d9bf2e015cf8029bc759aa1737c5f45cea6517f791a704f"
+  },
+  "S099": {
+    "commit": "3fee58f6d727189405c3dc4f395735b831f09aec",
+    "author_new": 14,
+    "author_legacy": 58,
+    "independent": 38,
+    "final_related": 71,
+    "pre_fix_failure_sha256": "1224efef033e101a15bb6cf1d1e18cc2c7c97394c32250b06c56d35cc5627956",
+    "scope": "synthetic only; frozen context does not prove model receipt, understanding or scientific benefit"
+  },
+  "S100": {
+    "commit": "30f0e18f052da4a76fefffea0f96acceb485c75b",
+    "new_tests": 12,
+    "legacy_tests": 42,
+    "independent_tests": 54,
+    "related_tests": 63,
+    "scope": "Python only; synthetic reply, no proof of real model receipt or understanding"
+  },
+  "S101": {
+    "commit": "f09c6f75fa233e834edfd3d8acf262d3360248cf",
+    "author_regression": 52,
+    "independent_tests": 36,
+    "related_tests": 65,
+    "scope": "four fault-injection windows; no new actual SIGKILL, model or research"
+  },
+  "S102": {
+    "commit": "2c754e837fb6b71e73e7fbb66e6fdf9e421109bc",
+    "independent_tests": 4,
+    "author_tests": 4,
+    "test_sha256": "70785f14dbd1495f8791fb9dc0628366a2b6b4a21cd3f6d0d85f5c2b8fd0e81b",
+    "scope": "four synthetic SIGKILL windows, not power failure or actual model use",
+    "missing_record": "original temporary synthetic project IDs and selector SHA were not logged"
+  },
+  "S103": {
+    "commit": "fc74ea05ed8283652493a906107ce0131072beda",
+    "author_tests": 50,
+    "independent_tests": 50,
+    "additional_independent_tests": 20,
+    "pre_fix_failure_sha256": "89f2412c2c4f4f169a4073f3a23d2cb6b27fa91ade855d7bf71c823cb1d02fa5",
+    "scope": "selected span and submitter-declared mapping, frozen context only; no proof of live source or model understanding"
+  },
+  "S104": {
+    "commit": "db58e10bf03fd7a1ad0973f97d4caab02e90c5c0",
+    "author_related_tests": 31,
+    "independent_python_tests": 23,
+    "independent_browser_post_count": 7,
+    "browser_evidence_sha256": "103de44812bd50eaf8f6ccbceaab5042df76eeb405fe85ae426e532ce333e0a5",
+    "scope": "actual browser delayed refresh tested; actual cross-project switch only static audit; create material and strict adopt UI remain absent"
+  },
+  "S105": {
+    "commit": "1bb20d0dbef4309e5065528ea8c83624b9a1f54b",
+    "author_related": 43,
+    "independent_python": 36,
+    "additional_independent": 27,
+    "browser_evidence_sha256": "b567a0300dbd9810ee862479c4e4ca25e30062aaca6ab1980a3b2becf56d0c9d",
+    "scope": "dual-project actual HTTP, model POST intercepted; mixed and max-four materials mocked"
+  },
+  "S106": {
+    "commit": "4b3c5d4ec042a22a9701bd714039ebfd7b25b4a8",
+    "independent_legacy": 40,
+    "independent_fixed": 5,
+    "browser_evidence_sha256": "75c42aec4a464de5e4fd2a5b103e64dcd5b29a61524b91f20645327fc4bcd7c9",
+    "scope": "synthetic local browser/HTTP, no real model or research; successful confirmation may fill original manager receipt"
+  },
+  "S107": {
+    "commit": "37232fb0584b4223a7db37da59856c36f7d9a174",
+    "synthetic_project": "project-f0dba0ca0a324d0599a0b1c3e93329e0",
+    "host_request": "local-manual-plan-b38a33a4-9644-46fe-8445-b2d786d31602",
+    "quality_action": "action-05faa5d6487c52b223420798e80e6641",
+    "quality_result_sha256": "f34058b881151a7527ed9016c6adfa90862d400c40e8cca41cd1d1ff40912bd8",
+    "independent_tests": 44,
+    "additional_independent_tests": 23,
+    "browser_evidence_sha256": "6cd0592a222422b2949e9891e7249a1177ee95bd42a9a6f8546f04f17ddaa596",
+    "budget": "1 preexisting synthetic quality tool, Host decision 1; native model/fit/evidence 0; manual response model/inference/cost unknown",
+    "scope": "same-session protection and synthetic workflow; not actual model understanding, research benefit or tamperproof signature"
+  },
+  "S108": {
+    "protocol_commit": "a4c2eb01e92526b73e2dee4e24f1ba7aa38d5867",
+    "result_commit": "5fa9dce69fd447e9c885e15e732667caf1af5df5",
+    "result_sha256": "762d92f53422976fd6b0928f4a7f35d0572fc6803bfb11cb04315cc1176493f8",
+    "s065": {
+      "count": 16,
+      "mean_mrr_loss": 0.4026
+    },
+    "s067": {
+      "count": 24,
+      "mean_mrr_loss": 0.3724
+    },
+    "budget": "both original 3/3 tool, reserved 0; no new study actions/models/fits/rank/score",
+    "independent": "Decimal rechecked; second read-only run retained full log after first output truncation",
+    "limitations": "selected negative validation subgroup, exposed post hoc, not overall mean, causality, blind study or generalization; shared corpus and final metadata may be read, no final query/qrels/artifact/private"
+  },
+  "S109": {
+    "code_commit": "c1a8b3a3130f3b54eea292bc6df15e1a7aac4d0a",
+    "independent_synthetic_tests": 29,
+    "additional_independent_tests": 27,
+    "source_role": "upstream_primary_reference_not_audit_producer",
+    "limitations": "two known available cases only, binding not numerical recomputation/signature, no frontend file selector",
+    "actual_memory_import": "completed_independently_reviewed",
+    "memory_path": "runs/s109-real-published-memory/memory/memory.sqlite",
+    "memory_sha256": "f14ee417c7fa56fe127dbfbb1529f3b1cfd932353f86d02c8c1b88eabbf07d62",
+    "receipt_sha256": "fba4ffa05643091c1c6b0a4586047d0e2b1d83e7db8d59f1d751b5b2bcfd4563",
+    "s065_bundle_sha256": "aa7b3be6cb250fbf51827765087c966840e27bf72e708484aa254915e992aad3",
+    "s067_bundle_sha256": "d92f6b7b6c76842fe8d9b95d92fdebed0ca362f5d6305865b065f277b14a00d0",
+    "result_commit": "f9d15d9e931d02df4f0f849713717acb828ed356",
+    "old_project_check": "not opened on import; S108 previous 3/3 verification only"
+  },
+  "S110": {
+    "commit": "89dbefd898ab3c6a865983e57fba1f1250cdec42",
+    "independent_python": 17,
+    "browser": "real Chromium/local HTTP import and same-ID HTTP replay; browser disconnected recovery button not tested",
+    "scope": "no automatic plan citation, no model or real research; old Project budget not reopened"
+  },
+  "S111": {
+    "commit": "c873cb7e87be3f7f64827dfd46ac7f72ab6bc60e",
+    "independent_tests": 50,
+    "additional_independent_tests": 24,
+    "browser": "normal registration and first packet absent stop; two real os._exit(86) windows",
+    "runtime": "-B and fresh empty PYTHONPYCACHEPREFIX required for new entry",
+    "scope": "registration/read only, future controller ID not reserved, no UI primary/feedback action"
+  },
+  "S112": {
+    "commit": "74d8021816fb62c895e08467035885c1c7bc3119",
+    "author_tests": 43,
+    "independent_tests": 43,
+    "additional_independent_tests": 42,
+    "scope": "backend only; direct races were function injection, no real multi-process contention or UI; failed/rejected/unknown stop",
+    "old_pins": "S111 old-pin registrations cannot be auto-upgraded"
+  },
+  "S113": {
+    "commit": "7db84ce25e8bad8080daed822503e9a449856b16",
+    "source_head": "b714302b0258dbcebe43dcc4eed95ee67dd1458d",
+    "probe_sha256": "a4634a8bdc158d169bc9fe8cd35fc73274ae5aedb3b7f9157006b67b11a8297a",
+    "review_manifest_sha256": "9f01abc233ca9c945291a02907abda9929fcb55f3457850bb22585f417eaaff1",
+    "independent_scenarios": 8,
+    "limits": "synthetic selected processes, not power failure or adversarial isolation; three rollback journals retained"
+  },
+  "S114": {
+    "commit": "6cfab2102b8da94cd823d3a3a0004e5af427abf7",
+    "independent_tests": 29,
+    "additional_independent_tests": 43,
+    "scope": "synthetic Chromium/local HTTP; pending total=9 mocked, project-switch hidden control programmatic",
+    "limitations": "primary consumes up to one tool doing dev/validation ranking and score; old staged v2 projects add optional metadata; no feedback branch UI"
+  },
+  "S115": {
+    "commit": "a8bf70d5e7a7f9434cef338a3dce1efbb5a540a9",
+    "independent_tests": 52,
+    "additional_independent_tests": 51,
+    "extra_transaction_tests": 3,
+    "scope": "known completed primary only; unknown/missing stop; function-injected races, no UI or new real study",
+    "audit": "up to one tool using saved results; no new rank/score/fit/model/final"
+  },
+  "S116": {
+    "commit": "ce0fcc0ed070b7b2c2995186d892dc461544e4c9",
+    "source_head": "6f4abfe059207c75b042fd09b0abbbd5c805a696",
+    "windows": 10,
+    "real_races": 2,
+    "asymmetric_branch_cases": 4,
+    "scope": "independent synthetic processes, no proof power failure/all races; each case baseline 1 synthetic primary, audit separately budgeted",
+    "manifest_sha256": "76cf350c97c7508807e393aab4ec627726642575d6e721872289698ab527fbae"
+  },
+  "S117": {
+    "commit": "c74f8d14afe932536915ede1d06200a197ed6b4b",
+    "independent_tests": 11,
+    "projection_tests": 2,
+    "scope": "actual synthetic Chromium wait/audit/budget-wait and recovery; unknown/blockers/9 pending mocked; unknown stops, no true study/model",
+    "manifest_sha256": "976246cd573bf3b32da2c32c65a15e97144b1bc51bf97073b64bd6255fff8ae8"
+  },
+  "S118": {
+    "commit": "68972e4937a98d7f957150a90d6e085159add681",
+    "source_head": "6536cdf219e8f66a9ad50315eda7ca3b224ac6d7",
+    "wait_project": "project-92e04b930694406cba7cafd4c9435537",
+    "wait_tool_budget": "1/2",
+    "audit_project": "project-3997de7402e04e96b32d89d06ba7d483",
+    "audit_tool_budget": "2/2",
+    "browser_log_sha256": "703393e90fdaed42be9ca2cba0cd74d648f295da3a5081fbfe7ae107a58d4167",
+    "verification_sha256": "4ce120b274baaf92ec7434c77210a56d040001cdb2834862d63cda79f637ba69",
+    "limits": "synthetic human-selected thresholds and [0,0], no model understanding or real scientific gain; backend network/fit/rank no independent sentinels"
+  },
+  "S119": {
+    "commit": "2b993c37188eeab699566c3769d7cc4eb1a8957f",
+    "source_head": "c8611e232d8ec64406c91232c302852344e10726",
+    "freeze_manifest_sha256": "7617d4b3ed7485945fe43a2dbd9f08ed1e92fe9d4ad1066ab8daff5eda30dd0b",
+    "verification": "independent static review, frontend tests and four actual Chromium/local HTTP synthetic scenarios",
+    "limits": "selected exposed subgroup, deterministic editable advice only; no automatic thresholds, execution, model or demonstrated research gain",
+    "next": "independent licensed zero-model research candidate review, metadata only"
+  },
+  "S120": {
+    "commit": "2f9f92d",
+    "source_head": "c82e93f68b7ebdece641e406463d0f5199bd0fc8",
+    "source_manifest_sha256": "e6443c8480d090e4c299df9d6f68dcd85472cb09bb46be66d69646ed9cbbca8d",
+    "independent": "4/4 focused and 4/4 prior contracts; separate replay sentinels zero selected dispatch calls, unchanged SQLite and budget",
+    "synthetic_final": "met TFIDF final MRR difference -0.75; notmet BM25 same-arm 0, TFIDF counterfactual unknown",
+    "limits": "synthetic only; no independent network or fit sentinel, no old pin migration, no real research gain"
+  },
+  "S121": {
+    "commit": "e6e78c3f3e27634f9d559ce8009e201b345054d6",
+    "source_head": "72ca7f19d20ecb7877a5d8f7a4dc78891d122ca6",
+    "manifest_sha256": "415e0293f622660f992542b57d789ef56dc94e42c1413ae9295bdeebbeef7595",
+    "verification": "author 83/83, independent 14/14 and 35/35, one real two-process synthetic contention and historical original-ID replay",
+    "limits": "Python manager only, no UI or autonomous successor policy; no holdout projects; synthetic source unknown injection, no independent dedicated S115 outcome-unknown injection; no real study/model"
+  },
+  "S122": {
+    "commit": "a0118d56c78141df4c6d1bbc69cc2627c68803c6",
+    "source_head": "39030cfc85c6dbc1fb13c21c9965fd48df2100b2",
+    "manifest_sha256": "28d7cbc5a930a9bf66a69d0a70364f003efc5f5ab03c7623fc00b56c2010a55f",
+    "verification": "author 47/47; independent 12/12 and full file tree comparison; two writer.lock files each 1 byte",
+    "limits": "synthetic only, Python only, no dispatch, audit requires new authorization, no holdout or knowledge_refs, old pins not migrated"
+  },
+  "S123": {
+    "commit": "7e1d8d5fbb99702c216ae15d985b581595d0dda2",
+    "source_head": "86221bfb8cdb1c3899cbf4e1feecb31265bc1421",
+    "manifest_sha256": "fca12be5421be4c973a00eb51d4ba240727c20af72c8bcd0845676102032bd6f",
+    "verification": "author Python 21/21 and browser; independent 3+3 browser, A-B-A, real sidecar, HTTP 4/4, prior pin synthetic; unknown/pending/DOM mocked",
+    "limits": "no S121 save UI, no dispatch/new research/model; preview may write lock; old real projects not opened"
+  },
+  "S124": {
+    "commit": "e138250fab5930d3a2dcbed1384ab57b5b78b634",
+    "source_head": "0f6a86f39a87f40976d09b7640003c111ed1a5c7",
+    "manifest_sha256": "366d107f362e0b1fc5188ff0bcd27b5f1ed149dfe3f9b8e7b686c4e4aca165c8",
+    "verification": "author 40/40 independent 10/10, two function-injected transaction windows recovered in new process; prior pin refused by new manager",
+    "limits": "Python only new manager pin; old projects not migrated; no SIGKILL/power-loss proof or real research/model"
+  },
+  "S125": {
+    "commit": "f7d7feb3256823df779048d1315cbb1bbadf217c",
+    "source_head": "da56ef2a2b5934939418bf2e1bbba4355b6e2a50",
+    "manifest_sha256": "628f91860e91486f184ce3f8981e62fe52e6ef027b1ecebccc35b1f3c144d3bc",
+    "verification": "author 32/32, independent 13/13 with 15/60s test client; real Chromium synthetic normal/lost reply/storage/multitab/no-active/cross-project; S124 pinned synthetic compatibility",
+    "negative": "two independent earlier 5s HTTP timeout failures retained; single timing 2.209s, no claim 5s performance improved",
+    "limits": "session body sensitive; browser locks cooperative, double storage cleared or cross-device cannot guarantee recognition; requires no holdout; no new real research/model"
+  },
+  "research_proposal": {
+    "commit": "5622de0",
+    "candidate_audit_commit": "860290a",
+    "scope": "metadata only; Wikinews protocol is conditional and unapproved, no downloaded content/real project/model",
+    "limits": "source over 40MiB, licensing and provenance, parser and purpose semantics, actual SHA and synthetic rehearsal unresolved; NFCorpus one document preview accidentally exposed"
+  },
+  "S126": {
+    "commit": "f6a3c7b1152475bb92924cf0cb3989eb053ba0d4",
+    "source_head": "c9726b02d779a2dfa14f073605d96da2dda4b063",
+    "manifest_sha256": "7eb9d035c4706b7f3f07efb7fdde13c3bebf16cf1056f483fc3fb59d03cb666f",
+    "verification": "author and independent 14/14 synthetic; old pin/new code cross-process protection; coordinated tamper can evade same-ledger consistency",
+    "limits": "operator declaration not license/authorization; status scope is shape only; default evidence budget 8; old pins not migrated; no real research"
+  },
+  "S127": {
+    "commit": "c85ed7a6da7a73c90643c309826e8f9ef8656e88",
+    "source_head": "e17c27121c9e706a88041ab5ea51f81fb44bc316",
+    "manifest_sha256": "7f6c773896b4edff7d04f157a0450cb697a5180f53e95ffa41bedd883627af98",
+    "packet_sha256": "cc62d84e405fa61cd297128bc792deb8ca4311e02830e402c3ac85c43e9ec923",
+    "verification": "independent 15/15; independent standard-library recompute 1005→1002 components, 1000/50/100 and 150 mappings, 11 files byte equal",
+    "limits": "built-in synthetic only; no real dump parsing/rights/auth, no Project or rank/score/model/fit"
+  },
+  "S128": {
+    "commit": "ebaa8a4f281d2a6f5c55ade939483b08f1e3b1f8",
+    "source_head": "aafae0e5f3763811bb0e5ce24175b96fcd6e9e88",
+    "project": "project-58451f890805469cb0f1945adaf469c9",
+    "run": "run-fc7dc8e83fc9402a9c8e99c5f64f9093",
+    "primary_id": "s128-primary",
+    "final_manifest_sha256": "1ebae7cfddb0a135c4db2d3bd8ce77fe6e65ca4c0de06743da561dae69ac38ba",
+    "result": "synthetic validation [0,0] met→wait, 1/2 tools, 0 model/fit/evidence; browser original-ID resume after discarded response",
+    "negative": "first run observer attached wrong rank function and failed; rank300 from saved artifact, not real-time independently counted",
+    "limits": "single synthetic input/met branch; read-only independent review did not rerun browser/primary; no real research"
+  },
+  "S129": {
+    "commit": "a873fd6cef436a9a793df930a7c4cc37184c8261",
+    "source_manifest_sha256": "59e6e7e84cce42a06133b374887adff6987fef7980123f53d3355df76649c509",
+    "packet_sha256": "cbcf90e7b50d58dad3233a0a03fcb9f02fc07394250ee6a784557e59a7023e8e",
+    "verification": "independent 21/21 synthetic format/old tests; 11 files byte equal; no rank/score",
+    "limitations": "engineered whitebox known-query distractors, -0.5 theoretical only, no unseen scientific results; packets locally retained, bytes not committed; manifest recorded old HEAD; review-end newer docs-only HEAD, test-start HEAD unknown"
+  },
+  "S130": {
+    "commit": "0dc9074d79bafd49771574533b2fd1befb7cd4fb",
+    "source_head": "435578e5507c499d1a48995c3c17872d10b52d22",
+    "result_manifest_sha256": "ef7e7e76b609bc0eadfd67a4504ab00b734a6c0993d501c50485e7e85cb95774",
+    "wait": "synthetic S127 [0,0] met→wait, 1/2 tools",
+    "audit": "whitebox S129 [0,-0.5] not_met→audit, 2/2 tools",
+    "verification": "independent review of 9 claims and 600 saved rankings; both registered with zero actions first; author profile per primary index1/retrieve300/metrics300; four same-ID resumes selected counters zero",
+    "limits": "S129 designed around fixed queries, fixture fitting only; no real research, OS isolation or measured external cost; 0 model/fit/evidence"
+  },
+  "S131": {
+    "commit": "f3f4d55aa0a154991dfc430d9fc3fcd718894fee",
+    "source_head": "d6270082c5f51ebbe4cdb4df7745192999a6c8ad",
+    "backup_manifest_sha256": "6c65ae930178bff23305b9d74143aaa83e03ff07b8a2e6d61ce38a8b825625c7",
+    "result_manifest_sha256": "35aa10fa0326d48cb05c3397c0f0127287e43ce14071e49ec07ea0490a9bac2f",
+    "verification": "independent read-only DB table/claim/body verification and 199 file manifest; browser response dropped deliberately by author, reviewer did not rerun",
+    "result": "S127 1/2 preview suggest audit requires new authorization; S129 2/2 audit already completed; both may_execute false, no new research dispatch",
+    "limits": "synthetic whitebox; cooperative thread profile only; no real research/model"
+  },
+  "budget_deviation": {
+    "description": "Two unauthorized potentially billable Firecrawl scrapes for UCI 501 official metadata; stopped further use",
+    "scrape_ids": [
+      "01a1e19d-d89b-747e-8d21-c2415e4440a0",
+      "01a1e19d-d99c-748b-991f-939077462fe6"
+    ],
+    "reported_credits_used_each": 1,
+    "actual_billing": "unknown",
+    "model_or_dataset_download": "none reported"
+  },
+  "uci_proposal": {
+    "commit": "9586c5fb523ca6cf350a84f9b8d36ff69988d946",
+    "reviewed_draft_sha256": "f8051b1a62a3acbe978a07748a546727073fe309f6862cabf963b0de0abf6eac",
+    "limits": "station/timezone/rights/data bytes unresolved, snapshot-bound time verification and safe first quality recovery not implemented, no study/data acquisition",
+    "budget_deviation": "two unauthorized Firecrawl metadata scrapes creditsUsed=1 each, actual billing unknown, stopped"
+  },
+  "next_scheduled_trigger": "2026-11-16T13:47:27+08:00",
+  "S132": {
+    "commit": "3737fc8209c80797a27cf7e904efcef30c38c603",
+    "source_head": "b0715cd76b88f7d87b53bfff2970bdaa67fecd4f",
+    "manifest_sha256": "a73a2c8903c5a361d94e66fbadab374712d35bf834d0f0be9a9df6ee4eed8e1f",
+    "verification": "final independent synthetic 72/72; author prior 92/92 predates last reader change; faults mostly function/SQL injection",
+    "limits": "fixed synthetic only, no UCI/time-source gate; not real multiprocess/SIGKILL/power loss proof; no model or actual study"
+  },
+  "S133": {
+    "commit": "cd35eaf2bb0e873bd951f2c51558954876cf1b2f",
+    "source_head": "dda74a9f3feb2cf120ebe67ebf9c01e42ef3a39b",
+    "source_manifest_sha256": "560f16ab197da7c7e643f831dcb74eb505b443169ac3a0f57acf57a72ab691f6",
+    "raw_manifest_sha256": "fb2f4f2df8f70226adb7def9f158642ce0fa5066b12488862706a9d7b1ba276d",
+    "verification": "nine SIGKILL and two real process races; original verifier exit1 due 3 preserved journal files; adapted verifier on copy 11/11, no original recovery inferred",
+    "limits": "synthetic fixed source and selected windows only, not power-loss/OS isolation; early stderr only in tool session reconstructed note not raw; real UCI unready"
+  },
+  "S134": {
+    "commit": "2c3789c7a931d6e55728099c9f7b49579056eb1c",
+    "source_head": "00f69edf222a9af1717c8c4ad22e55b8fca8e14d",
+    "manifest_sha256": "1c9983f1a2c1130384c6c48c3372b31b530c62ebd715eff2d89af55c9f2a1514",
+    "packet_sha256": "e0930f259b942f03ba044bdd3e5dcf1a75f49cf14fe764e07b2e495c1be157e9",
+    "report_sha256": "1d18eeb4c6fccfcf8675c235fb8c4e0d0028366da3a4f54ab9f15e2ccda59772",
+    "verification": "author and independent 11/11, independent standard library 28 leap-day hours/26 pairs, six files identical",
+    "limits": "synthetic naive clock, not UCI/permission/timezone or dispatch gate; no model/real research"
+  },
+  "S135": {
+    "commit": "1bc5a5291fc211b4e341de3e5a79fd5bc264c89f",
+    "source_head": "4b8980b7836bf559153e99a353c468b3800e6506",
+    "manifest_sha256": "5ce849ef060c5d50d0f4ca509591936051416cd847760472348a98423009bb8f",
+    "verification": "independent new process 53/53; own test author separately 16/16; source/claim drift and cooperative flock",
+    "limits": "synthetic only, no dispatch gate, old wire/pins unchanged, no real UCI; fault injection not real SIGKILL"
+  },
+  "S136": {
+    "commit": "f5d49fdf21fc97c3c3d100f8e70387cd706c4349",
+    "source_head": "57e5ebe80d38a35fe2e7d1419e17e81b3ea91c56",
+    "manifest_sha256": "78510e100594b5f04977b63a04606e82d184a59bf5264900e517a902a4e4deaa",
+    "verification": "independent 17/17 synthetic, old contracts 3/3 and marker deletion 1/1; author compatible 42/42",
+    "negative": "initial observed name shadow caused recursion, parent not written/no quality tool, log retained",
+    "limits": "synthetic fixed packet only, not a global gate; reader unlocked observed, fault injection not real SIGKILL/races; no UCI/model"
+  },
+  "S137": {
+    "commit": "397f94778b9bfd5fd1f2bd9b66756793f71a52dc",
+    "source_head": "4eded8b4282f6e3824e8ff817c081e45c0636cac",
+    "evidence_manifest_sha256": "45693be4d4133ff78ad91334c1f3c266cf46caa427940162838d8d15cc0dca29",
+    "verification": "6 actual SIGKILL inc unknown, two races each consumed 1 synthetic tool, three drifts; 11 cases verified from 66 database copies; 1315 originals unchanged",
+    "limits": "5 postcommit windows only; raw snapshots no sidecars, no hot journal rollback; observer covers quality adapter only; no real UCI/model"
+  },
+  "S138": {
+    "commit": "2f2584dd90cd72e8ec68311e373dd3c2e05b1e09",
+    "source_head": "e89f21fe01512c0c0f30e42ddc65b907499aec5c",
+    "evidence_manifest_sha256": "33188ee7a71d89af7deac4344ea8476bb3d5d0057f0d35fb0d52299aee3c184d",
+    "result": "two independent synthetic cases actual numeric adapter once after report/source drift; both 2/2 tools, actual payload original packet",
+    "limits": "does not prove use of modified bytes, synthetic only; strict numeric fix not yet implemented; existing S136 covers first action only"
+  },
+  "S139_wip": {
+    "base_commit": "d1601c7cc4b28c2c58253a4e1a031de03dc7982e",
+    "checkpoint": "runs/s139-checkpoint-002/manifest.json",
+    "checkpoint_manifest_sha256": "c426eaca2780363b4046fbc10ece9faab76969282cc3f894ddf00930c5c36c51",
+    "state": "uncommitted, incomplete, untested; existing workspace changes preserved",
+    "blocker": "implementation agent errored: content flagged for possible cybersecurity risk, no specific content given",
+    "next": "review preserved WIP and platform restrictions; never reset or overwrite; second association drift issue remains open"
+  },
+  "S139_review": {
+    "commit": "a3726697454735457591e6270ba3bc920c53a21f",
+    "checkpoint_sha256": "c426eaca2780363b4046fbc10ece9faab76969282cc3f894ddf00930c5c36c51",
+    "result": "five WIP files and diff match saved checkpoint; independent static review identified missing manager/controller interfaces, wrong child claim branch, missing time rechecks and old entry protections",
+    "targeted_test": "one isolated synthetic test failed AttributeError missing LocalWorkbench.advance_synthetic_time_numeric; log runs/s139-resume-20261116T1044/basic-test-corrected.log SHA eb631a555c4f8dab689928f463d14194984385284a198b2d38752395c4a89eaf",
+    "earlier_test_invocation": "wrong class name caused test loading error, preserved basic-test.log",
+    "evidence": "94 S138 runs files and manifest SHA verified, no new real research",
+    "platform": "previous implementation agent errored possible cybersecurity risk; exact flagged content unknown; no bypass attempted",
+    "budget_deviation": "prior unauthorized two Firecrawl metadata requests each reported one credit, actual billing unknown; no new paid calls"
+  },
+  "research_closure_20261124_1228": {
+    "schema_version": "project-progress-report-v2",
+    "timezone": "Asia/Shanghai",
+    "start_time": "2026-11-24T12:28:00+08:00",
+    "checkpoint_time": "2026-11-24T16:08:14+08:00",
+    "next_alignment": "2026-11-24T18:28:00+08:00",
+    "live_candidate_at_checkpoint": "50360137d90aaace30003aaaa28a93bba99ecbe3",
+    "previous_full_reference": {
+      "commit": "e36d0dfb8214e1dfe2318f91f0395a3185cce9a2",
+      "passed": 2406,
+      "failed": 1,
+      "skipped": 32,
+      "subtests_passed": 2255,
+      "failure": "Exact analysis.protocol shape; moved split provenance to a sibling field in 9e60b1c, targeted regression passed."
+    },
+    "public_directory_success": {
+      "dataset_id": 242,
+      "catalog_candidates": 11,
+      "rows": 768,
+      "pearson_r": 0.20750499116036222,
+      "cold_http_gets": 3,
+      "warm_http_gets": 0,
+      "local_tools": 2,
+      "source_reads": 1,
+      "fits": 0,
+      "model_calls": 0
+    },
+    "matched_comparison": {
+      "rows": 398,
+      "pair_count": 392,
+      "pearson_r": -0.7784267838977761,
+      "equal_max_tools": 3,
+      "adaptive_actual_tools": 2,
+      "fixed_actual_tools": 3,
+      "evidence_reads": 0,
+      "new_official_http_gets": 0,
+      "new_fits": 0
+    },
+    "delivery": {
+      "report": "workbuddy/evidence/uci-energy-efficiency-research-report.pdf",
+      "compare": "workbuddy/evidence/uci-horsepower-fixed-adaptive.png",
+      "judge_sample_sha256": "c0843ef86df211550c9ee044d5e52a59edc1fda02e29139ad353b58d12790467",
+      "judge_sample_independent_download": true,
+      "worked_commit": "5036013",
+      "wheel_sha256": "ed0ea832e5337db0b9c1ca7649f9bc7198c1d5da68ffc0770b335c303967953a"
+    },
+    "platform_boundary": "Five curated Workbench entries on cloud computer loopback. AgentArts China online trace, identity and settlement are unconfirmed. Open-domain scientific completion and a matched mature harness comparison are pending.",
+    "natural_question": {
+      "source_candidates": 11,
+      "source_id": 242,
+      "locale": [
+        "en",
+        "zh"
+      ],
+      "method": "Pearson r",
+      "source_fits": 0,
+      "model_calls": 0,
+      "fresh_user_cached_source": {
+        "field_pair": [
+          "Wall Area",
+          "Cooling Load"
+        ],
+        "pairs": 768,
+        "pearson_r": 0.42711699766713346,
+        "local_tools": 2,
+        "source_reads": 1,
+        "public_http_gets": 0
+      }
+    },
+    "common_row_comparison": {
+      "within_project": true,
+      "aligned_tools_used": 2,
+      "different_rows_tools_used": 3,
+      "common_rows_in_recompute_case": 4,
+      "first_winner": "pressure",
+      "common_winner": "temperature",
+      "fit_attempts": 0
+    },
+    "jobshop": {
+      "baseline_makespan": 11,
+      "disrupted_makespan": 12,
+      "scheduled_conflicts": 1,
+      "solver_calls_disrupted": 1,
+      "solver_calls_unchanged": 0
+    },
+    "full_9e60b1c": {
+      "passed": 2413,
+      "skipped": 31,
+      "subtests_passed": 2249
+    },
+    "live_catalog_entries": 5,
+    "private_original_confirmation": {
+      "additional_tools": 0,
+      "additional_evidence_reads": 1,
+      "total_tools": 2,
+      "total_evidence_reads": 2,
+      "new_fits": 0,
+      "new_model_calls": 0,
+      "five_files_per_stage": true,
+      "cold_unchanged": true
+    },
+    "source_provenance": {
+      "matbench_dataset_doi": "10.18126/524z-vd6m",
+      "temperature_stage_verified": false,
+      "specimen_identity_verified": false
+    },
+    "alignment_time": "2026-11-24T15:28:00+08:00",
+    "subagent_model": "gpt-6.2-sol",
+    "latest_complete_full_reference": {
+      "commit": "73eea10119b54d74e0f0e167fac972606486c928",
+      "status": "completed",
+      "passed": 2449,
+      "failed": 0,
+      "skipped": 33,
+      "warnings": 1,
+      "subtests_passed": 2363,
+      "duration": "1745.50s (0:29:05)",
+      "recorded_at": "2026-11-24T16:23:53+08:00",
+      "log_sha256": "0801041f6ea2ccaa83b2028f1f93e4fd872c2a6003c4eee23d15f7f716308196"
+    },
+    "running_source_full_regression": {
+      "commit": "73eea10119b54d74e0f0e167fac972606486c928",
+      "status": "completed",
+      "passed": 2449,
+      "failed": 0,
+      "skipped": 33,
+      "warnings": 1,
+      "subtests_passed": 2363,
+      "duration": "1745.50s (0:29:05)",
+      "recorded_at": "2026-11-24T16:23:53+08:00",
+      "log_sha256": "0801041f6ea2ccaa83b2028f1f93e4fd872c2a6003c4eee23d15f7f716308196"
+    },
+    "new_billed_model_calls": 0,
+    "next_external_action": "Execute 101 for two rounds in an authenticated, quota-verified cn-southwest-2 workspace. Retrieve original trace, node outputs and usage, then verify same-project ingestion.",
+    "observation_flip": {
+      "two_steps": true,
+      "total_tools_each": 2,
+      "evidence_reads_each": 0,
+      "model_requests_each": 0,
+      "fits_each": 0,
+      "no_missing_1975_79": {
+        "pairs": 157,
+        "pearson_r": -0.7650858333085941
+      },
+      "four_missing_1980_82": {
+        "rows": 89,
+        "counts_by_year": [
+          2,
+          1,
+          1
+        ]
+      },
+      "native_archive_sha256": "4169e5d0d1f0e8f603fe30b13b277a10d8394aaaa6ad9a8c9aa8b755ea5f4499",
+      "desktop_and_mobile": true,
+      "refresh_posts": 0
+    },
+    "mature_harness_pilot": {
+      "codex_subagent_model": "gpt-6.2-sol",
+      "same_tools": true,
+      "same_provider_configuration": false,
+      "legitimate_choices_at_second_step": [
+        "grouped-quality-profile",
+        "numeric-association"
+      ],
+      "completion_parity": true,
+      "paid_provider_calls": 0,
+      "openhands_sdk_scripted_smoke_only": true
+    },
+    "arm64_emulated": {
+      "archive_sha256": "51c08b32310db640b80b127bfd446b115119f028454f0d07ea466d28afd8bc93",
+      "commit": "73eea10",
+      "sdk_restart_replay": true,
+      "native_hardware": false,
+      "platform": false
+    },
+    "automation_model_recorded": true,
+    "live_release_verification": {
+      "works_on_cloud_loopback": true,
+      "library_entries": 5,
+      "targeted_passed": 38,
+      "targeted_subtests_passed": 19,
+      "frontend_passed": 5,
+      "offline_wheel_install": true,
+      "ordinary_form_replays": 2,
+      "ordinary_form_refresh_posts": 0,
+      "exact_commit_full_suite_run": false
+    },
+    "exact_mixed_intake": {
+      "commit": "73eea10",
+      "pairs": 768,
+      "pearson_r": 0.42711699766713346,
+      "actions": 3,
+      "tools": 2,
+      "evidence_reads": 1,
+      "public_gets": 0,
+      "fits": 0,
+      "project_model_requests": 0,
+      "outputs": 5,
+      "public_catalog_candidates": 11,
+      "private_candidates": 1,
+      "distinct_english_note_status": "PROJECT_PRIVATE_NO_MATCH",
+      "receipt_archive_sha256": "e49a2b3385c38ca1f35f6f153bbc70c5c6cf408cfe8c447fb960bc67ed1e8c2e"
+    },
+    "automation_next_run": "2026-11-24T18:42:13+08:00",
+    "exact_current_restart_after_audit": {
+      "commit": "5036013",
+      "archive_sha256": "6f996282a6e8c465db752edf2197d59092b3076bc0756b0b21360569dea32253",
+      "previous_receipt_unchanged": true,
+      "final_tools": 2,
+      "final_reads": 0,
+      "appended_grouped_actions": 1,
+      "objective_met": true
+    },
+    "exact_current_two_domains": {
+      "commit": "5036013",
+      "archive_sha256": "8830cd28ddc29e0c6cb42d2da88180bf1b27bf862559f04b856c0441c3832945",
+      "each_tools": 1,
+      "each_evidence_reads": 1,
+      "each_deliverables": 5,
+      "matbench_row_id": "mb-steels-101",
+      "jobshop_available_optimum": 12,
+      "new_models": 0
+    },
+    "completed_at": "2026-11-24T16:23:53+08:00",
+    "prior_conditional_core_snapshot": {
+      "git_base": "eaa576d",
+      "source_patch_sha256": "ccefc728d301881ba8d6146f6ab73f2cba638bdb2f73604b5c2f104f147fcc0b",
+      "passed": 2447,
+      "skipped": 33,
+      "failed": 0,
+      "subtests_passed": 2363
+    }
+  },
+  "automation_20261124_1842": {
+    "started_at": "2026-11-24T18:42:43+08:00",
+    "previous_head": "c0176c8fdcb5cc5678c52c1664ffa959f939a07c",
+    "first_release": "4989d89232850504e1734056affdc1ce7b668cef",
+    "live_commit": "ba3e5e1f400e1f5831f491a99f81a291ef4a8d37",
+    "live_source_sha256": "90eca896d228c31eb56bf2c756d4c19afe45ad2a753643fbce90f040fa464e6d",
+    "subagent_model": "gpt-6.2-sol",
+    "full_regression": {
+      "commit": "4989d89232850504e1734056affdc1ce7b668cef",
+      "exit_code": 0,
+      "passed": 2453,
+      "skipped": 33,
+      "warnings": 1,
+      "passed_subtests": 2366,
+      "original_log_sha256": "43b9a587148b1f204675e8509ae8364f5f6cabdfd90c0cfa29f6adfd1a2ca57b"
+    },
+    "targeted": {
+      "commit": "ba3e5e1",
+      "passed": 69,
+      "passed_subtests": 58
+    },
+    "bilingual": {
+      "legacy_frozen_passed": 5,
+      "exact_current_frozen_passed": 12,
+      "cases": 12,
+      "selected": 4,
+      "no_match": 7,
+      "ambiguous": 1,
+      "supplemental_controls_passed": 5,
+      "stricter_policy": {
+        "basis": "uci_energy_sample_association_v2",
+        "frozen_archive_sha256": "55e34552e6ddd53700e8437ce11ac00e649da056031da128929089bc75bbe4a6",
+        "independent_counterexamples_and_legacy_replay_archive_sha256": "02f7df85354d8aa06ad4261e43ab9c5dcec461734ee0609179f4037743d795d2",
+        "legacy_replay_unchanged": true
+      },
+      "real_top_four_recall": {
+        "candidates": 8,
+        "hits": 4,
+        "both_supported_body_passages_omitted": true,
+        "status": "PROJECT_PRIVATE_AMBIGUOUS"
+      },
+      "project_isolation": {
+        "inactive_read_paths_blocked": 13,
+        "two_projects_only_own_sources": true,
+        "archive_sha256": "6f4299ca6e2bf9593e1d317f0858f4fda03cc69348bbb80c41143f719901691f"
+      },
+      "ordinary_browser_success": {
+        "commit": "ba3e5e1",
+        "rows": 768,
+        "pearson_r": 0.42711699766713346,
+        "evidence_line": 3,
+        "tools": 2,
+        "reads": 1,
+        "public_gets": 0,
+        "fits": 0,
+        "models": 0,
+        "files_verified": 5,
+        "cold_browser_posts": 0,
+        "offline_wheel_sha256": "dbf8614ad19d03d6d8034cf0d84ec5dab0b268e87b1783878018fbceafa3fd49",
+        "runtime_context_sha256": "8c1577de937477e1f908a4c3347e3b56ac616b3185b96a7ccfe77b01a93ef651",
+        "verification_archive_sha256": "8b0b4efb9307982dc0788f4cefdc0142d8fa289e5bb2e7ca637905d2737084a2"
+      },
+      "same_project_continuation": {
+        "tools_before": 2,
+        "tools_after": 2,
+        "reads_before": 1,
+        "reads_after": 2,
+        "archive_sha256": "5d6c03e4f0a306f6ce37fbef70b1badca3801807c1c913e492061b81ed39f4ae"
+      }
+    },
+    "oci_arm64": {
+      "5036013_verified_emulated_replay": true,
+      "5036013_manifest": "sha256:bc74ff26fb18fe29fa1bd51637d9ed143ccadc9e5bac0ac48131926c9d638370",
+      "release_4989d89_manifest": "sha256:af13bd6e6aa6fd23eed085f6113dfd602396813084ce0be0127220fb159d26e1",
+      "release_4989d89_emulated_smoke": "passed",
+      "release_4989d89_runtime_archive_sha256": "d55cb7779ead679bef4fe6440933d3a9d241562853dad273ccc235f820ac04ee",
+      "native_arm64_hardware": false,
+      "swr": false
+    },
+    "judge_package_commit": "4989d89",
+    "judge_package_sha256": "5a6e19445e4d6be4c8b1bf978bfd9f1e5f29da017eda439259b8cfc2b921c7e0",
+    "matched_harness_benchmark": {
+      "planned_blind_cases": 8,
+      "frozen_blind_cases": 0,
+      "matbench_native_calibration_rows": 312,
+      "hmda_bindings_verified_against_original": 13481,
+      "missing": ["unexposed admissible objectives", "independent original access conditions", "evaluator-only custody", "matched approved model access"],
+      "readiness_archive_sha256": "1f7ec36d76b001e525aa9a699bdd3009fee117cc1ade7c9c8642c95c69fd4523"
+    },
+    "new_billable_model_api_calls": 0,
+    "next_automation": "2026-11-24T21:42:13+08:00"
+  },
+  "automation_20261124_2142": {
+    "timezone": "Asia/Shanghai",
+    "previous_head": "46c0dec2eb02d234a97114de66a5eb23e40f95b2",
+    "live_code": "c753c74920a540e5c836692926ba5809b816f95b",
+    "live_source_sha256": "0436ebbed52054d27907f568e53487d92827f535e18764c9bf381d5a0a4668c8",
+    "subagent_model": "gpt-6.2-sol",
+    "developer_agents": 3,
+    "releases": {
+      "9fc1b00": {"purpose": "signed Matbench global extrema", "targeted_passed": 61, "subtests_passed": 55},
+      "feb94fe": {"purpose": "same-grant separately supplied HMDA archive", "targeted_passed": 49, "subtests_passed": 40},
+      "c753c74": {"purpose": "fold-scoped Matbench, exact match or partial report", "targeted_passed": 63, "subtests_passed": 65}
+    },
+    "full_regression": {
+      "commit": "c753c74920a540e5c836692926ba5809b816f95b",
+      "status": "passed",
+      "exit_code": 0,
+      "passed": 2458,
+      "skipped": 35,
+      "passed_subtests": 2386,
+      "warnings": 1,
+      "test_runs_directory_prepared": true,
+      "original_log_sha256": "b8d37b0c6abc348e0fd3d7076f0855e09b942239878233e435610aa24080b897"
+    },
+    "prior_full_attempt": {
+      "commit": "feb94fefd8e5140aa8e013d29b5f14ec1fbc0b84",
+      "failed": 113,
+      "passed": 2426,
+      "skipped": 34,
+      "affected_test_files": 5,
+      "test_setup_gap": "archive checkout omitted the empty runs directory required by synthetic fixtures",
+      "original_log_sha256": "d98abee6060b5f50ff4cfaf1c231ef2f8e4dc47e42088b03dfcf59b722ba0017",
+      "affected_files_retry_status": "passed",
+      "affected_files_retry_passed": 65,
+      "affected_files_retry_passed_subtests": 113,
+      "affected_files_retry_original_log_sha256": "6227d0fabae3c8be99250d0867701b74dcfeb5b61d91656313839142895c8b83"
+    },
+    "matbench_global": {
+      "held_out_rows": 312,
+      "underprediction_mpa": -1082.7703021752284,
+      "overprediction_mpa": 1142.9223293706248,
+      "underprediction_original": "/83",
+      "overprediction_original": "/542",
+      "tools_and_reads_each": [1, 1],
+      "fixed_overprediction_same_original_and_usage": true,
+      "independent_legacy_and_underprediction_sha256": "05c448735cb75ab6c92cb3b0f72f6520ffb52f121d1fac8e6fc6bf0563ac40b4",
+      "independent_overprediction_and_fixed_sha256": "4f556bf6869457c9af49c7a2eadcfbdb3207147802622af8e794cef3d33188d4"
+    },
+    "matbench_fold": {
+      "preregistered_native_cases_passed": 2,
+      "original_match_tools_and_reads": [1, 1],
+      "unresolved_original_tools_and_reads": [1, 0],
+      "same_request_cold_replay": true,
+      "redacted_review_sha256": "f7ae99de54b4a971e72101f1a14985a31c428dc3edd3611004046ecffa7d3a18",
+      "separate_waiting_browser_sha256": "201b80f19bbf2fc4f22f96b4eadbdc584ea6c473dd5754043d7624ba5cb93d02"
+    },
+    "hmda": {
+      "held_out_rows": 13481,
+      "native_score_summary_sha256": "9c4fc39b3ffcf14dbbac66725a3016501849ceeae6697de39fb071ab457203fa",
+      "first_stage_tools_and_reads": [1, 0],
+      "wrong_original_reads": 0,
+      "correct_original_additional_tools_and_reads": [0, 1],
+      "same_project_three_processes": true,
+      "cold_verification_sha256": "b37a06771df0cf4686b6d0325614a9363b93a63426d645cbfbec8dcbaa90a015",
+      "openhands_scripted_interface_archive_sha256": "990f730699ccc7896a09895d85b9582d4673d5caba1ee30ec4814f778b8e6ead",
+      "openhands_separate_custody_archive_sha256": "4003447b6808fccc7e6be3b720bc141c0e5e497574e13c2f99e9abbe03dcc1b1",
+      "separate_custody_cases": ["supported", "withheld"],
+      "same_model_live_comparison_run": false
+    },
+    "package": {
+      "wheel_sha256": "a2856479307f43978d4a089ef501bb6a7ce723fdf25ed45f63aaeccc28bbb7cd",
+      "runtime_context_sha256": "a7b9342369ca7af926d85e4d5a748671464c332666c9fc9b49b9c3c149cf1326",
+      "checked_packaged_source_paths": 257,
+      "clean_offline_install_and_same_id_replay_verified": true,
+      "checked_downloads_in_installed_workbench": 5,
+      "judge_zip_sha256": "dcc853190705e44b76eb834a088d7811c47ea402203916810f1de148ff24a684",
+      "judge_zip_payloads_verified": 15,
+      "judge_zip_local_http_verified": true
+    },
+    "installed_local_agentarts_sdk": {
+      "version": "0.1.8", "machine": "x86_64", "cold_processes": 2, "application_state_replayed": true,
+      "trial_consumption": 0, "platform_trace_verified": false,
+      "archive_sha256": "c7fa5de137bd0b1266d1967f8eb2b8064076c736be49f32d600886ee8b6a1159"
+    },
+    "new_billable_model_api_calls": 0,
+    "new_agentarts_platform_calls": 0,
+    "next_automation": "2026-11-25T00:42:13+08:00"
+  }
+}

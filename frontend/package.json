@@ -1,0 +1,22 @@
+{
+  "name": "autoresearch-workspace-ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "check": "tsc --noEmit",
+    "format": "node source-gate.mjs format",
+    "format:check": "node source-gate.mjs format --check",
+    "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@antv/x6": "3.1.8",
+    "tslib": "2.8.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  }
+}

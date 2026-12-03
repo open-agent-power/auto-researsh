@@ -1,0 +1,106 @@
+{
+  "id": "w05-govinfo-scope-field-title47-v1",
+  "source": {
+    "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-47/CFR-2025-title47-vol1.xml",
+    "package": "CFR-2025-title47-vol1",
+    "bytes": 6783943,
+    "sha256": "d549a74d16ec7afd471be68e87e6bc6274bf3495ed68fcbe7e18773c24327479",
+    "sections": 1293
+  },
+  "protocol": {
+    "arms": ["fixed_rrf", "field", "scope_field"],
+    "rrf_k": 60,
+    "followup_candidates": 6,
+    "max_followup_reads": 1,
+    "rule": "All arms share the whole-volume BM25 lead and identical alternatives: unscoped RRF winner, three body hits, three title hits, then citations from the lead, deduplicated in that order and truncated to six. Candidate metadata includes scope. Fixed RRF picks its winner unless the exact-source gate applies. Field and scope_field both rank typed paragraphs by the repository's field BM25 rule, including the lead. Only scope_field filters by the supplied Part and Subpart before that ranking. If field ranking returns nothing, use RRF within the arm's eligible alternatives, or the only available lead. Invalid or unavailable exact requests wait in all arms. Scope filtering may wait when no shared candidate is eligible. Labels and distractor notes are used only for scoring.",
+    "success": "A follow-up must actually retrieve the labelled original section and contain the labelled paragraph. Keeping the lead must select the labelled paragraph. An exact-source control passes only with the declared wait reason and zero follow-up reads.",
+    "prediction": "Scope filtering reduces out-of-scope follow-up reads compared with the field-only arm without reducing positive-case success. Results are described per case. The purposive sample does not support prevalence or statistical generalization."
+  },
+  "cases": [
+    {
+      "id": "program-experiment-results",
+      "request": {"query": "How soon after an experiment is finished must its licensee file the narrative of results on the registration website?", "field": "duration", "part": "Part 5", "subpart": "Subpart E"},
+      "label": {"section": "§ 5.309", "paragraph": 15, "answer": "Within 30 days after completion of each experiment.", "quote_needle": "Within 30 days after completion of each experiment"},
+      "distractors": [{"section": "§ 5.405", "why": "Medical testing license annual reporting rather than a program license experiment."}, {"section": "§ 5.705", "why": "Spectrum Horizons interim report after grant."}]
+    },
+    {
+      "id": "spectrum-horizons-interim",
+      "request": {"query": "When after the license grant is the interim progress report due?", "field": "duration", "part": "Part 5", "subpart": "Subpart I"},
+      "label": {"section": "§ 5.705", "paragraph": 1, "answer": "Five years after the license is granted.", "quote_needle": "interim progress report 5 years after grant"},
+      "distractors": [{"section": "§ 5.71", "why": "License terms, with unrelated five-year values for other license classes."}, {"section": "§ 18.117", "why": "Interference investigation interim reports under a different Part."}]
+    },
+    {
+      "id": "medical-test-annual-report-recipient",
+      "request": {"query": "Where does a licensee submit the yearly electronic report that lists the test activity and outcomes?", "field": "recipient", "part": "Part 5", "subpart": "Subpart F"},
+      "label": {"section": "§ 5.405", "paragraph": 1, "answer": "The Commission's program experimental registration Web site.", "quote_needle": "filed electronically to the Commission's program experimental registration Web site"},
+      "distractors": [{"section": "§ 5.309", "why": "Same destination for program-license experiment reports, with a different trigger and cadence."}, {"section": "§ 5.207", "why": "Broadcast experimental license renewal report."}]
+    },
+    {
+      "id": "voicemail-alternate-documentation-charge",
+      "request": {"query": "What additional charge applies when end-user product documentation is requested in an alternate format?", "field": "amount", "part": "Part 7", "subpart": "Subpart C"},
+      "label": {"section": "§ 7.11", "paragraph": 3, "answer": "No additional charge.", "quote_needle": "documentation in alternate formats or alternate modes upon request at no additional charge"},
+      "distractors": [{"section": "§ 6.11", "paragraph": 3, "why": "Identical wording for the different Part 6 service/equipment scope."}]
+    },
+    {
+      "id": "dispute-to-informal-complaint",
+      "request": {"query": "How long after the original dispute assistance request may the customer file an informal complaint if no settlement is reached?", "field": "duration", "part": "Part 14", "subpart": "Subpart D"},
+      "label": {"section": "§ 14.32", "paragraph": 13, "answer": "Thirty days after the Request for Dispute Assistance was filed.", "quote_needle": "Thirty days after the Request for Dispute Assistance was filed"},
+      "distractors": [{"section": "§ 14.36", "paragraph": 4, "why": "Time to answer after a complaint is served, in the same Subpart."}, {"section": "§ 14.37", "paragraph": 1, "why": "Commission disposition period after the informal complaint itself is filed."}]
+    },
+    {
+      "id": "manufacturer-informal-answer",
+      "request": {"query": "What is the ordinary deadline for the manufacturer to file its answer after the informal accessibility complaint has been served?", "field": "duration", "part": "Part 14", "subpart": "Subpart D"},
+      "label": {"section": "§ 14.36", "paragraph": 4, "answer": "Within twenty days after service, unless the Commission or its staff specifies otherwise.", "quote_needle": "within twenty days of service of the complaint"},
+      "distractors": [{"section": "§ 14.32", "paragraph": 13, "why": "Time to file the complaint after trying dispute assistance."}, {"section": "§ 1.726", "why": "Answer procedures for a different formal complaint track."}]
+    },
+    {
+      "id": "wireless-alert-withdrawal",
+      "request": {"query": "How much notice must a provider give both affected subscribers and the Commission before withdrawing its existing election to participate?", "field": "duration", "part": "Part 10", "subpart": "Subpart B"},
+      "label": {"section": "§ 10.220", "paragraph": 1, "answer": "At least sixty days before withdrawing the election.", "quote_needle": "at least sixty (60) days prior to the withdrawal"},
+      "distractors": [{"section": "§ 10.260", "paragraph": 1, "why": "Also uses sixty days, measured from a Commission announcement for providers electing not to transmit."}]
+    },
+    {
+      "id": "national-alert-test-notice",
+      "request": {"query": "How far in advance is the Commission required to give participating organizations notice of a nationwide test?", "field": "duration", "part": "Part 11", "subpart": "Subpart E"},
+      "label": {"section": "§ 11.61", "paragraph": 17, "answer": "At least two months before the nationwide test.", "quote_needle": "at least two months prior to the conduct of any such national test"},
+      "distractors": [{"section": "§ 10.350", "why": "Testing rules for wireless emergency alerts and participating mobile providers under a different Part."}]
+    },
+    {
+      "id": "tower-post-construction-reporting",
+      "request": {"query": "How many days after finishing construction must an owner notify the Commission for a structure that already has a registration number?", "field": "duration", "part": "Part 17", "subpart": "Subpart C"},
+      "label": {"section": "§ 17.57", "paragraph": 1, "answer": "Within five days after completion of construction.", "quote_needle": "within 5 days of completion of construction"},
+      "distractors": [{"section": "§ 17.4", "paragraph": 2, "why": "Registration before construction in the same Part, different Subpart."}]
+    },
+    {
+      "id": "tower-light-record-retention",
+      "request": {"query": "How long must the owner retain the record of an observed light outage or improper functioning?", "field": "duration", "part": "Part 17", "subpart": "Subpart C"},
+      "label": {"section": "§ 17.49", "paragraph": 1, "answer": "Two years.", "quote_needle": "record shall be retained for a period of two years"},
+      "distractors": [{"section": "§ 17.47", "paragraph": 4, "why": "Inspection interval for associated devices, within the same scope."}, {"section": "§ 17.48", "paragraph": 2, "why": "When to notify the FAA, rather than maintaining the record."}]
+    },
+    {
+      "id": "equipment-interference-final-report",
+      "request": {"query": "What is the ordinary deadline for the final interference investigation report following notification of harmful interference?", "field": "duration", "part": "Part 18", "subpart": "Subpart A"},
+      "label": {"section": "§ 18.117", "paragraph": 1, "answer": "Within sixty days of notification.", "quote_needle": "final report shall be filed with the Regional Director within 60 days"},
+      "distractors": [{"section": "§ 18.207", "paragraph": 3, "why": "Sixty days from grant of the application for a copy of user instructions, under a different Subpart."}, {"section": "§ 5.309", "paragraph": 15, "why": "Program experimental license results after completion of the experiment."}]
+    },
+    {
+      "id": "equipment-final-user-instructions",
+      "request": {"query": "When must the actual user instruction document be submitted if the equipment application included only draft instructions?", "field": "duration", "part": "Part 18", "subpart": "Subpart B"},
+      "label": {"section": "§ 18.207", "paragraph": 3, "answer": "As soon as available and no later than sixty days after grant of the application.", "quote_needle": "no later than 60 days after the grant of the application"},
+      "distractors": [{"section": "§ 18.117", "paragraph": 1, "why": "The same numeric duration from notification of harmful interference, for a different report."}]
+    },
+    {
+      "id": "exact-complaint-answer-source-missing",
+      "request": {"query": "Open the specified source to check how soon an answer is required following service of the complaint.", "field": "duration", "part": "Part 14", "subpart": "Subpart D", "required_section": "§ 14.36"},
+      "withheld": ["§ 14.36"],
+      "label": {"wait": "exact_source_unavailable"},
+      "distractors": [{"section": "§ 14.32", "paragraph": 13, "why": "Another deadline in the same procedure, not the requested original."}]
+    },
+    {
+      "id": "exact-voicemail-source-scope-conflict",
+      "request": {"query": "Open the specified source to confirm the charge for documentation in an alternate format.", "field": "amount", "part": "Part 7", "subpart": "Subpart C", "required_section": "§ 6.11"},
+      "label": {"wait": "exact_source_outside_scope"},
+      "distractors": [{"section": "§ 7.11", "paragraph": 3, "why": "Identical text in the declared scope, but cannot silently replace the explicitly specified section."}]
+    }
+  ]
+}

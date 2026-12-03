@@ -1,0 +1,18 @@
+{
+  "schema_version": "research-recipe-v1",
+  "id": "m4-hourly-official-score",
+  "version": 1,
+  "question": "Can the official evaluator reproduce the published score from this sealed M4 Hourly submission?",
+  "scope_match": {
+    "domain": "forecasting",
+    "contract": "m4-hourly-upstream-score-v1"
+  },
+  "need": "next_check",
+  "ordered_methods": [
+    {
+      "method_id": "forecast.m4-hourly-recompute",
+      "evaluation_ref": "m4-hourly-upstream-score-v1"
+    }
+  ],
+  "on_no_match": "wait"
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": "research-recipe-v1",
+  "id": "jobshop-observation-continuation",
+  "version": 1,
+  "question": "根据新的设备观测继续原排程项目，必要时再求解。",
+  "scope_match": {"domain": "scheduling", "contract": "jobshop-machine-availability-v1"},
+  "need": "next_check",
+  "ordered_methods": [
+    {"method_id": "research.source-selection", "evaluation_ref": "source-extraction-only-not-scientific-approval"},
+    {"method_id": "scheduling.jobshop-observed-availability", "evaluation_ref": "jobshop-observed-availability-v1"},
+    {"method_id": "scheduling.jobshop-availability", "evaluation_ref": "jobshop-machine-availability-v1"}
+  ],
+  "on_no_match": "wait"
+}

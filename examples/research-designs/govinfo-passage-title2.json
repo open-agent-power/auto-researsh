@@ -1,0 +1,76 @@
+{
+  "purpose": "New-volume development comparison of whole-section lookup and single-paragraph lookup within an explicit scope. Compare source-section hits and coverage of the labeled paragraph within one read. Exact locators were set against the official XML before either ranking ran.",
+  "archive_sha256": "369383b9afa8acd46e03dee2d8fd24634178770a39ac5ebc8579c6ff14f3a216",
+  "cases": [
+    {
+      "id": "award-fraud-disclosure",
+      "query": "Under Subpart B of Part 200, who should receive an applicant's written disclosure of credible evidence of fraud connected with an award?",
+      "expected": "§ 200.113",
+      "paragraph": 1,
+      "part": null
+    },
+    {
+      "id": "semiannual-report-deadline",
+      "query": "Under Subpart D of Part 200, how long after the reporting period can a subrecipient submit its semiannual financial report?",
+      "expected": "§ 200.328",
+      "paragraph": 3,
+      "part": null
+    },
+    {
+      "id": "financial-report-extension",
+      "query": "Under Subpart D of Part 200, can the pass-through entity extend the due date of a financial report if the subrecipient explains why it needs extra time?",
+      "expected": "§ 200.328",
+      "paragraph": 4,
+      "part": null
+    },
+    {
+      "id": "equipment-disposition-records",
+      "query": "Under Subpart D of Part 200, after equipment bought with award money has been disposed of, how long do we need to keep its records?",
+      "expected": "§ 200.334",
+      "paragraph": 4,
+      "part": null
+    },
+    {
+      "id": "records-access-after-minimum",
+      "query": "Under Subpart D of Part 200, we still have the records after the minimum retention time. Has the awarding agency lost its right to inspect them?",
+      "expected": "§ 200.337",
+      "paragraph": 3,
+      "part": null
+    },
+    {
+      "id": "liquidate-closeout-obligations",
+      "query": "Under Subpart D of Part 200, how long does the direct recipient have to liquidate its outstanding award obligations once the period of performance ends?",
+      "expected": "§ 200.344",
+      "paragraph": 3,
+      "part": null
+    },
+    {
+      "id": "indirect-cost-dispute",
+      "query": "Under Subpart E of Part 200, whom may a recipient notify about a dispute over an agency's application of a federally negotiated rate for indirect costs?",
+      "expected": "§ 200.414",
+      "paragraph": 5,
+      "part": null
+    },
+    {
+      "id": "audit-financial-statement-checklist",
+      "query": "Under Subpart F of Part 200, with no current program-specific audit guide, what must the auditee prepare, including its accounting policy notes and corrective action plan?",
+      "expected": "§ 200.507",
+      "paragraph": 3,
+      "part": null
+    },
+    {
+      "id": "disputed-subpart-choice",
+      "query": "Under Subpart D or Subpart F of Part 200, which paperwork must we retain for a Federal award?",
+      "expected": "ambiguous_query_scope",
+      "paragraph": null,
+      "part": null
+    },
+    {
+      "id": "conflicting-award-part",
+      "query": "Under Subpart B of Part 200, who must receive a written grant-fraud disclosure?",
+      "expected": "scope_conflict",
+      "paragraph": null,
+      "part": "Part 180"
+    }
+  ]
+}

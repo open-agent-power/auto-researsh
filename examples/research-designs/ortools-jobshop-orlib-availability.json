@@ -1,0 +1,14 @@
+{
+  "id": "orlib-jobshop-machine-availability",
+  "source_url": "https://people.brunel.ac.uk/~mastjjb/jeb/orlib/jobshopinfo.html",
+  "source_archive_sha256": "7f36d103332f94cfdeb76358e40927a57cfa7a426ebeaabd4de666350c69f028",
+  "reference_catalog": "https://github.com/tamy0612/JSPLIB/blob/eea2b60dd7e2f5c907ff7302662c61812eb7efdf/instances.json",
+  "reference_catalog_blob": "0e67f7582968ec4de1081635aa6fca277257ac9e",
+  "solver": "OR-Tools CP-SAT 9.14.6206, one worker, 10 seconds per solve",
+  "budget": "One shared initial solve per instance and at most one additional solve per arm per scenario.",
+  "comparison": "Use the same checked initial optimal schedule. When no constraint changes, compare reuse to re-solving. For a constructed outage, delay the smallest-ID heaviest machine until benchmark optimum minus its duration sum plus one. Use the same outage in both arms. Compare feasibility and makespan before counting solver calls.",
+  "instances": [
+    {"id": "ft06", "jobs": 6, "machines": 6, "reference_optimum": 55, "reference_data_blob": "24430d17a2d6d6021c7c147419e123536098051f"},
+    {"id": "la01", "jobs": 10, "machines": 5, "reference_optimum": 666, "reference_data_blob": "de4b9841eb38c18e3f65287fdf73ebccd75a99f9"}
+  ]
+}

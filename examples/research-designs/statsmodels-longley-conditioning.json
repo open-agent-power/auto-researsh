@@ -1,0 +1,39 @@
+{
+  "id": "statsmodels-longley-conditioning",
+  "upstream": {
+    "version": "0.14.6",
+    "commit": "40e6a84d26ac74623c6b94b718f0987ef0351c53",
+    "license": "BSD-3-Clause",
+    "example_sha256": "cc315d6c40305e7606ec37ec7d70aea8b6d4994b3bd2bf395927d3f0706d4c37",
+    "data_sha256": "0927ec7cc34edb5670920cb2ff1542e46de27a2010746e1662f4276cf3569a24",
+    "loader_sha256": "a544b2f70e8ba62c0a503815c0affd755f83ed80a1b8031130ef846a07a7dbfd",
+    "model_sha256": "9d7994924b8e12928c95eaf51cadbf1681f6f17e8f1903f1cfd43bfc3464e6c0"
+  },
+  "dependencies": {"statsmodels": "0.14.6", "numpy": "2.2.6", "scipy": "1.16.3", "pandas": "2.3.3"},
+  "certification": {
+    "url": "https://www.itl.nist.gov/div898/strd/lls/data/LINKS/DATA/Longley.dat",
+    "sha256": "fc4b0c824f8f0b834eb8e7d1c4c7e0b3cebdd7987bcb085e8f5e1007582480ea",
+    "data_license": "Public domain as stated by the Statsmodels Longley data loader",
+    "rows": 16,
+    "response": "TOTEMP",
+    "predictors": ["GNPDEFL", "GNP", "UNEMP", "ARMED", "POP", "YEAR"],
+    "relative_tolerance": 1e-8,
+    "absolute_tolerance": 1e-12
+  },
+  "followup": {
+    "condition_number_trigger": 20,
+    "trigger_scope": "Original example's unit-length column condition number; a diagnostic heuristic for this case",
+    "maximum_paired_prediction_delta": 1e-6,
+    "diagnostic_target": "YEAR",
+    "native_association_absolute_tolerance": 1e-12,
+    "decision": "If the official fit matches NIST and the original normalized condition number exceeds 20, refit the same model with centered and scaled predictors plus an intercept, compare fitted values on the same 16 rows, and retain the native descriptive YEAR correlations."
+  },
+  "budget": {
+    "cpu_fits_per_fresh_process": 2,
+    "scientific_processes": 2,
+    "native_tool_calls": 2,
+    "source_reads": 1,
+    "model_api_calls": 0
+  },
+  "limits": "Calibration and numerical sensitivity on the fixed in-sample data only. No significance, temporal holdout, real-world forecast, causal, or promotion claim."
+}

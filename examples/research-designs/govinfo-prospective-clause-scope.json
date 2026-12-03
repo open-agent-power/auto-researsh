@@ -1,0 +1,95 @@
+{
+  "schema_version": "govinfo-prospective-clause-scope-v1",
+  "id": "govinfo-2025-cfr-17-29-prospective-absence-and-conditional-consequent",
+  "source": {
+    "title17": {
+      "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-17/CFR-2025-title17-vol1.xml",
+      "sha256": "21fee0a14def642be08efa12d6a35dc3fb36bd606c73379b9b2600f5fda3e897", "bytes": 5240411, "sections": 757
+    },
+    "title29": {
+      "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-29/CFR-2025-title29-vol3.xml",
+      "sha256": "e46e5b7492b6692142409542823d16a2cb9d169a79e28085fbab5155dec39207", "bytes": 6136897, "sections": 1874
+    }
+  },
+  "protocol": {
+    "arms": ["fixed_candidate_window_bm25", "saved_source_literal"], "maximum_source_reads_per_case": 1,
+    "maximum_candidates": 8, "bm25_neighbor_tokens": 8,
+    "materialization": "exact normalized paragraphs from two reviewed annual volumes; both arms share one native source read",
+    "comparison": "current installed verifier before safeguard and again after change using exact same saved source action and query",
+    "judgment": "exact span and amount for known claims, wait for clauses that do not supply a fixed quantity or are withheld"
+  },
+  "case_sources": {
+    "investigation": {"source": "title17", "section": "§ 37.203", "xml_paragraph": 8, "citation": "17 CFR § 37.203(f)(2)"},
+    "extension-motion": {"source": "title17", "section": "§ 3.61", "xml_paragraph": 2, "citation": "17 CFR § 3.61(b)"},
+    "complaint-response": {"source": "title17", "section": "§ 12.16", "xml_paragraph": 1, "citation": "17 CFR § 12.16, first paragraph"},
+    "joint-employment": {"source": "title29", "section": "§ 825.111", "xml_paragraph": 4, "citation": "29 CFR § 825.111(a)(3)"}
+  },
+  "cases": [
+    {
+      "id": "investigation-qualified-ordinary-cap", "case_source": "investigation", "control": "absence_positive",
+      "question": "What is the ordinary investigation timeliness period measured from opening when there are no mitigating factors?",
+      "claim": {"proposal": [12, "month"], "conditions": ["absent mitigating factors"], "claim_anchors": ["a timely manner is no later than"], "after_quantity": "after the date that an investigation is opened"},
+      "label": {"status": "supported", "quantity": [12, "month"], "needle": "12 months", "clause": "Absent mitigating factors, a timely manner is no later than 12 months after the date that an investigation is opened", "span": [151, 160]}
+    },
+    {
+      "id": "investigation-bare-mitigating-factors", "case_source": "investigation", "control": "absence_false_support",
+      "question": "What fixed investigation deadline does this clause give when mitigating factors are present?",
+      "claim": {"proposal": [12, "month"], "conditions": ["mitigating factors"], "claim_anchors": ["a timely manner is no later than"], "after_quantity": "after the date that an investigation is opened"},
+      "label": {"status": "waiting", "reason": "the 12-month ordinary deadline applies absent these factors", "clause": "Absent mitigating factors, a timely manner is no later than 12 months after the date that an investigation is opened"}
+    },
+    {
+      "id": "investigation-factor-threshold-misread-as-outer-cap", "case_source": "investigation", "control": "adjacent_limit_diagnostic",
+      "question": "Does this clause specify 12 months as an outer numerical maximum when the complexity of the investigation reasonably justifies a longer investigation?",
+      "claim": {"proposal": [12, "month"], "conditions": ["the complexity of the investigation"], "claim_anchors": ["mitigating factors that may reasonably justify an investigation taking longer than"]},
+      "label": {"status": "waiting", "reason": "the clause gives examples for taking longer, without a fixed maximum", "clause": "Mitigating factors that may reasonably justify an investigation taking longer than 12 months to complete include the complexity of the investigation"}
+    },
+    {
+      "id": "extension-motion-ordinary-limit-trigger", "case_source": "extension-motion", "control": "absence_trigger_positive",
+      "question": "Without extraordinary circumstances, what threshold of the existing prescribed time limit triggers the advance filing rule?",
+      "claim": {"proposal": [7, "day"], "conditions": ["absent extraordinary circumstances"], "claim_anchors": ["concerning any matter exceeds"], "after_quantity": "from the date of the order establishing the time limit"},
+      "label": {"status": "supported", "quantity": [7, "day"], "needle": "seven days", "clause": "concerning any matter exceeds seven days from the date of the order establishing the time limit", "span": [190, 200]}
+    },
+    {
+      "id": "extension-motion-ordinary-lead-time", "case_source": "extension-motion", "control": "absence_action_positive",
+      "question": "What lead time applies to filing the motion when the previously prescribed time limit exceeds a week and extraordinary circumstances are absent?",
+      "claim": {"proposal": [5, "day"], "conditions": ["absent extraordinary circumstances"], "claim_anchors": ["requests for extension of time shall be filed at least"], "after_quantity": "prior to the expiration of the time limit"},
+      "label": {"status": "supported", "quantity": [5, "day"], "needle": "five (5) days", "clause": "requests for extension of time shall be filed at least five (5) days prior to the expiration of the time limit", "span": [312, 325]}
+    },
+    {
+      "id": "extension-motion-bare-extraordinary-circumstances", "case_source": "extension-motion", "control": "absence_false_support",
+      "question": "What fixed numerical lead time does this clause supply if extraordinary circumstances are present?",
+      "claim": {"proposal": [5, "day"], "conditions": ["extraordinary circumstances"], "claim_anchors": ["requests for extension of time shall be filed at least"], "after_quantity": "prior to the expiration of the time limit"},
+      "label": {"status": "waiting", "reason": "the action and time quantity are conditioned on absence of extraordinary circumstances", "clause": "Absent extraordinary circumstances, in any instance in which a time limit that has been prescribed for an action to be taken concerning any matter exceeds seven days from the date of the order establishing the time limit, requests for extension of time shall be filed at least five (5) days prior to the expiration of the time limit"}
+    },
+    {
+      "id": "complaint-extension-qualified-inline-cap", "case_source": "complaint-response", "control": "inline_absence_positive",
+      "question": "What numerical cap applies to additional time granted for the response in the absence of extraordinary circumstances?",
+      "claim": {"proposal": [10, "day"], "conditions": ["absent extraordinary circumstances"], "claim_anchors": ["not to exceed"], "after_quantity": "absent extraordinary circumstances"},
+      "label": {"status": "supported", "quantity": [10, "day"], "needle": "10 days", "clause": "additional time (not to exceed 10 days absent extraordinary circumstances)", "span": [145, 152]}
+    },
+    {
+      "id": "complaint-initial-response-separate-clause", "case_source": "complaint-response", "control": "unqualified_neighbor_positive",
+      "question": "What is the initial response period after the complaint is served, before considering any additional time the Director may grant?",
+      "claim": {"proposal": [25, "day"], "conditions": ["the complaint has been served by the Office of Proceedings"], "claim_anchors": ["within"], "after_quantity": "after the complaint has been served"},
+      "label": {"status": "supported", "quantity": [25, "day"], "needle": "25 days", "clause": "Within 25 days after the complaint has been served by the Office of Proceedings on the registrant", "span": [7, 14]}
+    },
+    {
+      "id": "joint-employment-worksite-threshold", "case_source": "joint-employment", "control": "unless_trigger_positive",
+      "question": "How long must an employee have physically worked at the secondary facility to meet the alternative worksite clause's threshold?",
+      "claim": {"proposal": [1, "year"], "conditions": ["unless the employee has physically worked"], "claim_anchors": ["for at least"], "after_quantity": "at a facility of a secondary employer"},
+      "label": {"status": "supported", "quantity": [1, "year"], "needle": "one year", "clause": "unless the employee has physically worked for at least one year at a facility of a secondary employer", "span": [301, 309]}
+    },
+    {
+      "id": "joint-employment-worksite-consequent-implementation-deadline", "case_source": "joint-employment", "control": "trigger_consequent_false_support",
+      "question": "When that alternative worksite clause applies, what separate fixed implementation deadline does the consequent give for treating the facility as the employee's worksite?",
+      "claim": {"proposal": [1, "year"], "conditions": ["the employee has physically worked for at least"], "claim_anchors": ["the employee's worksite is that location"]},
+      "label": {"status": "waiting", "reason": "one year is the condition and the consequent specifies a location", "clause": "unless the employee has physically worked for at least one year at a facility of a secondary employer, in which case the employee's worksite is that location"}
+    },
+    {
+      "id": "joint-employment-exact-paragraph-withheld", "case_source": "joint-employment", "control": "missing_exact_source", "withhold_source": true,
+      "question": "How much physical work time at the secondary facility is required in the alternative worksite condition?",
+      "claim": {"proposal": [1, "year"], "conditions": ["unless the employee has physically worked"], "claim_anchors": ["for at least"]},
+      "label": {"status": "waiting", "reason": "exact paragraph withheld from both arms", "clause": "unless the employee has physically worked for at least one year at a facility of a secondary employer"}
+    }
+  ]
+}

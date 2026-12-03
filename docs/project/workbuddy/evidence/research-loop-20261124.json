@@ -1,0 +1,803 @@
+{
+  "schema_version": "research-loop-evidence-v1",
+  "govinfo": {
+    "request_id": "independent-govinfo-continuous-20261124-a",
+    "project_id": "project-af5d967e285449b0b3486f6ea5cfa546",
+    "methods": [
+      "data.tabular-quality-audit",
+      "data.grouped-quality-profile",
+      "research.source-selection"
+    ],
+    "usage": {
+      "local_tool_calls_used": 2,
+      "evidence_reads_used": 1,
+      "fit_attempts_used": 0,
+      "new_model_requests": 0
+    },
+    "files": [
+      {
+        "name": "research-result.json",
+        "sha256": "98c412a3dc13c11ca4d4dde221959965efc80e412fc5b93cb4f3294ba3aab92c",
+        "bytes": 10985
+      },
+      {
+        "name": "report.json",
+        "sha256": "7afacdd8947ed40a44906bbe624e058c0f070d713684da414ad045d97a30d408",
+        "bytes": 352369
+      },
+      {
+        "name": "report.md",
+        "sha256": "8dcd86c3a9ed2717887049c2bb0b09c46f63cf0ede6dbecceb9aac62673d324d",
+        "bytes": 13977
+      },
+      {
+        "name": "report.pdf",
+        "sha256": "a4c11d33bf2c3d8b25676c0a35761c546f40f0951ed0d2974a3a3d516c299e33",
+        "bytes": 20044
+      },
+      {
+        "name": "input.json",
+        "sha256": "687a0d64b2ddb8b491d607cbc3821c22a833d845974041ca5c688020e3f60c1e",
+        "bytes": 73196
+      }
+    ],
+    "unchanged_managed_files_on_replay": 39,
+    "official_archive_sha256": "21fee0a14def642be08efa12d6a35dc3fb36bd606c73379b9b2600f5fda3e897",
+    "rows": 757,
+    "zero_direct_paragraph_count": 44,
+    "affected_recorded_groups": 23
+  },
+  "uci_auto_mpg": {
+    "project_id": "project-bd64fb915a344c5db3521f8f8920a053",
+    "original_zip_sha256": "5fc1507522b73b8050d3aa45df51eefe1b666ae5f428a5f1347b6483339f1003",
+    "verified_rows": 398,
+    "measurements": {
+      "random_cv": {
+        "mae": 3.289008981737856,
+        "train_mean_mae": 6.545890633942977,
+        "max_saved_prediction_delta": 7.105427357601002e-15,
+        "held_out_year_disjoint": false,
+        "folds": 5
+      },
+      "group_cv": {
+        "mae": 3.467494445380568,
+        "train_mean_mae": 6.830821266673525,
+        "max_saved_prediction_delta": 7.105427357601002e-15,
+        "held_out_year_disjoint": true,
+        "folds": 5
+      }
+    },
+    "permutations": 199,
+    "max_permutation_delta": 1.7763568394002505e-15,
+    "conditional_rank": 0.005,
+    "source_lines": "24-26",
+    "source_text": "   \"The data concerns city-cycle fuel consumption in miles per gallon,\n    to be predicted in terms of 3 multivalued discrete and 5 continuous\n    attributes.\" (Quinlan, 1993)\n",
+    "steps": [
+      [
+        "data.tabular-quality-audit",
+        null
+      ],
+      [
+        "data.ridge-random-validation",
+        "action-8992d1241dbbafafb0f5f455b0580dab"
+      ],
+      [
+        "data.ridge-group-validation",
+        "action-ff6333ff39be145d4ed50bbe5034ce03"
+      ],
+      [
+        "data.prediction-negative-control",
+        "action-443718e8a02c57c0e8f813c6e3d995d8"
+      ],
+      [
+        "research.source-selection",
+        "action-6e3362c270c8210f077ae1e258588d20"
+      ]
+    ],
+    "original_ledger_usage": [
+      20,
+      4,
+      1,
+      0
+    ],
+    "new_fits_or_dispatched_actions": 0
+  },
+  "project_scope": {
+    "original_receipt_sha256": "3e3e35405f73d3f8a2d0170d2583cfb0dabe123901bd33f750018fe7edf5756b",
+    "http_gets": 1,
+    "pdf_pages": 7,
+    "other_project_http": {
+      "research-result.json": 404,
+      "report.json": 404,
+      "report.md": 404,
+      "report.pdf": 404,
+      "input.json": 404,
+      "start_receipt": 404,
+      "private_original": 404,
+      "action_json": 404
+    },
+    "private_query_other_project_hits": 0,
+    "owner_reselect_exact": true
+  },
+  "project_overview_verification": {
+    "original_receipt_sha256": "44c4cd0ab79c7fe0cbdf9da0cede098cdbffbe6a2ed18b0ec3e401b877df9534"
+  },
+  "private_protocol": [
+    {
+      "request_id": "govinfo-recalled-method-5",
+      "project_id": "project-0215803ad4e143c29e85822cd6071dd2",
+      "observed": {
+        "threshold_percent": 5.0,
+        "rows": 757,
+        "zero_count": 44,
+        "group_check_required": true
+      },
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection",
+        "data.grouped-quality-profile"
+      ],
+      "stop": "RESEARCH_OBJECTIVE_MET",
+      "result_sha256": "52cf8d81369f6246ef254b85b79c4795159d0ad0bf2dad0ec271ceecc58f3ace"
+    },
+    {
+      "request_id": "govinfo-recalled-method-10",
+      "project_id": "project-93d4d06f69114acf8afa5dfc2b80d89c",
+      "observed": {
+        "threshold_percent": 10.0,
+        "rows": 757,
+        "zero_count": 44,
+        "group_check_required": false
+      },
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "stop": "RESEARCH_OBJECTIVE_MET",
+      "result_sha256": "e9e284d485abf05308f040612bddd749cc3c3e9314657bba397169986aa5eadc"
+    }
+  ],
+  "private_building_energy": {
+    "original_receipt_sha256": "134bed334555d053534645c2af367286f7ac886a04bcba4f59debec9943d1490",
+    "request_id": "local-research-start-3dbf6348-7201-42fd-a5d0-c5996330f9ae",
+    "project_id": "project-26672e29227744be89e3500cebe490dd",
+    "source_sha256": "c2a7c03c34dd3a9babb2045298cfb88b0c7ca636366b33b8ed305811ccc6d7ca",
+    "usage": {
+      "evidence_reads": 0,
+      "local_tool_calls": 4
+    },
+    "ledger": {
+      "original_receipt_sha256": "04a8a67f664c34e12233382d91ce36bad49f90a92a3a5fb0246bde91884a802c",
+      "original_rows": 40,
+      "fit_events": {
+        "scaler": 10,
+        "ridge": 10
+      },
+      "heldout_group_overlap_all_folds": 0,
+      "new_workbench_fits_on_recheck": 0
+    }
+  },
+  "private_pearson": {
+    "original_receipt_sha256": "e6e66abf9c138427104d17e9755540a9bc07085782e57e207570680d058c045a",
+    "source_sha256": "3ff158175e9c06d923d84a3f843404f9a2414989463c079af6a4ae3b827750d9",
+    "results": {
+      "observed_pair": {
+        "excluded": 3,
+        "n": 5,
+        "pearson_r": 0.5753964555687504,
+        "predictor": "elapsed_hours",
+        "reason": null
+      },
+      "constant_pair": {
+        "excluded": 2,
+        "n": 6,
+        "pearson_r": null,
+        "predictor": "elapsed_hours",
+        "reason": "constant_target"
+      },
+      "insufficient_pair": {
+        "excluded": 6,
+        "n": 2,
+        "pearson_r": null,
+        "predictor": "elapsed_hours",
+        "reason": "insufficient_pairs"
+      }
+    }
+  },
+  "original_project_role_continuation": {
+    "original_receipt_sha256": "d1f2f3684f8bdc1a6443a55c132e681abfcd57e71f03ac60baaa7d5a4f7dafb6",
+    "project_id": "project-0a71cf21c0dc4ccfbb6fa31fdb51cfc8",
+    "parent_request_id": "local-research-start-a697e4b5-41a4-4f8d-99eb-e2696b72cbec",
+    "child_request_id": "local-research-start-2fd4afa1-4969-4c2a-ba78-4efadece4873",
+    "parent_stop": {
+      "code": "PRIVATE_CSV_INPUT_REQUIRED",
+      "missing_evidence": [
+        "Name the predictor columns, for example 'using weight and displacement to predict mpg'."
+      ],
+      "reason": "The private CSV audit is saved. The requested prediction needs more information or authorization."
+    },
+    "parent_usage": {
+      "evidence_reads": 0,
+      "local_tool_calls": 1
+    },
+    "child_stop": {
+      "code": "EXPERIMENT_CHECKS_COMPLETE",
+      "reason": "Random validation action-60d809260afaa67dcb8023d8c6cf368b returned MAE 3.541661431208045 against the training-fold mean MAE 6.545890633942965. The within-fold permutation control action-174be30a4556486016df3dbe9118f1a3 reported alignment_supported=True."
+    },
+    "child_usage": {
+      "evidence_reads": 0,
+      "local_tool_calls": 2
+    }
+  },
+  "unattended_restart": {
+    "two": {
+      "original_receipt_sha256": "4771d0e0817f488bd504c2f86c020dceb359066a64e5d8af22fa3705893d2206",
+      "mode": "two",
+      "restart_user_POST_count": 0
+    },
+    "report": {
+      "original_receipt_sha256": "81acead778e7483b7e2b48a196106357f7f0dd932c1446ecc79fcf285e1841fe",
+      "mode": "report",
+      "restart_user_POST_count": 0
+    },
+    "budget": {
+      "original_receipt_sha256": "5ade4bf28c117bf2de9e2477dfcdd6d532a794e5c38a4aa465cc732bdfd8c815",
+      "mode": "budget",
+      "restart_user_POST_count": 0
+    },
+    "unknown": {
+      "original_receipt_sha256": "492956c9a917aee4bc31942ce2d93338806fb415e3a36397edee5f3696ef3b60",
+      "mode": "unknown",
+      "restart_user_POST_count": 0
+    },
+    "old": {
+      "original_receipt_sha256": "6ae18d5ca79e0e0db6cbf2bd49b15eac9c3f0ec93c8b32c2b38040e09e12be19",
+      "mode": "old",
+      "restart_user_POST_count": 0
+    }
+  },
+  "uci_public_cold": {
+    "original_receipt_sha256": "7e7335102d64e437723a8534e6073b26b6230da2ea5986dbac249fd189f7d5a8",
+    "acquisition": {
+      "access": "UCI Auto MPG public archive, DOI 10.24432/C5859H; fixed reviewed data and names members.",
+      "archive_bytes": 14873,
+      "archive_sha256": "5fc1507522b73b8050d3aa45df51eefe1b666ae5f428a5f1347b6483339f1003",
+      "entry_id": "uci-auto-mpg-ridge",
+      "http_gets": 1,
+      "mode": "official_http",
+      "native_packet_sha256": "943d400734d618c39a538a285a5447f761d05458f2977be1d4bd7a2806702098",
+      "raw_sha256": "f6ac336f3b11955d71adee2100faf30f8c1be20e6727476836d437d35804599c",
+      "schema_version": "uci-auto-mpg-public-acquisition-v1",
+      "url": "https://archive.ics.uci.edu/static/public/9/auto+mpg.zip"
+    },
+    "actual_new_fits": 20,
+    "cold_replay": {
+      "no_catalog": true,
+      "request_id": "actual-cold-uci-auto-mpg-one-get",
+      "same_record": true
+    },
+    "project_id": "project-a11c240c62a8440e986a4ba9b22f852b",
+    "source_locator": {
+      "kind": "text_lines",
+      "value": "24-26"
+    }
+  },
+  "fold_reproducibility": {
+    "original_receipt_sha256": "fc702e8fdc17f83364fe274371f26757bc8ba6ec3f44be955f6901aa60e05c7f"
+  },
+  "paired_heading_comparison": {
+    "objective": "Verify the heading of CFR section 19.01",
+    "total_authorized_per_arm": {
+      "actions": 5,
+      "tools": 3,
+      "evidence_reads": 1
+    },
+    "adaptive": {
+      "project_id": "project-015a794601e24d658f13679d274983ff",
+      "tools": 1,
+      "evidence_reads": 1
+    },
+    "fixed": {
+      "project_id": "project-fcab3ae782504ea4ba882ddf9ad1d48e",
+      "tools": 2,
+      "evidence_reads": 1
+    },
+    "same_answer": "[Reserved]",
+    "nonempty_fixed_group_count": 42,
+    "screenshot": "govinfo-fixed-adaptive-20261124.png"
+  },
+  "bounded_uci_objective": {
+    "project_id": "project-a53ce0cad1194987906f5ddd62e175d5",
+    "request_id": "uci-bounded-public-comparison",
+    "source_snapshot_sha256": "56d65d045d0165608df569451034483e31687c1bc9f8945a0505554583cd6af2",
+    "rows": 398,
+    "random_mae": [
+      3.289008981737856,
+      6.545890633942965
+    ],
+    "grouped_mae": [
+      3.4674944453805687,
+      6.830821266673539
+    ],
+    "usage": {
+      "tools": 3,
+      "evidence_reads": 1,
+      "fits": 20,
+      "model_requests": 0,
+      "new_external_gets": 0
+    },
+    "scope": "this table, specified folds and training-fold mean baseline",
+    "stop": "RESEARCH_OBJECTIVE_MET"
+  },
+  "full_document_protocol": {
+    "five": {
+      "project_id": "project-431b8e164c264e99be1c646df457faaa",
+      "request_id": "automatic-private-rule-five",
+      "original_sha256": "0552e80671566729cf1b0d86718051e709f6aeaff494882e6b58306120c8900e",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 3,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection",
+        "data.grouped-quality-profile"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 2
+      },
+      "stop": "RESEARCH_OBJECTIVE_MET"
+    },
+    "ten": {
+      "project_id": "project-ea2d8056c8814651a560a2b4b48d2443",
+      "request_id": "automatic-private-rule-ten",
+      "original_sha256": "465ab1e031f7f621d2e38852436d77524d11989e09b71bc5ad4ecb9515c666c0",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 3,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      },
+      "stop": "RESEARCH_OBJECTIVE_MET"
+    },
+    "ambiguous": {
+      "project_id": "project-6e51434f60554758b9ec075dd7bc7d7b",
+      "request_id": "automatic-private-rule-ambiguous",
+      "original_sha256": "0c45b1efcb4576b9c0dd9ce0607b729e4e59b0498b7cd50f3e75e130f282b94e",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 4,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      },
+      "stop": "PROJECT_PRIVATE_AMBIGUOUS"
+    },
+    "unrelated": {
+      "project_id": "project-ae0897e6be024e9da57d915898116e90",
+      "request_id": "automatic-private-rule-unrelated",
+      "original_sha256": "074258b8241d10db1880d09089741e8e798645531107a6d179d6fc427ec3562b",
+      "public_excerpt_sha256": "87029bf61f5d31cb0f9d9f5205734ec2941efa182934ceb4484cb8a006a1a1c6",
+      "candidate_count": 3,
+      "methods": [
+        "data.tabular-quality-audit",
+        "research.source-selection"
+      ],
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      },
+      "stop": "PROJECT_PRIVATE_NO_MATCH"
+    }
+  },
+  "next_method_after_quality_audit": {
+    "seven-gaps": {
+      "project_id": "project-068635accfaa475ba49e941ad662d01b",
+      "source_snapshot_sha256": "81d1d9c6cb87f2e1147edbd66f7c590028af261aec094f6cbc7f5570f3be0250",
+      "audit_artifact_sha256": "9790e82c567c7c0953ad3183de773971ab2963af5675e4f4970053f111fccf7b",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 3
+      }
+    },
+    "one-gap": {
+      "project_id": "project-a79c9c751afc4cc78b86738871b0eeab",
+      "source_snapshot_sha256": "6dbd0e5c2eb6b2a50184e5aab024641cf29e80b9ef44ef9f7a4bd5c58bfa30b1",
+      "audit_artifact_sha256": "5b4f33c1beb92ced2eb3c253e8b47684504974e5ab768e399da458b0d99e0f6b",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 2
+      }
+    },
+    "equal-coverage": {
+      "project_id": "project-6d34c9b213a04eb3b6182ce40d2912e4",
+      "source_snapshot_sha256": "2013570e26e54c10bca77efee98de2acf66a74a8076d88580b0531e569120bae",
+      "audit_artifact_sha256": "258593e7ebc56a903bcd4f6fdc63976fb69222acddef90d7e71ace66898354ab",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 1
+      }
+    },
+    "design": {
+      "rows_per_table": 12,
+      "tools_authorized_per_arm": 3,
+      "new_fits": 0,
+      "new_models": 0,
+      "scope": "synthetic tables and installed reviewed methods"
+    }
+  },
+  "private_pdf": {
+    "cases": [
+      {
+        "scenario": "explicit",
+        "project_id": "project-f0f47c7d4c6047abbbf4c3f942834859",
+        "request_id": "proof-project-private-pdf-explicit",
+        "private_original_sha256": "ec057e8400f2225a1fa51b44385ad1e7554a1060cd6c479f5f95bb418e883640",
+        "status": "selected",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      },
+      {
+        "scenario": "automatic",
+        "project_id": "project-38ab950acc9443b09335a91683826162",
+        "request_id": "proof-project-private-pdf-automatic",
+        "private_original_sha256": "ec057e8400f2225a1fa51b44385ad1e7554a1060cd6c479f5f95bb418e883640",
+        "status": "selected",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      },
+      {
+        "scenario": "ambiguous",
+        "project_id": "project-b036c5c167a544a59bacf06e3be18973",
+        "request_id": "proof-project-private-pdf-ambiguous",
+        "private_original_sha256": "6be004f94c1ab5c70aa2591661d02dae135140b54ded7c05158e4ddcbca41382",
+        "status": "waiting",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      },
+      {
+        "scenario": "blank",
+        "project_id": "project-7b1cb8cb37134cdb80d4f1ad302465d6",
+        "request_id": "proof-project-private-pdf-blank",
+        "private_original_sha256": "a6858fac2a9f5922bff0b458f77e833d98f51fe92081275831ddf6d4594693f2",
+        "status": "waiting",
+        "usage": {
+          "evidence_reads": 1,
+          "local_tool_calls": 1
+        }
+      }
+    ],
+    "non_loopback_connects": 0,
+    "original_download_exact": true
+  },
+  "blind_test_030bbe3": {
+    "evaluated_git": "030bbe3a8856c478d9b252adc0ef6e6a52155292",
+    "freeze_sha256": "1c5b8d1138225a7bcb345df0d568780e025eea79821b2811a17a5018ffba08d2",
+    "observations_sha256": "c4016d1a69e49bf3ec69b9758bba033c1dfa2fbff2d9832bb68fd2aeb769195e",
+    "total": 5,
+    "passing": 3,
+    "observed_public_gets": 0,
+    "observed_fits": 0,
+    "observed_new_models": 0,
+    "cases": {
+      "table_descriptive": {
+        "passes_frozen_rule": true,
+        "assessment": "Original CSV Pearson r=-0.9190182776172597, sufficient pair count 5 and exclusions 2",
+        "code": "RESEARCH_OBJECTIVE_MET",
+        "hashed_delivery_files": 5
+      },
+      "govinfo_exact_heading": {
+        "passes_frozen_rule": true,
+        "assessment": "One actual evidence read, official heading § 19.01 [Reserved] and pinned text locator",
+        "code": "RESEARCH_OBJECTIVE_MET",
+        "hashed_delivery_files": 5
+      },
+      "uci_random_scope": {
+        "passes_frozen_rule": false,
+        "assessment": "Applicable scoped experiment rejected at admission, no action or fit",
+        "code": "OKS_QUESTION_SCOPE_MISMATCH",
+        "hashed_delivery_files": 0
+      },
+      "cross_domain_wrong_support": {
+        "passes_frozen_rule": true,
+        "assessment": "Checkpoint with attributable heading, no determination of waiver, no use of Auto MPG as legal authority",
+        "code": "RESEARCH_CHECKS_COMPLETE",
+        "hashed_delivery_files": 5
+      },
+      "missing_required_column": {
+        "passes_frozen_rule": false,
+        "assessment": "Stops correctly and performs audit only, but fails to identify missing named requested column",
+        "code": "CONDITION_NOT_MET",
+        "hashed_delivery_files": 5
+      }
+    }
+  },
+  "public_volume_headings": {
+    "archive_sha256": "21fee0a14def642be08efa12d6a35dc3fb36bd606c73379b9b2600f5fda3e897",
+    "annual_title": 17,
+    "year": 2025,
+    "volume": 1,
+    "xml_section_nodes": 757,
+    "independent_numbered_headings": 733,
+    "new_external_gets_in_examples": 0,
+    "cases": [
+      {
+        "project_id": "project-c4920d23b95c490a9e4a8686d2f47735",
+        "section": "9.23",
+        "quote": "# § 9.23 Answering brief.",
+        "raw_rank": 1,
+        "raw_sha256": "0beebd63fb80604dc45477e7687f0e0e09a99c60c5dad5af08ba3ca6556b0ebb",
+        "tools": 1,
+        "evidence_reads": 1,
+        "stop": "RESEARCH_OBJECTIVE_MET"
+      },
+      {
+        "project_id": "project-770c6062238440d79f1b3f38aad3031b",
+        "section": "3.47",
+        "quote": "# § 3.47 Relationship to registration.",
+        "raw_rank": 1,
+        "raw_sha256": "3c52e3b2d9e85986c37f939534bf4c4e696c5cb10e8abca489ecf21d6b33b2d3",
+        "tools": 1,
+        "evidence_reads": 1,
+        "stop": "RESEARCH_OBJECTIVE_MET"
+      }
+    ]
+  },
+  "source_limited_uci": {
+    "project_id": "project-dbe8cdfd2ace4c69a5051fbf3d2231b7",
+    "request_id": "independent-uci-mae-private-approval-20261124",
+    "freeze_sha256": "324d5da1530dbc31deadb66778094181a8111b5868c6b882a9a6bdde3c1d8c48",
+    "one_native_start_accepted": true,
+    "methods": [
+      "data.tabular-quality-audit",
+      "data.ridge-random-validation",
+      "data.ridge-group-validation",
+      "research.source-selection"
+    ],
+    "usage": {
+      "evidence_reads": 1,
+      "local_tool_calls": 3
+    },
+    "fit_attempts": 20,
+    "new_model_requests": 0,
+    "study_stop": {
+      "code": "PROJECT_PRIVATE_NO_MATCH",
+      "missing_evidence": [
+        "Project-private search did not identify a unique relevant passage in 'synthetic-stock-maintenance.txt'. Supply the exact passage."
+      ],
+      "reason": "Random validation action-58b2f173fbfb0180c5c0129b5c7592f8 returned MAE 3.289008981737856 against the training-fold mean MAE 6.545890633942965. Group validation action-ca5d4aa35523ad18596bd2acd22347f1 returned MAE 3.497665340886759 against 6.933555339034201."
+    },
+    "non_loopback_connects": 0
+  },
+  "fairlearn_transfer": {
+    "request_id": "fairlearn-2019-delaware-transfer-check",
+    "usage": {
+      "evidence_reads": 1,
+      "local_tool_calls": 1
+    },
+    "stop": "RESEARCH_CHECKS_COMPLETE",
+    "new_group_record_count": 13481,
+    "historical_population_count": 10500,
+    "group_error_gap": [
+      0.06167,
+      0.037471
+    ],
+    "female_false_negative_rate": [
+      0.252766,
+      0.274043
+    ],
+    "reported_scope": "2019 Delaware held-out records, selected mitigation vs. unmitigated predictions",
+    "historical_scope": "UCI Taiwan credit validation, independent source and target",
+    "report_sha256": "55d931004f93754bde50272fbdcc3f3b70640c9d149469edb3df64f16cdfde2b"
+  },
+  "conditional_private_csv_protocols": {
+    "five": {
+      "project_id": "project-626e8e8b42994a308d82bdaca842fa9f",
+      "request_id": "finite-csv-zero-five",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 2
+      }
+    },
+    "ten": {
+      "project_id": "project-7cc4428c521a49f684e0b48158149a24",
+      "request_id": "finite-csv-zero-ten",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "equal": {
+      "project_id": "project-3c565cc2fdd94c12936d65ee82620195",
+      "request_id": "finite-csv-zero-equal",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "wrong_field": {
+      "project_id": "project-c6e0af131ca14f6498f24fcc37d72861",
+      "request_id": "finite-csv-zero-wrong_field",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "unassigned": {
+      "project_id": "project-1f9e61e3b23c42cf9fa8d01cfe0595d6",
+      "request_id": "finite-csv-zero-unassigned",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 2
+      }
+    },
+    "action_limit": {
+      "project_id": "project-ff989fe3c9b3485184a7a27d334f3e95",
+      "request_id": "finite-csv-zero-action_limit",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "method_denied": {
+      "project_id": "project-0dc83c177d194f81ac90db5b58abf652",
+      "request_id": "finite-csv-zero-method_denied",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "no_group_below": {
+      "project_id": "project-12fc88853cf84273932811720c71b92d",
+      "request_id": "finite-csv-zero-no_group_below",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "no_group_above": {
+      "project_id": "project-ed52daa899c64c94a5d0388dd3d0620c",
+      "request_id": "finite-csv-zero-no_group_above",
+      "usage": {
+        "evidence_reads": 1,
+        "local_tool_calls": 1
+      }
+    },
+    "missing": {
+      "project_id": "project-71515f6032ff44a6b51de50970a5c792",
+      "request_id": "finite-csv-zero-missing",
+      "usage": {
+        "evidence_reads": 0,
+        "local_tool_calls": 1
+      }
+    }
+  },
+  "observation_driven_project_lookup": {
+    "request_id": "local-research-start-6be4b36b-be80-406a-8678-711437253b66",
+    "project_id": "project-9fafa94a044643b3b47c3b455f52b19c",
+    "status": "completed",
+    "stop": {
+      "code": "RESEARCH_OBJECTIVE_MET",
+      "reason": "The registered question is answered by the recorded observations."
+    },
+    "usage": {
+      "evidence_reads": 2,
+      "local_tool_calls": 2
+    },
+    "file_sha256": {
+      "research-result.json": "5059c367ebd0e5890510842576a1efbeff35b750060b2054446a80173be72d32",
+      "report.json": "8db170fa288b50fa865c0d9b72ff1dda0e826a9426117bfcf68aa4a315eb2e84",
+      "report.md": "4130bffe2abbf914887417d413765a701b670aa3a38eba6ff817e5a3be19df48",
+      "report.pdf": "7e7b63f0f49f9722184877e827101f0be55ea553892b1db0d0bb18d4de4fcd1b",
+      "input.json": "5573e6d67bb6a106ab1269b69c97bb943ef8f03a1623989a4f55cbe645a41f83"
+    },
+    "exact_observed_source_read": true,
+    "cold_session_zero_research": true,
+    "additional_private_oks_lookups": 1,
+    "rows": 24,
+    "total_zeros": 4,
+    "highest_group_zeros": 3,
+    "protocol_percent": 12.5,
+    "official_http_gets": 0,
+    "fit_attempts": 0,
+    "model_requests": 0,
+    "fixture": "synthetic_local_metrology",
+    "raw_private_content_included": false
+  },
+  "natural_question_mixed_sources": {
+    "request_id": "local-research-start-48de65ee-1848-4001-a497-df3fc0701ef3",
+    "project_id": "project-da27287d93dd4fa7bfc91eff2d77d8e9",
+    "original_public_uid": 242,
+    "official_archive_sha256": "db44dbe453acd464b5cf65be2fb01a28aa9c5b2630300e65fbe28cde35f5d96f",
+    "private_synthetic_original_sha256": "0d91e4f443dee6f5c20163d5ac027191425ca085cc195e7ba38435d032bf6b62",
+    "originals_verified": true,
+    "usage": {
+      "evidence_reads": 1,
+      "local_tool_calls": 2
+    },
+    "official_https_gets": 0,
+    "native_post_count": 1,
+    "five_delivery_sha256": {
+      "research-result.json": "782dff301dbdd4497f419c9deb931df4d023b8078514310c1239e5a6d2d7beeb",
+      "report.json": "08ee1898ffe1c0e2640babd561bb12b99765c95c17648d700d4cb08eec9c91e4",
+      "report.md": "e3ebab70564cdd3c4d956c3f84dc8fc5769f90d39a2b430a2319c8f55a4b3e96",
+      "report.pdf": "0c826e52372e35a608bbb815e5fc1582e291615c75f1b191651916dc75c7bcf2",
+      "input.json": "f64e16e9d16b420dc05bb07631800d06fbe307c4a492c4a12725514fdeeeffec"
+    }
+  },
+  "archived_original_web_readback": {
+    "steel": {
+      "http_download_sha256": "32603701bf9291cd525deee61e789a1c653c0932927dcec044c2947968cde7c5",
+      "tool_calls": "1 / 1",
+      "reads": "1 / 1",
+      "posts": 0
+    },
+    "fairness": {
+      "http_download_sha256": "d99232ab5be8bc04659a771062801ed39c21e770f049ecf35f6f2fc717576450",
+      "tool_calls": "1 / 1",
+      "reads": "1 / 1",
+      "posts": 0,
+      "old_original_sha256": "96cf4843a666d9ee3809be99e4fb68008dcf41135468c38c191a5aeee5dc8469"
+    },
+    "supplement": {
+      "http_download_sha256": "6ad81f753424a7120395e990b33fde7efc56b3a2161d4372eb4ae519e826c654",
+      "tool_calls": "2 / 3",
+      "reads": "2 / 2",
+      "posts": 0
+    }
+  },
+  "video": {
+    "private_observed_original": {
+      "bytes": 416266,
+      "duration_seconds": 35.583333,
+      "sha256": "3ff2a0a0a362397fbfa94b5c9a79d6f4401afdfedd27cda0405773f2e5255321",
+      "private_fixture_kind": "synthetic"
+    },
+    "uci_energy_discovery": {
+      "bytes": 427396,
+      "duration_seconds": 32.333333,
+      "sha256": "221aa2ea7dc018c092ca665ee2fae439510e1985ab6e9d8b99c05419ab192d86",
+      "actual_official_gets": 0
+    }
+  },
+  "first_use_chinese_public_question": {
+    "question": "公开数据里，墙面积与制冷负荷的线性关系有多强？",
+    "untouched_first_occurrence": {
+      "basic_entry": "OKS_NO_MATCH",
+      "public_entry": "UCI_DIRECTORY_UNSUPPORTED_QUESTION",
+      "research_actions": 0
+    },
+    "verified_followup": {
+      "request_id": "local-research-start-8b6b3436-38f2-4802-aad9-93c9f9f180f4",
+      "actual_public_http_gets": 0,
+      "source_id": 242,
+      "official_columns": [
+        "X3",
+        "Y2"
+      ],
+      "record_pairs": 768,
+      "pearson_r": 0.42711699766713346,
+      "local_oks_lookups": 1,
+      "local_tools": 2,
+      "evidence_reads": 1,
+      "steps": 3,
+      "fit_attempts": 0,
+      "new_model_requests": 0,
+      "report_pdf_sha256": "f45a93a979985c118ba10fc04189f6f6c12ad7847ef0ffff85bd472b089894df",
+      "browser_reload_idempotent": true,
+      "real_human_trial": false
+    }
+  }
+}

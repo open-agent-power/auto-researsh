@@ -1,0 +1,13 @@
+{
+  "schema_version": "research-recipe-v1",
+  "id": "matbench-steels-published-score",
+  "version": 1,
+  "question": "固定的 Matbench 钢材五折能否复算已发布的分数，最大的绝对误差对应什么原始试验记录？",
+  "scope_match": {"domain": "materials", "contract": "matbench-steels-published-five-fold-v1"},
+  "need": "next_check",
+  "ordered_methods": [
+    {"method_id": "materials.matbench-steels-published-score", "evaluation_ref": "matbench-steels-published-five-fold-v1"},
+    {"method_id": "research.source-selection", "evaluation_ref": "source-extraction-only-not-scientific-approval"}
+  ],
+  "on_no_match": "wait"
+}

@@ -1,18 +1,23 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "auto-research"
+name = "agentarts-autoresearch"
 version = "0.1.0"
 description = "A headless engine for reproducible research workflows"
 requires-python = ">=3.11"
 dependencies = [
+    "numpy>=1.26,<3",
+    "scikit-learn>=1.5,<2",
     "jsonschema==4.23.0",
     "pydantic==2.13.3",
 ]
 
 [project.optional-dependencies]
+runtime = ["agentarts-sdk==0.1.8"]
+sources = ["h5py==3.16.0"]
+reports = ["reportlab==4.4.9", "matplotlib==3.10.8", "pypdf==6.21.4"]
 dev = ["pytest==8.3.4"]
 harness = ["mini-swe-agent==2.4.6"]
 models = ["openai==2.37.0", "google-genai==1.75.0"]
@@ -23,6 +28,9 @@ oks = [
 ]
 
 [project.scripts]
+autoresearch = "autoresearch.cli:main"
+autoresearch-runtime = "autoresearch.runtime_cli:main"
+autoresearch-workbench = "autoresearch.local_workbench_cli:main"
 ar-validate-contracts = "autoresearch._contracts:main"
 
 [tool.setuptools.packages.find]
@@ -31,3 +39,6 @@ namespaces = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.setuptools.package-data]
+autoresearch = ["data/*.json.gz", "data/*.md", "web/*.html", "web/*.css", "web/*.js", "web/*.txt"]

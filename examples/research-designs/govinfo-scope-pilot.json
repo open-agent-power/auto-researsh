@@ -1,0 +1,141 @@
+{
+  "purpose": "Development comparison on source-reviewed confusable sections; exclude these questions and their labeled sections from future independent evaluation.",
+  "source_url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-17/CFR-2025-title17-vol3.xml",
+  "source_sha256": "debbd1f32a88a479ce09bc6f4baeaf5327a19f3a33fd45dcb45583c5052904a8",
+  "sections": 965,
+  "primary": "MRR@10 against the specified direct source",
+  "secondary": "annotated wrong-scope source ahead of direct within the top 20, including when only the wrong source is present",
+  "arms": [
+    "section_bm25",
+    "section_rm3_always_retain",
+    "hierarchy_bm25"
+  ],
+  "questions": [
+    {
+      "id": "delegation-awards",
+      "query": "In an Equal Access to Justice Act case before the Commission, to whom are applications for fees and expenses normally assigned for a decision?",
+      "direct": "§ 201.37",
+      "paragraphs": [
+        1,
+        2
+      ],
+      "wrong_scope": "§ 200.203",
+      "scope_note": "Emergency succession also delegates authority."
+    },
+    {
+      "id": "emergency-continuity",
+      "query": "Where does the SEC describe automatic delegation when a Commissioner is unavailable during an emergency?",
+      "direct": "§ 200.203",
+      "paragraphs": [
+        1,
+        2,
+        3
+      ],
+      "wrong_scope": "§ 201.37",
+      "scope_note": "The other delegation concerns awards under the Equal Access to Justice Act."
+    },
+    {
+      "id": "qualified-crowdfunding",
+      "query": "In a Regulation Crowdfunding offering, does the definition of qualified purchaser cover someone who was offered the securities?",
+      "direct": "§ 227.504",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 230.256",
+      "scope_note": "The same heading in Regulation A covers its Tier 2 offering."
+    },
+    {
+      "id": "qualified-tier-two",
+      "query": "For a Tier 2 offering under Regulation A, who counts as a qualified purchaser for the federal preemption provision?",
+      "direct": "§ 230.256",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 227.504",
+      "scope_note": "The crowdfunding definition has a different offering scope."
+    },
+    {
+      "id": "offset-consent",
+      "query": "Do the Commission's salary offset procedures for collecting a debt apply when an employee agrees to a deduction from current pay?",
+      "direct": "§ 204.30",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 200.301",
+      "scope_note": "The identically titled privacy provision covers access to records."
+    },
+    {
+      "id": "privacy-coverage",
+      "query": "Which purpose and scope provision says the SEC's Privacy Act rules cover its systems of records and identifies where exemptions are listed?",
+      "direct": "§ 200.301",
+      "paragraphs": [
+        1,
+        2
+      ],
+      "wrong_scope": "§ 205.1",
+      "scope_note": "The other purpose and scope concerns attorney conduct."
+    },
+    {
+      "id": "investigation-boundary",
+      "query": "Do the SEC rules governing investigations also govern adjudication and rulemaking? Find the provision defining their reach.",
+      "direct": "§ 203.1",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 232.10",
+      "scope_note": "The electronic filing provision also defines application but for submitted documents."
+    },
+    {
+      "id": "debt-payment",
+      "query": "Under the tax refund offset rules, what should happen to the prior notification to Financial Management Service after a payment reduces the individual's debt?",
+      "direct": "§ 204.55",
+      "paragraphs": [
+        1,
+        3
+      ],
+      "wrong_scope": "§ 200.24",
+      "scope_note": "An office with a similar name administers the SEC's own finances."
+    },
+    {
+      "id": "annual-small",
+      "query": "For a smaller reporting company's annual financial statements, which rule specifies how many fiscal year ends require audited consolidated balance sheets?",
+      "direct": "§ 210.8-02",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 229.1010",
+      "scope_note": "Item 1010 deals with furnishing financial information."
+    },
+    {
+      "id": "weekend-date",
+      "query": "The last day of a financial statement dating period for a registration statement is a holiday. Where is the provision allowing a later filing day?",
+      "direct": "§ 230.417",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 210.8-08",
+      "scope_note": "The alternative concerns how current smaller-company financial statements must be."
+    },
+    {
+      "id": "edgar-administrator",
+      "query": "In Regulation S-T, which definition identifies the person authorized to manage an electronic filer's EDGAR account?",
+      "direct": "§ 232.11",
+      "paragraphs": [
+        1,
+        2
+      ],
+      "wrong_scope": "§ 210.1-02",
+      "scope_note": "Regulation S-X defines financial-statement terms."
+    },
+    {
+      "id": "attorney-coverage",
+      "query": "Which purpose and scope provision sets the minimum professional standards for counsel appearing before the Commission to represent an issuer?",
+      "direct": "§ 205.1",
+      "paragraphs": [
+        1
+      ],
+      "wrong_scope": "§ 204.30",
+      "scope_note": "The other purpose and scope describes salary offset."
+    }
+  ]
+}

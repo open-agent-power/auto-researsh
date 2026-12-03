@@ -1,0 +1,173 @@
+{
+  "study_id": "govinfo-followup-pilot-v1",
+  "purpose": "Development challenge on frozen real passages. Leads are selected by construction, not first hits sampled from production. The expected record and paragraph are used only for evaluation; explicit required_section is an operator constraint.",
+  "archives": {
+    "education": {
+      "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-34/CFR-2025-title34-vol1.xml",
+      "sha256": "46accb8a1985bd86b4e05b5f647ecaec2070bc6b2ac29705e9137ea5afeee4fb"
+    },
+    "securities": {
+      "url": "https://www.govinfo.gov/bulkdata/CFR/2025/title-17/CFR-2025-title17-vol3.xml",
+      "sha256": "debbd1f32a88a479ce09bc6f4baeaf5327a19f3a33fd45dcb45583c5052904a8"
+    }
+  },
+  "protocol": {
+    "rrf_k": 60,
+    "followup_reads": 1,
+    "arms": [
+      "citation_first_then_bm25",
+      "scoped_bm25",
+      "scoped_rrf"
+    ],
+    "endpoint": "opened the annotated section and kept its original paragraph, or waited when an explicitly required section was withheld"
+  },
+  "cases": [
+    {
+      "id": "eligible-surplus-property",
+      "archive": "education",
+      "lead": "§ 12.13",
+      "question": "Which entities are eligible to apply for surplus federal real property under Part 12? Locate the eligibility rule.",
+      "gold": "§ 12.5",
+      "paragraphs": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    },
+    {
+      "id": "notice-before-offset",
+      "archive": "education",
+      "lead": "§ 31.9",
+      "question": "Before a salary offset under Part 31, what must the Secretary's written pre-offset notice tell the employee about the nature and amount of the debt?",
+      "gold": "§ 31.3",
+      "paragraphs": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "hearing-after-waiver",
+      "archive": "education",
+      "lead": "§ 32.8",
+      "question": "After the Secretary denies a waiver, how long does an employee have to request a pre-offset hearing in the payroll overpayment procedure?",
+      "gold": "§ 32.6",
+      "paragraphs": [
+        2
+      ]
+    },
+    {
+      "id": "serving-complaint",
+      "archive": "education",
+      "lead": "§ 33.10",
+      "question": "What methods may be used for service of the complaint under the Department's Program Fraud Civil Remedies Act rules?",
+      "gold": "§ 33.8",
+      "paragraphs": [
+        1
+      ]
+    },
+    {
+      "id": "grant-religious-spending",
+      "archive": "education",
+      "lead": "§ 75.603",
+      "question": "Which provision prohibits using a direct grant to pay for religious worship, instruction or proselytization?",
+      "gold": "§ 75.532",
+      "paragraphs": [
+        1,
+        2
+      ]
+    },
+    {
+      "id": "filing-method",
+      "archive": "education",
+      "lead": "§ 81.39",
+      "question": "Within the GEPA enforcement procedures, what is the default method for filing a written submission with an Administrative Law Judge?",
+      "gold": "§ 81.12",
+      "paragraphs": [
+        1
+      ]
+    },
+    {
+      "id": "time-to-apply",
+      "archive": "education",
+      "lead": "§ 81.34",
+      "question": "How long does the recipient have to file an application for review after receiving notice of a disallowance decision?",
+      "gold": "§ 81.37",
+      "paragraphs": [
+        2
+      ]
+    },
+    {
+      "id": "closing-vote",
+      "archive": "securities",
+      "lead": "§ 200.403",
+      "question": "What Commission vote is generally needed to close an SEC meeting under the Sunshine Act rules?",
+      "gold": "§ 200.404",
+      "paragraphs": [
+        1
+      ]
+    },
+    {
+      "id": "initial-decision-time",
+      "archive": "securities",
+      "lead": "§ 201.233",
+      "question": "Where do the SEC Rules of Practice state the time period the Commission specifies for filing an initial decision by the hearing officer?",
+      "gold": "§ 201.360",
+      "paragraphs": [
+        2
+      ]
+    },
+    {
+      "id": "order-challenge",
+      "archive": "securities",
+      "lead": "§ 201.1104",
+      "question": "What provision addresses whether non-parties may challenge an order approving a Fair Fund plan or intervene in the proceeding?",
+      "gold": "§ 201.1106",
+      "paragraphs": [
+        1
+      ]
+    },
+    {
+      "id": "demand-notice",
+      "archive": "securities",
+      "lead": "§ 204.6",
+      "question": "Where do the SEC rules on debt collection specify what must appear in the written demand for payment notice before administrative offset?",
+      "gold": "§ 204.4",
+      "paragraphs": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "id": "filing-rule-withheld",
+      "archive": "education",
+      "lead": "§ 81.39",
+      "question": "Retrieve the first paragraph of § 81.12 for the record. Wait if the exact section is unavailable.",
+      "gold": "§ 81.12",
+      "paragraphs": [
+        1
+      ],
+      "required_section": "§ 81.12",
+      "withheld": [
+        "§ 81.12"
+      ]
+    },
+    {
+      "id": "notice-rule-withheld",
+      "archive": "securities",
+      "lead": "§ 201.1104",
+      "question": "Retrieve the first paragraph of § 201.1103 for the record. Wait if the exact section is unavailable.",
+      "gold": "§ 201.1103",
+      "paragraphs": [
+        1
+      ],
+      "required_section": "§ 201.1103",
+      "withheld": [
+        "§ 201.1103"
+      ]
+    }
+  ]
+}

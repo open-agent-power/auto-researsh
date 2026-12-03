@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>空间研究 · Auto Research</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
+<body>
+<a class="skip-link" href="#main-content">跳到主要内容</a>
+<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+<div id="workspace" class="workspace">
+<aside id="project-nav" class="project-nav glass" aria-label="项目导航">
+<a class="brand" href="#/overview"><span class="brand-symbol" aria-hidden="true">✳</span><span>空间研究<small>AUTO RESEARCH</small></span></a>
+<div class="project-identity"><span class="overline">当前研究项目</span><strong id="nav-project-title">正在读取证据</strong><span class="project-local"><i></i> 本地研究工作区</span></div>
+<div class="search-wrap"><label class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索来源、试验、判断" aria-label="全局搜索研究对象" autocomplete="off" disabled><kbd>/</kbd></label><div id="search-results" class="search-results" hidden></div></div>
+<nav id="sections" class="sections" aria-label="项目页面">
+<a href="#/overview" data-page="overview" class="nav-item"><span class="nav-icon">◈</span><span>项目总览</span><small>01</small></a>
+<a href="#/research" data-page="research" class="nav-item"><span class="nav-icon">⌁</span><span>研究推进</span><small>02</small></a>
+<a href="#/experiments" data-page="experiments" class="nav-item"><span class="nav-icon">⚗</span><span>实验中心</span><small>03</small></a>
+<a href="#/knowledge" data-page="knowledge" class="nav-item"><span class="nav-icon">▤</span><span>知识空间</span><small>04</small></a>
+<a href="#/outputs" data-page="outputs" class="nav-item"><span class="nav-icon">▧</span><span>成果与复现</span><small>05</small></a>
+</nav><div class="nav-note"><span class="overline">当前状态</span><p>本地证据快照。<br>模型与平台接入暂缓。</p></div>
+<div class="nav-footer"><span class="status-dot"></span><span>冻结证据 · 本地可复现</span><a href="/vendor-licenses.txt" target="_blank" rel="noopener noreferrer" aria-label="界面依赖许可">↗</a></div>
+</aside>
+<div id="app-main" class="app-main">
+<header id="topbar" class="topbar glass"><div class="topbar-text"><span class="overline" id="project-label">本地研究项目</span><div id="project-title" class="topbar-project">正在读取证据</div></div><div class="topbar-status"><span class="status-dot"></span>冻结证据<span class="topbar-status-extra"> · 接入暂缓</span></div><div class="topbar-actions"><button id="download-pdf" class="action-button primary" disabled><span>下载报告</span><b>PDF ↓</b></button><button id="download-zip" class="action-button" disabled>复现附件 ↓</button></div></header>
+<main id="main-content" class="main-content" tabindex="-1"><div id="page-state" class="page-state"><span class="loader" aria-hidden="true"></span><h1 id="state-title">正在读取本地证据</h1><p id="state-message">不会启动模型、训练或新的研究行动。</p><button id="retry" class="action-button" hidden>重新读取</button></div><div id="page-content" hidden></div></main>
+</div>
+<div id="inspector-backdrop" class="inspector-backdrop" hidden></div>
+<aside id="inspector" class="inspector glass" hidden role="dialog" aria-modal="true" aria-labelledby="inspector-title"><div class="inspector-header"><div><span id="inspector-kind" class="overline">研究对象预览</span><h2 id="inspector-title" tabindex="-1"></h2></div><button id="close-inspector" class="icon-button" aria-label="关闭预览，返回原位置">×</button></div><div class="inspector-scroll"><div id="inspector-body" class="inspector-body"></div></div><div class="inspector-footer"><button id="read-object" class="action-button primary">完整记录 ↗</button><span>原始记录与引用保持不变</span></div></aside>
+<div id="toast" class="toast glass" role="status" aria-live="polite" hidden></div>
+</div></body></html>

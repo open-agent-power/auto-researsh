@@ -1,0 +1,6 @@
+# This fixed engineering fixture is verified byte-for-byte by the dataset test.
+src/autoresearch/fixture.py text eol=lf
+
+# Keep downloadable research reports identical to their signed artifacts.
+*.pdf binary
+*.mp4 binary

@@ -1,0 +1,62 @@
+{
+  "purpose": "Development check for explicit leading clauses. Questions and source paragraphs are fixed before running the CLI. This is a syntax-based check, without semantic inference.",
+  "archive_sha256": "149efee49275280bfbbbacf5effb108470e37c2fba3dafc7b92b18788862b089",
+  "cases": [
+    {
+      "id": "hearing-request",
+      "query": "Under Subpart B of Part 179, where does an employee send a request for hearing concerning the debt or proposed salary offset?",
+      "expected": "§ 179.207",
+      "paragraph": 1,
+      "part": null
+    },
+    {
+      "id": "direct-hire-temporary",
+      "query": "Within Subpart D of Part 316, can an agency use direct-hire procedures to make a competitive temporary appointment?",
+      "expected": "§ 316.402",
+      "paragraph": 1,
+      "part": null
+    },
+    {
+      "id": "lost-loan-benefits",
+      "query": "Under Part 537, when does an employee who separates or performs below the required standard lose eligibility to continue student loan repayment benefits?",
+      "expected": "§ 537.108",
+      "paragraph": 2,
+      "part": null
+    },
+    {
+      "id": "workforce-position-record",
+      "query": "Under Part 353, which provision says an agency identifies a position vacated by an employee entering uniformed service and maintains records of the employee's rights?",
+      "expected": "§ 353.105",
+      "paragraph": 1,
+      "part": null
+    },
+    {
+      "id": "foia-marking",
+      "query": "Under Subpart A of Part 294, how should the first page of a request for records be marked?",
+      "expected": "§ 294.108",
+      "paragraph": 2,
+      "part": null
+    },
+    {
+      "id": "record-ambiguous",
+      "query": "Under Part 351 or Part 179, how early must written notice be sent?",
+      "expected": "ambiguous_query_scope",
+      "paragraph": null,
+      "part": null
+    },
+    {
+      "id": "unknown-heading",
+      "query": "Under Part 999, how can a claimant appeal?",
+      "expected": "unknown_part",
+      "paragraph": null,
+      "part": null
+    },
+    {
+      "id": "conflicting-argument",
+      "query": "Under Part 537, what are the grounds for losing loan repayment benefits?",
+      "expected": "scope_conflict",
+      "paragraph": null,
+      "part": "Part 575"
+    }
+  ]
+}
