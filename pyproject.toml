@@ -14,6 +14,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest==8.3.4"]
+harness = ["mini-swe-agent==2.4.6"]
 models = ["openai==2.37.0", "google-genai==1.75.0"]
 # OKS v0.6.23 was published from Git commit 300f507b6e5594f1a2d30d1307f23a249dca0d35.
 # OKS is independent and requires Python 3.12+.
@@ -27,3 +28,6 @@ ar-validate-contracts = "autoresearch._contracts:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 namespaces = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
