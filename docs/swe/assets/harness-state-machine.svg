@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 460" width="1120" height="460" font-family="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#dc2626"/>
+    </marker>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#0284c7"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1120" height="460" rx="14" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g id="header">
+    <text x="36" y="42" font-size="20" font-weight="700" fill="#0f172a">Harness 受控执行有界状态机（stage_runner.py）</text>
+    <text x="36" y="64" font-size="12.5" fill="#475569">全阶段共享同一预算账本与 EventStream（trace.jsonl 独占追加） · 重置不清空累计预算</text>
+  </g>
+
+  <!-- Start Node -->
+  <g id="start-node">
+    <circle cx="56" cy="166" r="14" fill="#0f172a"/>
+    <text x="56" y="198" text-anchor="middle" font-size="11" font-weight="600" fill="#334155">START</text>
+  </g>
+
+  <!-- Main States Row -->
+  <g id="state-plan" filter="url(#shadow)">
+    <rect x="108" y="122" width="150" height="88" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+    <text x="183" y="148" text-anchor="middle" font-size="13" font-weight="700" fill="#1d4ed8">PLAN</text>
+    <text x="183" y="168" text-anchor="middle" font-size="11.5" fill="#1e293b">只读工具集</text>
+    <text x="183" y="186" text-anchor="middle" font-size="10.5" fill="#64748b">read / search / submit_plan</text>
+    <text x="183" y="202" text-anchor="middle" font-size="10.5" fill="#64748b">产出 plan.json</text>
+  </g>
+
+  <g id="state-dispatch" filter="url(#shadow)">
+    <rect x="296" y="122" width="150" height="88" rx="10" fill="#ffffff" stroke="#475569" stroke-width="1.8"/>
+    <text x="371" y="148" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">DISPATCH</text>
+    <text x="371" y="168" text-anchor="middle" font-size="11.5" fill="#1e293b">approve_plan</text>
+    <text x="371" y="186" text-anchor="middle" font-size="10.5" fill="#64748b">冻结 owned_paths</text>
+    <text x="371" y="202" text-anchor="middle" font-size="10.5" fill="#64748b">写 dispatch_contracts.jsonl</text>
+  </g>
+
+  <g id="state-build" filter="url(#shadow)">
+    <rect x="484" y="122" width="146" height="88" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+    <text x="557" y="148" text-anchor="middle" font-size="13" font-weight="700" fill="#047857">BUILD</text>
+    <text x="557" y="168" text-anchor="middle" font-size="11.5" fill="#1e293b">授予受控写权限</text>
+    <text x="557" y="186" text-anchor="middle" font-size="10.5" fill="#64748b">apply_edit（路径锁校验）</text>
+    <text x="557" y="202" text-anchor="middle" font-size="10.5" fill="#64748b">禁止触碰测试与仓外文件</text>
+  </g>
+
+  <g id="state-verify" filter="url(#shadow)">
+    <rect x="668" y="122" width="156" height="88" rx="10" fill="#ecfdf5" stroke="#10b981" stroke-width="2"/>
+    <text x="746" y="148" text-anchor="middle" font-size="13" font-weight="700" fill="#047857">VERIFY_REPAIR</text>
+    <text x="746" y="168" text-anchor="middle" font-size="11.5" fill="#1e293b">运行 public_test_cmd</text>
+    <text x="746" y="186" text-anchor="middle" font-size="10.5" fill="#64748b">记录 repair_rounds</text>
+    <text x="746" y="202" text-anchor="middle" font-size="10.5" fill="#64748b">与连续失败计数</text>
+  </g>
+
+  <g id="state-stopgates" filter="url(#shadow)">
+    <rect x="868" y="122" width="212" height="88" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+    <text x="974" y="148" text-anchor="middle" font-size="13" font-weight="700" fill="#b91c1c">STOP_GATES</text>
+    <text x="974" y="168" text-anchor="middle" font-size="11.5" fill="#1e293b">扫描暂存 / 未暂存 / 新文件</text>
+    <text x="974" y="186" text-anchor="middle" font-size="10.5" fill="#64748b">禁削弱测试 · 禁越权路径</text>
+    <text x="974" y="202" text-anchor="middle" font-size="10.5" fill="#64748b">禁超行未验证改动</text>
+  </g>
+
+  <!-- Lower States: HARD_RESET, REVIEW, ABORT -->
+  <g id="state-reset" filter="url(#shadow)">
+    <rect x="336" y="268" width="294" height="74" rx="10" fill="#e0f2fe" stroke="#0284c7" stroke-width="1.8"/>
+    <text x="483" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="#0369a1">HARD_RESET（连续失败 == 阈值）</text>
+    <text x="483" y="314" text-anchor="middle" font-size="11.5" fill="#1e293b">git reset --hard + 清空污染上下文</text>
+    <text x="483" y="332" text-anchor="middle" font-size="10.5" fill="#475569">仅保留精炼失败摘要回 PLAN 重规划</text>
+  </g>
+
+  <g id="state-review" filter="url(#shadow)">
+    <rect x="868" y="268" width="212" height="84" rx="10" fill="#f0fdf4" stroke="#15803d" stroke-width="2"/>
+    <text x="974" y="294" text-anchor="middle" font-size="13" font-weight="700" fill="#15803d">REVIEW &amp; EXPORT</text>
+    <text x="974" y="314" text-anchor="middle" font-size="11.5" fill="#1e293b">独立干净克隆重放公开测试</text>
+    <text x="974" y="334" text-anchor="middle" font-size="10.5" fill="#475569">导出 solution.patch + lineage_receipt</text>
+  </g>
+
+  <g id="state-abort" filter="url(#shadow)">
+    <rect x="108" y="366" width="522" height="62" rx="10" fill="#fff1f2" stroke="#e11d48" stroke-width="1.6" stroke-dasharray="5 3"/>
+    <text x="369" y="391" text-anchor="middle" font-size="12.5" font-weight="700" fill="#be123c">异常终态中止（写入终态事件至 trace.jsonl，交由 sandbox_judge 归类）</text>
+    <text x="369" y="412" text-anchor="middle" font-size="11" fill="#475569">budget_exceeded（步数/费用耗尽） · stop_gate_blocked（门禁终止） · infra_error（模型/环境故障）</text>
+  </g>
+
+  <!-- Transitions -->
+  <g id="transitions" fill="none" stroke-width="1.8">
+    <line x1="70" y1="166" x2="106" y2="166" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="258" y1="166" x2="294" y2="166" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="446" y1="166" x2="482" y2="166" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="630" y1="166" x2="666" y2="166" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="824" y1="166" x2="866" y2="166" stroke="#475569" marker-end="url(#arrow)"/>
+    <text x="845" y="156" text-anchor="middle" font-size="10.5" fill="#047857">通过</text>
+
+    <!-- VERIFY -> BUILD (retry < threshold) -->
+    <path d="M 746 122 L 746 92 L 557 92 L 557 120" stroke="#0284c7" marker-end="url(#arrow-blue)"/>
+    <text x="652" y="84" text-anchor="middle" font-size="10.5" fill="#0369a1">失败且 failures &lt; reset_threshold</text>
+
+    <!-- VERIFY -> HARD_RESET -> PLAN -->
+    <path d="M 746 210 L 746 305 L 632 305" stroke="#0284c7" marker-end="url(#arrow-blue)"/>
+    <text x="692" y="295" text-anchor="middle" font-size="10.5" fill="#0369a1">达阈值</text>
+    <path d="M 336 305 L 183 305 L 183 212" stroke="#0284c7" marker-end="url(#arrow-blue)"/>
+
+    <!-- STOP_GATES -> REVIEW -->
+    <line x1="974" y1="210" x2="974" y2="266" stroke="#15803d" marker-end="url(#arrow)"/>
+    <text x="1008" y="242" font-size="10.5" fill="#15803d">全放行</text>
+
+    <!-- STOP_GATES -> BUILD (blocked, budget left) -->
+    <path d="M 940 122 L 940 76 L 520 76 L 520 120" stroke="#dc2626" stroke-dasharray="4 3" marker-end="url(#arrow-red)"/>
+    <text x="836" y="70" text-anchor="middle" font-size="10.5" fill="#dc2626">门禁拦截（预算未尽返工）</text>
+
+    <!-- Abort arrows -->
+    <line x1="150" y1="210" x2="150" y2="364" stroke="#e11d48" stroke-dasharray="4 3" marker-end="url(#arrow-red)"/>
+    <path d="M 557 210 L 557 242 L 260 242 L 260 364" stroke="#e11d48" stroke-dasharray="4 3" marker-end="url(#arrow-red)"/>
+  </g>
+</svg>

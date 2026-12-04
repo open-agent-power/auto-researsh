@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 520" width="1160" height="520" font-family="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#7c3aed"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+  </defs>
+
+  <!-- Canvas Background -->
+  <rect x="0" y="0" width="1160" height="520" rx="14" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g id="header">
+    <text x="36" y="42" font-size="20" font-weight="700" fill="#0f172a">Auto Research — 软件工程全生命周期闭环（SWE Lifecycle）</text>
+    <text x="36" y="64" font-size="12.5" fill="#475569">可编辑矢量图：支持在 Figma / Inkscape / PowerPoint（右键“转换为形状”）中直接修改文字与布局</text>
+    <!-- Legend -->
+    <g id="legend" transform="translate(760, 26)">
+      <rect x="0" y="0" width="12" height="12" rx="3" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+      <text x="18" y="10.5" font-size="11.5" fill="#334155">P0 核心闭环</text>
+      <rect x="100" y="0" width="12" height="12" rx="3" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+      <text x="118" y="10.5" font-size="11.5" fill="#334155">P1/P2 演进</text>
+      <rect x="196" y="0" width="12" height="12" rx="3" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+      <text x="214" y="10.5" font-size="11.5" fill="#334155">仓外独立评测</text>
+      <rect x="304" y="0" width="12" height="12" rx="3" fill="#fee2e2" stroke="#dc2626" stroke-width="1.5"/>
+      <text x="322" y="10.5" font-size="11.5" fill="#334155">硬门禁/拍板</text>
+    </g>
+  </g>
+
+  <!-- Mode A Container -->
+  <g id="mode-a-zone">
+    <rect x="200" y="88" width="680" height="232" rx="12" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="216" y="110" font-size="12" font-weight="700" fill="#1d4ed8">Mode A：阶段内自治执行区（预算上限 + Owned-Paths 路径锁 + 步数有界）</text>
+  </g>
+
+  <!-- Row 1: S1 -> S2 -> S3 -> S4 -> S5 -> Stop Gates -> S6 -->
+  <g id="stage-s1" filter="url(#shadow)">
+    <rect x="36" y="132" width="138" height="84" rx="10" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.8"/>
+    <text x="105" y="156" text-anchor="middle" font-size="12" font-weight="700" fill="#5b21b6">S1 FRAME (P1)</text>
+    <text x="105" y="176" text-anchor="middle" font-size="12" fill="#1e293b">需求澄清与边界</text>
+    <text x="105" y="196" text-anchor="middle" font-size="11" fill="#64748b">产出 spec.json</text>
+  </g>
+
+  <g id="stage-s2" filter="url(#shadow)">
+    <rect x="218" y="132" width="136" height="84" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+    <text x="286" y="156" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">S2 PLAN (P0)</text>
+    <text x="286" y="176" text-anchor="middle" font-size="12" fill="#1e293b">只读定位与计划</text>
+    <text x="286" y="196" text-anchor="middle" font-size="11" fill="#64748b">OKS 反模式召回</text>
+  </g>
+
+  <g id="stage-s3" filter="url(#shadow)">
+    <rect x="386" y="132" width="144" height="84" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+    <text x="458" y="156" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">S3 DISPATCH</text>
+    <text x="458" y="176" text-anchor="middle" font-size="12" fill="#1e293b">派发契约与锁路径</text>
+    <text x="458" y="196" text-anchor="middle" font-size="11" fill="#64748b">P0 串行 / P2 并行</text>
+  </g>
+
+  <g id="stage-s4" filter="url(#shadow)">
+    <rect x="562" y="132" width="136" height="84" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+    <text x="630" y="156" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">S4 BUILD (P0)</text>
+    <text x="630" y="176" text-anchor="middle" font-size="12" fill="#1e293b">受控最小修改</text>
+    <text x="630" y="196" text-anchor="middle" font-size="11" fill="#64748b">仅写 owned_paths</text>
+  </g>
+
+  <g id="stage-s5" filter="url(#shadow)">
+    <rect x="730" y="132" width="134" height="84" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="1.8"/>
+    <text x="797" y="156" text-anchor="middle" font-size="12" font-weight="700" fill="#1d4ed8">S5 VERIFY (P0)</text>
+    <text x="797" y="176" text-anchor="middle" font-size="12" fill="#1e293b">公开测试与修复</text>
+    <text x="797" y="196" text-anchor="middle" font-size="11" fill="#64748b">连败 N 次硬重置</text>
+  </g>
+
+  <!-- Stop Gates -->
+  <g id="stop-gates" filter="url(#shadow)">
+    <rect x="912" y="132" width="212" height="84" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+    <text x="1018" y="155" text-anchor="middle" font-size="12" font-weight="700" fill="#b91c1c">STOP GATES（3 道硬门禁）</text>
+    <text x="1018" y="175" text-anchor="middle" font-size="11.5" fill="#1e293b">禁削弱测试 · 禁越权路径</text>
+    <text x="1018" y="195" text-anchor="middle" font-size="11.5" fill="#1e293b">禁大段未验证改动</text>
+  </g>
+
+  <!-- Hard Reset Return Bar inside Mode A -->
+  <g id="hard-reset-box">
+    <rect x="466" y="248" width="320" height="48" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.4" stroke-dasharray="4 3"/>
+    <text x="626" y="269" text-anchor="middle" font-size="11.5" font-weight="600" fill="#0369a1">有界修复与硬重置（reset_after_failed_repairs）</text>
+    <text x="626" y="286" text-anchor="middle" font-size="10.5" fill="#475569">git reset --hard + 清空污染上下文 + 携失败摘要回 PLAN</text>
+  </g>
+
+  <!-- Row 2: Independent Eval & Evolution Loop -->
+  <g id="stage-s6" filter="url(#shadow)">
+    <rect x="912" y="260" width="212" height="84" rx="10" fill="#ffffff" stroke="#0f766e" stroke-width="1.8"/>
+    <text x="1018" y="284" text-anchor="middle" font-size="12" font-weight="700" fill="#0f766e">S6 REVIEW &amp; LEARN</text>
+    <text x="1018" y="304" text-anchor="middle" font-size="12" fill="#1e293b">干净重放 · 导出三件套</text>
+    <text x="1018" y="324" text-anchor="middle" font-size="11" fill="#64748b">patch / trace / receipt</text>
+  </g>
+
+  <g id="sandbox-judge" filter="url(#shadow)">
+    <rect x="610" y="380" width="270" height="104" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+    <text x="745" y="405" text-anchor="middle" font-size="13" font-weight="700" fill="#b45309">独立裁判 sandbox_judge</text>
+    <text x="745" y="427" text-anchor="middle" font-size="11.5" fill="#1e293b">仓外挂载 $AR_EVAL_SECRETS_DIR</text>
+    <text x="745" y="446" text-anchor="middle" font-size="11.5" fill="#1e293b">隐藏目标断言 + 全量既有回归</text>
+    <text x="745" y="466" text-anchor="middle" font-size="11" font-weight="600" fill="#92400e">唯一真值输出：task_trial.json</text>
+  </g>
+
+  <g id="feedback-gate" filter="url(#shadow)">
+    <rect x="306" y="380" width="260" height="104" rx="10" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+    <text x="436" y="405" text-anchor="middle" font-size="13" font-weight="700" fill="#b45309">批裁决 feedback_gate</text>
+    <text x="436" y="427" text-anchor="middle" font-size="11.5" fill="#1e293b">四维帕累托 · 零回归一票否决</text>
+    <text x="436" y="446" text-anchor="middle" font-size="11.5" fill="#1e293b">5% 故障作废 · ≥15 独立题门槛</text>
+    <text x="436" y="466" text-anchor="middle" font-size="11" font-weight="600" fill="#92400e">Keep / Rollback / Inconclusive</text>
+  </g>
+
+  <g id="mode-b-evolution" filter="url(#shadow)">
+    <rect x="36" y="380" width="228" height="104" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.8"/>
+    <text x="150" y="405" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b91c1c">Mode B：人工拍板与资产演进</text>
+    <text x="150" y="427" text-anchor="middle" font-size="11.5" fill="#1e293b">OKS drafts/ → wiki/ 审核晋升</text>
+    <text x="150" y="446" text-anchor="middle" font-size="11.5" fill="#1e293b">冻结 Recipe v2 / 沉淀负向证据</text>
+    <text x="150" y="466" text-anchor="middle" font-size="11" font-weight="600" fill="#991b1b">Level A 单变量外环自进化</text>
+  </g>
+
+  <!-- Connectors -->
+  <g id="connectors" fill="none" stroke-width="1.8">
+    <line x1="174" y1="174" x2="216" y2="174" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="354" y1="174" x2="384" y2="174" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="530" y1="174" x2="560" y2="174" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="698" y1="174" x2="728" y2="174" stroke="#475569" marker-end="url(#arrow)"/>
+    <line x1="864" y1="174" x2="910" y2="174" stroke="#475569" marker-end="url(#arrow)"/>
+    <!-- Stop Gates -> S6 -->
+    <line x1="1018" y1="216" x2="1018" y2="258" stroke="#475569" marker-end="url(#arrow)"/>
+    <!-- S5 -> Hard Reset -> S2 -->
+    <path d="M 797 216 L 797 272 L 788 272" stroke="#0284c7" marker-end="url(#arrow)"/>
+    <path d="M 466 272 L 286 272 L 286 218" stroke="#0284c7" marker-end="url(#arrow)"/>
+    <!-- S6 -> Judge -->
+    <path d="M 1018 344 L 1018 432 L 882 432" stroke="#d97706" marker-end="url(#arrow-orange)"/>
+    <!-- Judge -> Feedback Gate -->
+    <line x1="610" y1="432" x2="568" y2="432" stroke="#d97706" marker-end="url(#arrow-orange)"/>
+    <!-- Feedback Gate -> Mode B -->
+    <line x1="306" y1="432" x2="266" y2="432" stroke="#d97706" marker-end="url(#arrow-orange)"/>
+    <!-- Mode B -> S2 (New Recipe v2 feeds back) -->
+    <path d="M 150 380 L 150 338 L 256 338 L 256 218" stroke="#7c3aed" stroke-dasharray="5 3" marker-end="url(#arrow-purple)"/>
+    <text x="158" y="356" font-size="10.5" fill="#6d28d9">新版本 Recipe / 反模式回流</text>
+  </g>
+</svg>

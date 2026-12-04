@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 560" width="1160" height="560" font-family="'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#d97706"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.06"/>
+    </filter>
+  </defs>
+
+  <rect x="0" y="0" width="1160" height="560" rx="14" fill="#f8fafc"/>
+
+  <!-- Header -->
+  <g id="header">
+    <text x="36" y="42" font-size="20" font-weight="700" fill="#0f172a">Auto Research — 四大子系统架构与单向依赖防火墙</text>
+    <text x="36" y="64" font-size="12.5" fill="#475569">src/autoresearch/（4 子系统 × 11 核心模块） · 防火墙由 scripts/check_imports.py 自动强制执行</text>
+  </g>
+
+  <!-- Subsystem 1: core/ -->
+  <g id="subsystem-core" filter="url(#shadow)">
+    <rect x="36" y="88" width="256" height="292" rx="12" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.8"/>
+    <text x="54" y="114" font-size="14" font-weight="700" fill="#1d4ed8">1. core/（控制、配方与账本）</text>
+
+    <rect x="52" y="132" width="224" height="68" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1.3"/>
+    <text x="64" y="155" font-size="12.5" font-weight="700" fill="#0f172a">M1.1 project_store.py</text>
+    <text x="64" y="174" font-size="11" fill="#475569">SQLite 原子预算、幂等、reconcile</text>
+    <text x="64" y="190" font-size="10.5" fill="#64748b">运行与试验索引（.autoresearch/）</text>
+
+    <rect x="52" y="212" width="224" height="68" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1.3"/>
+    <text x="64" y="235" font-size="12.5" font-weight="700" fill="#0f172a">M1.2 recipe_engine.py</text>
+    <text x="64" y="254" font-size="11" fill="#475569">源配方校验与确定性冻结</text>
+    <text x="64" y="270" font-size="10.5" fill="#64748b">产出 resolved_recipe.json</text>
+
+    <rect x="52" y="292" width="224" height="68" rx="8" fill="#ffffff" stroke="#93c5fd" stroke-width="1.3"/>
+    <text x="64" y="315" font-size="12.5" font-weight="700" fill="#0f172a">M1.3 capability_router.py</text>
+    <text x="64" y="334" font-size="11" fill="#475569">能力画像 → 阶段模型映射</text>
+    <text x="64" y="350" font-size="10.5" fill="#64748b">P0 透明规则 / P2 帕累托推荐</text>
+  </g>
+
+  <!-- Subsystem 2: knowledge/ -->
+  <g id="subsystem-knowledge" filter="url(#shadow)">
+    <rect x="312" y="88" width="228" height="292" rx="12" fill="#f5f3ff" stroke="#8b5cf6" stroke-width="1.8"/>
+    <text x="328" y="114" font-size="14" font-weight="700" fill="#6d28d9">2. knowledge/（OKS）</text>
+
+    <rect x="328" y="132" width="196" height="98" rx="8" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.3"/>
+    <text x="340" y="156" font-size="12.5" font-weight="700" fill="#0f172a">M2.1 oks_bridge.py</text>
+    <text x="340" y="176" font-size="11" fill="#475569">kb_public / kb_private 隔离</text>
+    <text x="340" y="194" font-size="11" fill="#475569">快照锁定 · 反模式优先召回</text>
+    <text x="340" y="213" font-size="10.5" fill="#64748b">产出 oks_recall.json</text>
+
+    <rect x="328" y="246" width="196" height="114" rx="8" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.3"/>
+    <text x="340" y="270" font-size="12.5" font-weight="700" fill="#0f172a">M2.2 experience_sink.py</text>
+    <text x="340" y="290" font-size="11" fill="#475569">仅从 dev 失败轨迹提炼</text>
+    <text x="340" y="308" font-size="11" fill="#475569">反过拟合过滤（剥离题号路径）</text>
+    <text x="340" y="326" font-size="11" fill="#475569">写入 drafts/ 等待人工审核</text>
+    <text x="340" y="345" font-size="10.5" fill="#64748b">产出 oks_candidate.json</text>
+  </g>
+
+  <!-- Subsystem 3: harness/ -->
+  <g id="subsystem-harness" filter="url(#shadow)">
+    <rect x="560" y="88" width="246" height="292" rx="12" fill="#ecfdf5" stroke="#10b981" stroke-width="1.8"/>
+    <text x="576" y="114" font-size="14" font-weight="700" fill="#047857">3. harness/（受控执行）</text>
+
+    <rect x="576" y="132" width="214" height="54" rx="8" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.3"/>
+    <text x="588" y="154" font-size="12" font-weight="700" fill="#0f172a">M3.1 run_task &amp; stage_runner</text>
+    <text x="588" y="173" font-size="10.5" fill="#475569">有界状态机 · 多后端 · 硬重置</text>
+
+    <rect x="576" y="196" width="214" height="50" rx="8" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.3"/>
+    <text x="588" y="217" font-size="12" font-weight="700" fill="#0f172a">M3.2 team_dispatcher.py</text>
+    <text x="588" y="236" font-size="10.5" fill="#475569">派发契约与 Owned-Paths 锁</text>
+
+    <rect x="576" y="256" width="214" height="50" rx="8" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.3"/>
+    <text x="588" y="277" font-size="12" font-weight="700" fill="#0f172a">tools.py（4 原子工具）</text>
+    <text x="588" y="296" font-size="10.5" fill="#475569">read / search / edit / shell</text>
+
+    <rect x="576" y="316" width="214" height="50" rx="8" fill="#ffffff" stroke="#6ee7b7" stroke-width="1.3"/>
+    <text x="588" y="337" font-size="12" font-weight="700" fill="#0f172a">M3.3 stop_gates.py</text>
+    <text x="588" y="356" font-size="10.5" fill="#475569">3 条代码级硬门禁拦截</text>
+  </g>
+
+  <!-- Firewall Barrier -->
+  <g id="firewall">
+    <line x1="836" y1="84" x2="836" y2="394" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="7 5"/>
+    <rect x="811" y="182" width="50" height="106" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5"/>
+    <text x="836" y="206" text-anchor="middle" font-size="11" font-weight="700" fill="#b91c1c">单向</text>
+    <text x="836" y="224" text-anchor="middle" font-size="11" font-weight="700" fill="#b91c1c">依赖</text>
+    <text x="836" y="242" text-anchor="middle" font-size="11" font-weight="700" fill="#b91c1c">防火墙</text>
+    <text x="836" y="264" text-anchor="middle" font-size="10" fill="#dc2626">harness</text>
+    <text x="836" y="278" text-anchor="middle" font-size="10" fill="#dc2626">↛ evals</text>
+  </g>
+
+  <!-- Subsystem 4: evals/ -->
+  <g id="subsystem-evals" filter="url(#shadow)">
+    <rect x="866" y="88" width="258" height="292" rx="12" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.8"/>
+    <text x="882" y="114" font-size="14" font-weight="700" fill="#b45309">4. evals/（物理隔离裁判）</text>
+
+    <rect x="882" y="132" width="226" height="68" rx="8" fill="#ffffff" stroke="#fcd34d" stroke-width="1.3"/>
+    <text x="894" y="155" font-size="12.5" font-weight="700" fill="#0f172a">M4.1 pack_loader.py</text>
+    <text x="894" y="174" font-size="11" fill="#475569">catalog.yaml 与四层切分</text>
+    <text x="894" y="190" font-size="10.5" fill="#64748b">Group Split 防仓库泄漏校验</text>
+
+    <rect x="882" y="212" width="226" height="68" rx="8" fill="#ffffff" stroke="#fcd34d" stroke-width="1.3"/>
+    <text x="894" y="235" font-size="12.5" font-weight="700" fill="#0f172a">M4.2 sandbox_judge.py</text>
+    <text x="894" y="254" font-size="11" fill="#475569">干净检出 + 仓外隐藏测试</text>
+    <text x="894" y="270" font-size="10.5" fill="#64748b">产出 task_trial.json（6 种终态）</text>
+
+    <rect x="882" y="292" width="226" height="68" rx="8" fill="#ffffff" stroke="#fcd34d" stroke-width="1.3"/>
+    <text x="894" y="315" font-size="12.5" font-weight="700" fill="#0f172a">M4.3 feedback_gate.py</text>
+    <text x="894" y="334" font-size="11" fill="#475569">四维帕累托对比与治理裁决</text>
+    <text x="894" y="350" font-size="10.5" fill="#64748b">产出 batch_verdict.json</text>
+  </g>
+
+  <!-- Bottom Layer 1: Standard Artifact Handoff -->
+  <g id="runs-handoff" filter="url(#shadow)">
+    <rect x="560" y="408" width="564" height="58" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+    <text x="842" y="432" text-anchor="middle" font-size="12.5" font-weight="700" fill="#92400e">唯一跨线交接通道：runs/&lt;run_id&gt;/ 标准工件目录（SHA-256 跨文件哈希核对）</text>
+    <text x="842" y="452" text-anchor="middle" font-size="11" fill="#475569">task_input · resolved_recipe · plan · dispatch_contracts · trace.jsonl · solution.patch · lineage_receipt · task_trial</text>
+  </g>
+
+  <!-- Bottom Layer 2: External Secrets -->
+  <g id="secrets-box" filter="url(#shadow)">
+    <rect x="36" y="408" width="504" height="58" rx="10" fill="#fef2f2" stroke="#ef4444" stroke-width="1.5"/>
+    <text x="288" y="432" text-anchor="middle" font-size="12.5" font-weight="700" fill="#b91c1c">仓外物理隔离敏感资产（严禁入仓，执行侧进程不可见）</text>
+    <text x="288" y="452" text-anchor="middle" font-size="11" fill="#475569">$AR_EVAL_SECRETS_DIR/（隐藏断言） · $AR_OKS_DIR/kb_private/（私密知识） · .autoresearch/store.sqlite</text>
+  </g>
+
+  <!-- Bottom Layer 3: Frozen v0.4 Contracts -->
+  <g id="contracts-bar" filter="url(#shadow)">
+    <rect x="36" y="484" width="1088" height="52" rx="10" fill="#0f172a"/>
+    <text x="580" y="507" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">公共契约层：contracts/（8 份冻结 v0.4 JSON Schema · validate_contracts.py 强制校验）</text>
+    <text x="580" y="525" text-anchor="middle" font-size="11" fill="#cbd5e1">recipe · resolved-recipe · dispatch-contract · oks-recall · oks-candidate · lineage-receipt · task-trial · batch-verdict</text>
+  </g>
+
+  <!-- Vertical Connectors -->
+  <g id="connectors" fill="none" stroke-width="1.6">
+    <line x1="683" y1="380" x2="683" y2="406" stroke="#d97706" marker-end="url(#arrow-amber)"/>
+    <line x1="995" y1="408" x2="995" y2="382" stroke="#d97706" marker-end="url(#arrow-amber)"/>
+  </g>
+</svg>

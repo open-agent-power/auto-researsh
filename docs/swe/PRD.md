@@ -37,17 +37,9 @@
 
 ## 3. 软件工程全生命周期功能需求
 
-```mermaid
-flowchart LR
-    S1["S1 FRAME (P1)<br/>需求澄清与 spec.json"] --> S2["S2 PLAN (P0)<br/>只读定位与计划"]
-    S2 --> S3["S3 DISPATCH (P0串行/P2并行)<br/>派发契约与 Owned-Paths"]
-    S3 --> S4["S4 BUILD (P0)<br/>受控修改与路径锁"]
-    S4 --> S5["S5 VERIFY & REPAIR (P0)<br/>公开测试与有界硬重置"]
-    S5 --> SG["STOP GATES (P0)<br/>三道代码级硬门禁"]
-    SG --> S6["S6 REVIEW & LEARN (P0)<br/>独立重放与经验沉淀"]
-    S6 --> J["独立裁判 sandbox_judge<br/>仓外隐藏断言与回归"]
-    J --> FG["批裁决 feedback_gate<br/>四维帕累托 Keep/Rollback"]
-```
+![Auto Research 软件工程全生命周期闭环](assets/swe-lifecycle-roadmap.svg)
+
+> **可编辑源文件**：[assets/swe-lifecycle-roadmap.svg](assets/swe-lifecycle-roadmap.svg)（支持直接拖入 Figma、Inkscape、Draw.io 或 PowerPoint → 右键“转换为形状”逐元素修改文字与配色）
 
 ### 3.1 P0：存量代码库缺陷定位与最小修复（`R-SWE-02-DEFECT-REPAIR`）
 - **激活阶段**：`S2 PLAN → S3 DISPATCH（串行）→ S4 BUILD → S5 VERIFY_REPAIR → S6 REVIEW & LEARN`。

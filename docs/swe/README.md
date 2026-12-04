@@ -11,6 +11,14 @@
 | [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md) | **任务清单与单元测试矩阵** | 开工决策项、Sprint 1–6 可认领任务与交付验收表、L0–L3 分层单元测试规范 |
 | [mini-swe-agent-a1.md](mini-swe-agent-a1.md) | **CP0 首题选型与运行证据** | `more-itertools` 首题基线、版本、运行记录与复现命令 |
 
+## 可编辑矢量图表（`assets/`）
+
+以下 SVG 均保留标准 `<text>` 文本与 `<g>` 分组，可直接用于文档渲染，也可拖入 **Figma / Inkscape / Draw.io / PowerPoint（右键“转换为形状”）** 逐元素修改：
+
+- [assets/swe-lifecycle-roadmap.svg](assets/swe-lifecycle-roadmap.svg)：软件工程全生命周期闭环（嵌入 `PRD.md`）
+- [assets/system-architecture.svg](assets/system-architecture.svg)：四大子系统架构与单向依赖防火墙（嵌入 `SPEC.md`）
+- [assets/harness-state-machine.svg](assets/harness-state-machine.svg)：Harness 受控执行有界状态机（嵌入 `SPEC.md`）
+
 ## 归档与参考资料（`reference/`）
 
 早期背景总纲、调研与论文储备已归档至 `reference/`，仅作历史溯源与 P3 储备，**不再作为当前 SWE 施工依据**：

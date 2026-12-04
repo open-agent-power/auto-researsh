@@ -10,38 +10,9 @@
 
 软件工程无头引擎位于 `src/autoresearch/`，划分为 4 大子系统、11 个核心模块，与原研究平台共用仓库但保持代码与测试边界隔离。
 
-```mermaid
-flowchart TB
-    subgraph Core["core/（控制、配方与账本）"]
-        PS["project_store.py<br/>SQLite 原子账本与索引"]
-        RE["recipe_engine.py<br/>配方校验与冻结"]
-        CR["capability_router.py<br/>能力画像与透明路由"]
-    end
+![Auto Research 四大子系统架构与单向依赖防火墙](assets/system-architecture.svg)
 
-    subgraph Knowledge["knowledge/（OKS 薄适配层）"]
-        OB["oks_bridge.py<br/>双库隔离受控召回"]
-        ES["experience_sink.py<br/>反过拟合候选沉淀"]
-    end
-
-    subgraph Harness["harness/（无头受控执行引擎）"]
-        RT["run_task.py / stage_runner.py<br/>状态机与模型后端适配"]
-        TD["team_dispatcher.py<br/>派发契约与 Owned-Paths"]
-        TL["tools.py<br/>4 原子工具与输出截断"]
-        SG["stop_gates.py<br/>3 条代码级硬门禁"]
-    end
-
-    subgraph Evals["evals/（物理隔离裁判与裁决）"]
-        PL["pack_loader.py<br/>catalog.yaml 与 Group Split"]
-        SJ["sandbox_judge.py<br/>干净检出与隐藏测试裁判"]
-        FG["feedback_gate.py<br/>四维帕累托与 Keep/Rollback"]
-    end
-
-    Core --> Contracts["contracts/ (8 份 v0.4 JSON Schema)"]
-    Knowledge --> Contracts
-    Harness --> Contracts
-    Evals --> Contracts
-    Evals -. "仅通过 runs/<run_id>/ 工件交接" .- Harness
-```
+> **可编辑源文件**：[assets/system-architecture.svg](assets/system-architecture.svg)（支持直接拖入 Figma、Inkscape、Draw.io 或 PowerPoint → 右键“转换为形状”编辑）
 
 ### 单向依赖防火墙（由 [check_imports.py](../../scripts/check_imports.py) 强制执行）
 - `harness/` **严禁**导入 `evals/`（杜绝执行侧访问裁判逻辑或隐藏测试加载器）。
@@ -110,22 +81,9 @@ runs/<run_id>/
 - **职责**：驱动有界状态机，封装模型 Provider 抽象（支持 OpenAI-compatible 云端 API 与 Colab vLLM），管理共享预算与 EventStream。
 - **状态机规格**：
 
-```mermaid
-stateDiagram-v2
-    [*] --> PLAN: 只读工具集
-    PLAN --> DISPATCH: approve_plan & 冻结 owned_paths
-    DISPATCH --> BUILD: 授予 owned_paths 写权限
-    BUILD --> VERIFY_REPAIR: 运行 public_test_cmd
-    VERIFY_REPAIR --> BUILD: 失败且 failures < reset_threshold
-    VERIFY_REPAIR --> HARD_RESET: 连续失败 == reset_threshold
-    HARD_RESET --> PLAN: git reset --hard + 清空上下文 + 保留失败摘要
-    VERIFY_REPAIR --> STOP_GATES: 公开测试通过
-    STOP_GATES --> REVIEW: 3 条硬门禁全部放行
-    STOP_GATES --> BUILD: 门禁拦截且预算未尽
-    REVIEW --> [*]: 干净重放通过 -> 导出 patch & receipt
-    PLAN --> [*]: 预算耗尽 / infra_error
-    BUILD --> [*]: 预算耗尽 / 门禁终止
-```
+![Harness 受控执行有界状态机](assets/harness-state-machine.svg)
+
+> **可编辑源文件**：[assets/harness-state-machine.svg](assets/harness-state-machine.svg)（标准矢量文本节点，可直接二次编辑）
 
 - **工具权限约束（`harness/tools.py`）**：
   - 仅允许白名单 4 原子工具：`read_file`、`search_code`、`apply_edit`、`run_shell`（受控 argv 与工作区根目录锁）；
