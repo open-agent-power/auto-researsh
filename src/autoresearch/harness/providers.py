@@ -9,7 +9,7 @@ from dataclasses import dataclass
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DASHSCOPE_ENDPOINT = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 
-DEFAULT_MODEL_ID = "gemini-2.5-flash"
+DEFAULT_MODEL_ID = "gemini-3.5-flash-lite"
 DEFAULT_ENDPOINT = GEMINI_ENDPOINT
 
 

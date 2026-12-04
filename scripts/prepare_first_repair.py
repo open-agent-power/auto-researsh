@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://files.pythonhosted.org/packages/ea/5d/38b681d3fce7a266dd9ab73c66959406d565b3e85f21d5e66e1181d93721/more_itertools-10.8.0.tar.gz"
 SOURCE_SHA256 = "f638ddf8a1a0d134181275fb5d58b086ead7c6a72429ad725c67503f13ba30bd"
-MODEL = "gemini-2.5-flash"
+MODEL = "gemini-3.5-flash-lite"
 TASK = "more_itertools_exactly_n_negative"
 TARGET = "more_itertools/more.py"
 

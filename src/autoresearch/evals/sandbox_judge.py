@@ -77,7 +77,12 @@ def _extract_trace_metrics(events: list[dict[str, Any]]) -> dict[str, Any]:
             prompt_tokens += max(0, usage["prompt_tokens"])
         if isinstance(usage.get("completion_tokens"), int):
             completion_tokens += max(0, usage["completion_tokens"])
-        if isinstance(event.get("cost_usd"), (int, float)):
+        if kind == "model_reply" and event.get("cost_usd") is not None:
+            try:
+                cost_usd += max(0.0, float(event["cost_usd"]))
+            except (TypeError, ValueError):
+                pass
+        elif kind != "agent_exit" and isinstance(event.get("cost_usd"), (int, float)):
             cost_usd += max(0.0, float(event["cost_usd"]))
         if kind in {"repair_round", "verify_repair_retry"}:
             repair_rounds += 1

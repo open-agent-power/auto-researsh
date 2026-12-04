@@ -11,7 +11,7 @@
 | 编号 | 决策事项 | 建议默认方案 | 登记时机 |
 | :--- | :--- | :--- | :--- |
 | **D-01** | 首题与交接基线 | 沿用 `more_itertools_exactly_n_negative`（题目基线 `9c5c8676c4a16238af48c494cf66a6a4e4fc5286`），主线 A 交付执行侧，主线 B 独立裁判与复验。 | Sprint 1 启动 |
-| **D-02** | 模型后端与预算 | 默认使用 **Google Gemini API**（OpenAI 兼容端点 `https://generativelanguage.googleapis.com/v1beta/openai/`，环境变量 `GEMINI_API_KEY` / `GOOGLE_API_KEY`，默认模型 `gemini-2.5-flash`）；同时保留 OpenAI-compatible/vLLM 切换能力；单次上限 \$0.50、24 步。 | Sprint 1 启动 |
+| **D-02** | 模型后端与预算 | 默认使用 **Google Gemini API**（OpenAI 兼容端点 `https://generativelanguage.googleapis.com/v1beta/openai/`，环境变量 `GEMINI_API_KEY` / `GOOGLE_API_KEY`，默认模型 `gemini-3.5-flash-lite`）；同时保留 OpenAI-compatible/vLLM 切换能力；单次上限 \$0.50、24 步。 | Sprint 1 启动 |
 | **D-03** | 仓外隐藏断言协议 | 保留 `dataset_split=smoke`，裁判从 `$AR_EVAL_SECRETS_DIR/smoke/<task_id>/` 加载隐藏断言，执行侧不可见。 | Sprint 1 启动 |
 | **D-04** | 批跑算力与续跑口径 | 冻结模型快照、单批预算与归档位置；按 `任务 × 配置 × 重复序号` 分配位置，续跑仅补未完成槽位。 | Sprint 3 前 |
 | **D-05** | CP2–CP3 样本与对照 | 10–15 Python 题（按 `group_id` 划分）+ 1 Java 17 锚点，四基线每题 3–5 次重复；15 题门槛与 5% 故障率按 `governance.yaml` 执行。 | Sprint 4 前 |
@@ -29,7 +29,7 @@
 | **S1-02** | 解除 `run_task` 单供应商硬编码 · A | 已完成（离线测试通过） | 已在 `stage_runner.py` / `run_task.py` 实装 `resolve_provider_config`，支持通用 OpenAI-compatible/vLLM 后端，通过 `tests/swe/test_harness_providers.py` |
 | **S1-03** | 通用 `recipe_engine` + `pack_loader` · B | 已完成（离线测试通过） | 已实装 `core/recipe_engine.py` 与 `evals/pack_loader.py`，通过 `tests/swe/` 确定性冻结、防覆盖与 Group Split 校验 |
 | **S1-04** | 独立 `sandbox_judge` 实现 · B | 已完成（离线测试通过） | 已实装 `evals/sandbox_judge.py`，覆盖 6 种 `status` 映射、分级隔离拦截与跨文件哈希校验，产出过 Schema `task_trial.json` |
-| **S1-05** | 新版四态实跑与第二人复验 · A 跑 / B 验 | 受阻（待 S1-02） | 同次 `run_id` 的完整四件套（patch/trace/receipt/trial）+ 复验者补丁前后结果记录 |
+| **S1-05** | 新版四态实跑与第二人复验 · A 跑 / B 验 | 部分完成（待 B 复验） | A 线已完成 Google Gemini (`gemini-3.5-flash-lite`) 真实四态跑通 `cp0-gemini-20261204-03`（9 次请求、2 行最小补丁、`sandbox_judge` 判定 `passed`、`validate_contracts --run-dir` 全过）；待向东做第二人独立复验 |
 
 ### Sprint 2（W3–W4）｜CP1 护栏、原子账本与 OKS 接入
 | 编号 | 任务与主责 | 当前状态 | 验收交付物 |

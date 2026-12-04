@@ -109,6 +109,31 @@ class Budget:
         return cost
 
 
+def _sanitize_messages(messages: list[dict]) -> list[dict]:
+    """Strip non-standard null fields from message history while preserving Gemini thought_signature."""
+    cleaned: list[dict] = []
+    for msg in messages:
+        role = msg.get("role")
+        if role == "assistant":
+            entry: dict = {"role": "assistant"}
+            if msg.get("content") is not None:
+                entry["content"] = msg["content"]
+            if msg.get("tool_calls"):
+                entry["tool_calls"] = msg["tool_calls"]
+            elif "content" not in entry:
+                entry["content"] = ""
+            cleaned.append(entry)
+        elif role == "tool":
+            cleaned.append({
+                "role": "tool",
+                "tool_call_id": msg["tool_call_id"],
+                "content": msg.get("content", ""),
+            })
+        else:
+            cleaned.append({"role": role, "content": msg.get("content", "")})
+    return cleaned
+
+
 class DashScopeModel(LitellmModel):
     abort_exceptions = [*LitellmModel.abort_exceptions, APIError, InterruptAgentFlow]
 
@@ -141,7 +166,7 @@ class DashScopeModel(LitellmModel):
         try:
             reply = self.client.chat.completions.create(
                 model=self.config.model_name,
-                messages=messages,
+                messages=_sanitize_messages(messages),
                 tools=STAGE_TOOLS[self.stage],
                 **request_kwargs,
             )
@@ -154,6 +179,7 @@ class DashScopeModel(LitellmModel):
                 error_type=type(error).__name__,
                 status=getattr(error, "status_code", None),
                 provider_code=error_code,
+                error_message=str(error)[:400],
                 terminal_status="infra_error",
             )
             reason = error_code or type(error).__name__
