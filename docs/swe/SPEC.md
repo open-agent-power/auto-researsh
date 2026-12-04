@@ -2,7 +2,7 @@
 
 > **版本**：v0.4.2（已收紧隔离分级、哈希口径、预算恢复与批裁决分支）  
 > **对应契约**：`contracts/*.schema.json`（v0.4 冻结版）  
-> **实现状态声明**：本文档为**目标技术规格**，不可据此推定模块已实现。当前代码库中已实装：`contracts/`、`_contracts.py`、`scripts/check_imports.py`、`scripts/validate_contracts.py`、`harness/run_task.py`、`stage_runner.py`、`tools.py`、`team_dispatcher.py`；以下模块目前仍为占位骨架，尚待按 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md) 落地：`core/recipe_engine.py`、`core/project_store.py`、`core/capability_router.py`、`harness/stop_gates.py`、`evals/pack_loader.py`、`evals/sandbox_judge.py`、`evals/feedback_gate.py`、`knowledge/oks_bridge.py`、`knowledge/experience_sink.py`。  
+> **实现状态声明**：本文档为**目标技术规格**，不可据此推定全部模块已实现。截至 Sprint 1 收尾，代码库已实装：`contracts/`、`_contracts.py`、`scripts/check_imports.py`、`scripts/validate_contracts.py`、`.github/workflows/swe-ci.yml`、`core/recipe_engine.py`、`harness/run_task.py`、`stage_runner.py`、`providers.py`、`tools.py`、`team_dispatcher.py`、`evals/pack_loader.py`、`evals/sandbox_judge.py`；以下模块仍为待按 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md) 在 Sprint 2–4 落地的占位骨架：`core/project_store.py`、`core/capability_router.py`、`harness/stop_gates.py`、`evals/feedback_gate.py`、`knowledge/oks_bridge.py`、`knowledge/experience_sink.py`。  
 > **配套文档**：产品需求见 [PRD.md](PRD.md)，任务与测试矩阵见 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md)
 
 ---

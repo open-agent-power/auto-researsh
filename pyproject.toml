@@ -31,3 +31,6 @@ namespaces = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "swe_engine: Software engineering lifecycle headless engine tests",
+]

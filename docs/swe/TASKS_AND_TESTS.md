@@ -20,16 +20,16 @@
 
 ## 2. 周期性任务与交付清单（Sprint 1 ~ Sprint 6）
 
-> 状态标记：**已完成 / 部分完成 / 待做 / 受阻**。每次验收后补齐对应提交号或 `run_id`。
+> 状态标记：**已完成 / 部分完成 / 待做 / 受阻**。每次验收及每个周期工作完成后，须补齐对应提交号或 `run_id`，并同步增量更新[飞书协同主文档](https://bcntk7dgswe2.feishu.cn/docx/SvkSdqSuNomEtyxzq27ccxLPnsd)（`SvkSdqSuNomEtyxzq27ccxLPnsd`）。
 
 ### Sprint 1（W1–W2）｜CP0 首题独立裁判闭环
 | 编号 | 任务与主责 | 当前状态 | 验收交付物 |
 | :--- | :--- | :--- | :--- |
-| **S1-01** | 远端 CI 门禁搭建 · A/B | 已完成 | 已新增 `.github/workflows/swe-ci.yml`，自动跑 `check_imports.py`、`validate_contracts.py --schemas-only`、`tests/swe` 与 6 份 CP0 测试 |
-| **S1-02** | 解除 `run_task` 单供应商硬编码 · A | 已完成（离线测试通过） | 已在 `stage_runner.py` / `run_task.py` 实装 `resolve_provider_config`，支持通用 OpenAI-compatible/vLLM 后端，通过 `tests/swe/test_harness_providers.py` |
-| **S1-03** | 通用 `recipe_engine` + `pack_loader` · B | 已完成（离线测试通过） | 已实装 `core/recipe_engine.py` 与 `evals/pack_loader.py`，通过 `tests/swe/` 确定性冻结、防覆盖与 Group Split 校验 |
-| **S1-04** | 独立 `sandbox_judge` 实现 · B | 已完成（离线测试通过） | 已实装 `evals/sandbox_judge.py`，覆盖 6 种 `status` 映射、分级隔离拦截与跨文件哈希校验，产出过 Schema `task_trial.json` |
-| **S1-05** | 新版四态实跑与第二人复验 · A 跑 / B 验 | 部分完成（待 B 复验） | A 线已完成 Google Gemini (`gemini-3.5-flash-lite`) 真实四态跑通 `cp0-gemini-20261204-03`（9 次请求、2 行最小补丁、`sandbox_judge` 判定 `passed`、`validate_contracts --run-dir` 全过）；待向东做第二人独立复验 |
+| **S1-01** | 远端 CI 门禁搭建 · A/B | 已完成 | 已上线 `.github/workflows/swe-ci.yml`（`5f33ee6`），隔离环境 `.[dev,harness]` 54/54 全量通过（21 项 `tests/swe` + 33 项 CP0 契约与执行测试） |
+| **S1-02** | 解除 `run_task` 单供应商硬编码 · A | 已完成 | 已实装 `harness/providers.py` 与一键部署脚本 `scripts/colab_qwen_deploy.ipynb`（`5f33ee6`、`615fa65`、`2c5a4d4`、`bc3bb0e`），支持 Gemini 默认后端与通用 OpenAI-compatible/vLLM |
+| **S1-03** | 通用 `recipe_engine` + `pack_loader` · B | 已完成 | 已实装 `core/recipe_engine.py` 与 `evals/pack_loader.py`（`dc9356f`），通过确定性冻结、防覆盖与 Group Split 跨切分防泄漏单测 |
+| **S1-04** | 独立 `sandbox_judge` 实现 · B | 已完成 | 已实装 `evals/sandbox_judge.py`（`dc9356f`），覆盖 6 种 `status` 映射、Tier 1/2 分级隔离拦截与跨文件 SHA-256 核验，产出过 Schema 的 `task_trial.json` |
+| **S1-05** | 新版四态实跑与第二人复验 · A 跑 / B 验 | 部分完成（待 B 复验） | A 线已完成 Google Gemini (`gemini-3.5-flash-lite`) 真实四态跑通 `cp0-gemini-20261204-03`（9 次请求、2 行最小补丁、`sandbox_judge` 判定 `passed`、`validate_contracts --run-dir` 全过）；待向东在独立环境完成第二人复验签字 |
 
 ### Sprint 2（W3–W4）｜CP1 护栏、原子账本与 OKS 接入
 | 编号 | 任务与主责 | 当前状态 | 验收交付物 |

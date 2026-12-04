@@ -197,6 +197,7 @@ def test_cli_flow_publishes_only_after_approved_plan_and_clean_replay(tmp_path, 
 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)), close=lambda: None)
     monkeypatch.setattr(stage_runner, "OpenAI", lambda **kwargs: client)
+    monkeypatch.setenv("GEMINI_API_KEY", "offline-test-credential")
     monkeypatch.setenv("DASH_SCOPE_API_KEY", "offline-test-credential")
     for name in ("MSWEA_GLOBAL_CONFIG_DIR", "MSWEA_SILENT_STARTUP",
                  "LITELLM_LOCAL_MODEL_COST_MAP", "LITELLM_TELEMETRY"):

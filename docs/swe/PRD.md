@@ -2,7 +2,7 @@
 
 > **版本**：v0.4.2（长期推进基线，已对齐评审收紧项）  
 > **首个深耕领域**：软件工程全生命周期（P0 存量缺陷修复 → P1 需求澄清与增量交付 → P2 多角色并行与自适应路由）  
-> **实现状态声明**：本文档描述**目标产品需求与长期架构**，不代表已全部实现。当前仅 `contracts/`、`_contracts.py`、`harness/` 基础四态执行（`run_task` / `stage_runner` / `tools` / `team_dispatcher`）与首题脚本已有实现；`core/`、`evals/`、`knowledge/` 与 `stop_gates` 仍为占位骨架，详见 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md)。  
+> **实现状态声明**：本文档描述**目标产品需求与长期架构**，不代表已全部实现。截至 Sprint 1 收尾，`contracts/`、`_contracts.py`、`.github/workflows/swe-ci.yml`、`core/recipe_engine.py`、`harness/` 基础四态与多后端解耦（`run_task` / `stage_runner` / `providers` / `tools` / `team_dispatcher`）、`evals/pack_loader.py`、`evals/sandbox_judge.py` 及首题闭环脚本已实装；`core/project_store.py`、`core/capability_router.py`、`harness/stop_gates.py`、`evals/feedback_gate.py` 与 `knowledge/` 仍为待按 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md) 落地的占位骨架。  
 > **配套文档**：技术规格见 [SPEC.md](SPEC.md)，排期与单元测试见 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md)
 
 ---
@@ -87,7 +87,7 @@
 
 ## 5. 周期性交付节奏（双周 Sprint）
 
-每个 Sprint 固定交付 4 样成果：**可检出里程碑提交（CI 全绿） + 新增单元测试报告 + 过 Schema 的运行工件样本 + 轻量台账更新**。
+每个 Sprint（及每个阶段周期收口）固定交付并同步：**可检出里程碑提交（CI 全绿） + 新增单元测试报告 + 过 Schema 的运行工件样本 + 仓库台账与[飞书协同主文档](https://bcntk7dgswe2.feishu.cn/docx/SvkSdqSuNomEtyxzq27ccxLPnsd)（`SvkSdqSuNomEtyxzq27ccxLPnsd`）增量同步更新**。
 
 | 周期 | 阶段里程碑 | 核心交付目标 |
 | :--- | :--- | :--- |
