@@ -58,13 +58,18 @@ def run_task(run: Path) -> int:
     os.environ["MSWEA_SILENT_STARTUP"] = "1"
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
     os.environ["LITELLM_TELEMETRY"] = "False"
-    from .stage_runner import MINI_VERSION, MODEL_ID, Budget, EventStream, run_stage
+    from .stage_runner import MINI_VERSION, Budget, EventStream, resolve_provider_config, run_stage
 
     task = json_file(run / "task_input.json")
-    recipe = json_file(run / "resolved_recipe.json")
+    resolved_path = run / "resolved_recipe.json"
+    resolved_recipe_sha = hashlib.sha256(resolved_path.read_bytes()).hexdigest()
+    recipe = json_file(resolved_path)
     load_validator(PROJECT / "contracts", "resolved-recipe").validate(recipe)
-    if recipe["recipe_id"] != "R-SWE-02-DEFECT-REPAIR" or set(recipe["stage_model_map"].values()) != {MODEL_ID}:
-        raise ValueError(f"CP0 requires R-SWE-02-DEFECT-REPAIR with {MODEL_ID}.")
+    if recipe["recipe_id"] != "R-SWE-02-DEFECT-REPAIR":
+        raise ValueError("CP0 repair harness requires recipe_id R-SWE-02-DEFECT-REPAIR.")
+    stage_models = recipe["stage_model_map"]
+    plan_provider = resolve_provider_config(stage_models["plan"])
+    build_provider = resolve_provider_config(stage_models["build"])
     if task.get("run_id", run.name) != run.name:
         raise ValueError("task_input.run_id must match the run directory name.")
     commit = task["base_commit"]
@@ -84,11 +89,10 @@ def run_task(run: Path) -> int:
     checkout = Path(git(source, "rev-parse", "--show-toplevel").decode().strip()).resolve()
     if checkout != source:
         raise ValueError("repo_path must identify the checkout root.")
-    key = os.environ.get("DASH_SCOPE_API_KEY") or os.environ.get("DASHSCOPE_API_KEY")
-    if not key:
-        raise ValueError("Set DASH_SCOPE_API_KEY or DASHSCOPE_API_KEY.")
     # An existing trace is an exclusive run marker. Never overwrite run artifacts.
     trace = EventStream(run / "trace.jsonl")
+    trace.add("recipe_frozen", recipe_id=recipe["recipe_id"], recipe_content_sha256=recipe["recipe_content_sha256"],
+              resolved_recipe_sha256=resolved_recipe_sha)
     budget = Budget(recipe["guardrails"]["max_total_steps"],
                     Decimal(str(recipe["guardrails"]["max_budget_usd"])), trace)
     repository_commit = git(PROJECT, "rev-parse", "HEAD").decode().strip()
@@ -114,7 +118,8 @@ def run_task(run: Path) -> int:
             stage = "plan"
             trace.add("stage", stage=stage, task_id=task["task_id"], base_commit=commit,
                       approved_path_candidates=sorted(workspace.owned))
-            result = run_stage(stage, task["description"], workspace, budget, key, run / "plan.traj.json")
+            result = run_stage(stage, task["description"], workspace, budget, plan_provider.api_key,
+                               run / "plan.traj.json", provider=plan_provider)
             status = result.get("exit_status")
             trace.add("agent_exit", stage=stage, status=status, requests=budget.attempts,
                       tool_actions=budget.tool_actions, cost_usd=str(budget.spent))
@@ -137,8 +142,10 @@ def run_task(run: Path) -> int:
             stage = "build"
             trace.add("stage", stage=stage)
             workspace = Workspace(work, plan.owned_paths, test_command)
-            result = run_stage(stage, task["description"], workspace, budget, key, run / "mini.traj.json",
-                               repair_plan=json.dumps(plan_artifact, ensure_ascii=False))
+            result = run_stage(stage, task["description"], workspace, budget, build_provider.api_key,
+                               run / "mini.traj.json",
+                               repair_plan=json.dumps(plan_artifact, ensure_ascii=False),
+                               provider=build_provider)
             status = result.get("exit_status")
             trace.add("agent_exit", stage=stage, status=status, requests=budget.attempts,
                       tool_actions=budget.tool_actions, cost_usd=str(budget.spent))
@@ -183,7 +190,7 @@ def run_task(run: Path) -> int:
                 "run_id": run.name, "idempotency_key": run.name, "repo_commit_sha": repository_commit,
                 "recipe_content_sha256": recipe["recipe_content_sha256"],
                 "oks_snapshot_ref": "dir_sha256:" + hashlib.sha256(b"").hexdigest(),
-                "model_snapshot_id": MODEL_ID, "isolation_mode": "subprocess_worktree", "docker_image_digest": None,
+                "model_snapshot_id": build_provider.model_id, "isolation_mode": "subprocess_worktree", "docker_image_digest": None,
                 "task_id": task["task_id"], "task_base_commit_sha": commit, "mini_swe_agent_version": MINI_VERSION,
                 "harness_source_sha256": code_digest.hexdigest(), "oks_mounted": False,
                 "patch_sha256": hashlib.sha256(patch).hexdigest(), "requests": budget.attempts,

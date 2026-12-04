@@ -25,8 +25,8 @@
 ### Sprint 1（W1–W2）｜CP0 首题独立裁判闭环
 | 编号 | 任务与主责 | 当前状态 | 验收交付物 |
 | :--- | :--- | :--- | :--- |
-| **S1-01** | 远端 CI 门禁搭建 · A/B | 待做 | GitHub Actions 自动跑 `pytest -m swe_engine` + `check_imports.py` + `validate_contracts.py` |
-| **S1-02** | 解除 `run_task` 单供应商硬编码 · A | 待做 | 支持由配置切任意 OpenAI-compatible 后端，解除百炼单点阻塞 |
+| **S1-01** | 远端 CI 门禁搭建 · A/B | 已完成 | 已新增 `.github/workflows/swe-ci.yml`，自动跑 `check_imports.py`、`validate_contracts.py --schemas-only`、`tests/swe` 与 6 份 CP0 测试 |
+| **S1-02** | 解除 `run_task` 单供应商硬编码 · A | 已完成（离线测试通过） | 已在 `stage_runner.py` / `run_task.py` 实装 `resolve_provider_config`，支持通用 OpenAI-compatible/vLLM 后端，通过 `tests/swe/test_harness_providers.py` |
 | **S1-03** | 通用 `recipe_engine` + `pack_loader` · B | 已完成（离线测试通过） | 已实装 `core/recipe_engine.py` 与 `evals/pack_loader.py`，通过 `tests/swe/` 确定性冻结、防覆盖与 Group Split 校验 |
 | **S1-04** | 独立 `sandbox_judge` 实现 · B | 已完成（离线测试通过） | 已实装 `evals/sandbox_judge.py`，覆盖 6 种 `status` 映射、分级隔离拦截与跨文件哈希校验，产出过 Schema `task_trial.json` |
 | **S1-05** | 新版四态实跑与第二人复验 · A 跑 / B 验 | 受阻（待 S1-02） | 同次 `run_id` 的完整四件套（patch/trace/receipt/trial）+ 复验者补丁前后结果记录 |

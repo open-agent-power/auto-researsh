@@ -1,0 +1,61 @@
+name: SWE Engine CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/autoresearch/core/**"
+      - "src/autoresearch/evals/**"
+      - "src/autoresearch/harness/**"
+      - "src/autoresearch/knowledge/**"
+      - "src/autoresearch/_contracts.py"
+      - "contracts/**"
+      - "eval_packs/**"
+      - "recipes/**"
+      - "scripts/check_imports.py"
+      - "scripts/validate_contracts.py"
+      - "tests/swe/**"
+      - "tests/test_check_imports.py"
+      - "tests/test_contracts.py"
+      - "tests/test_harness_*.py"
+      - "tests/test_prepare_first_repair.py"
+      - "pyproject.toml"
+      - ".github/workflows/swe-ci.yml"
+  pull_request:
+    branches: [main]
+
+jobs:
+  swe-guardrails-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install editable package with dev and harness extras
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,harness]"
+
+      - name: Check Harness -> Evals import boundary
+        run: python scripts/check_imports.py
+
+      - name: Validate v0.4 JSON Schemas
+        run: python scripts/validate_contracts.py --schemas-only
+
+      - name: Run SWE Engine unit tests
+        run: pytest -q --strict-markers tests/swe
+
+      - name: Run CP0 harness & contract tests
+        run: |
+          pytest -q \
+            tests/test_check_imports.py \
+            tests/test_contracts.py \
+            tests/test_harness_tools.py \
+            tests/test_harness_budget.py \
+            tests/test_harness_stages.py \
+            tests/test_prepare_first_repair.py

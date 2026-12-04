@@ -11,11 +11,12 @@ from minisweagent.exceptions import InterruptAgentFlow
 from minisweagent.models.litellm_model import LitellmModel
 from openai import APIError, OpenAI
 
+from .providers import DEFAULT_ENDPOINT as ENDPOINT
+from .providers import DEFAULT_MODEL_ID as MODEL_ID
+from .providers import ProviderConfig, resolve_provider_config
 from .team_dispatcher import RepairPlan, approve_plan
 from .tools import Workspace, clip
 
-MODEL_ID = "qwen-plus-2025-07-14"
-ENDPOINT = "https://dashscope.aliyuncs.com/compatible-mode/v1"
 INPUT_CAP = 98_304
 OUTPUT_CAP = 1_200
 INPUT_RATE = Decimal("0.115") / 1_000_000
@@ -111,24 +112,50 @@ class Budget:
 class DashScopeModel(LitellmModel):
     abort_exceptions = [*LitellmModel.abort_exceptions, APIError, InterruptAgentFlow]
 
-    def __init__(self, key: str, budget: Budget, stage: str):
-        super().__init__(model_name=MODEL_ID, model_kwargs={"temperature": 0, "max_tokens": OUTPUT_CAP})
-        self.client = OpenAI(api_key=key, base_url=ENDPOINT, max_retries=0, timeout=25)
+    def __init__(self, key: str, budget: Budget, stage: str, *, provider: ProviderConfig | None = None):
+        self.provider = provider or ProviderConfig(
+            model_id=MODEL_ID,
+            base_url=ENDPOINT,
+            api_key=key,
+            extra_body={"enable_thinking": False},
+            strict_model_match=True,
+        )
+        super().__init__(
+            model_name=self.provider.model_id,
+            model_kwargs={"temperature": 0, "max_tokens": OUTPUT_CAP},
+        )
+        self.client = OpenAI(
+            api_key=self.provider.api_key,
+            base_url=self.provider.base_url,
+            max_retries=0,
+            timeout=25,
+        )
         self.budget = budget
         self.stage = stage
 
     def _query(self, messages, **kwargs):
         self.budget.reserve(self.stage)
+        request_kwargs = dict(self.config.model_kwargs | kwargs)
+        if self.provider.extra_body:
+            request_kwargs["extra_body"] = self.provider.extra_body
         try:
             reply = self.client.chat.completions.create(
-                model=self.config.model_name, messages=messages, tools=STAGE_TOOLS[self.stage],
-                extra_body={"enable_thinking": False}, **(self.config.model_kwargs | kwargs),
+                model=self.config.model_name,
+                messages=messages,
+                tools=STAGE_TOOLS[self.stage],
+                **request_kwargs,
             )
         except APIError as error:
             error_code = getattr(error, "code", None)
-            self.budget.trace.add("model_error", stage=self.stage, attempt=self.budget.attempts,
-                                  error_type=type(error).__name__, status=getattr(error, "status_code", None),
-                                  provider_code=error_code)
+            self.budget.trace.add(
+                "model_error",
+                stage=self.stage,
+                attempt=self.budget.attempts,
+                error_type=type(error).__name__,
+                status=getattr(error, "status_code", None),
+                provider_code=error_code,
+                terminal_status="infra_error",
+            )
             reason = error_code or type(error).__name__
             raise stop("ModelError", f"The cloud request failed ({reason}). Its reservation was retained.") from None
         usage = reply.usage
@@ -140,7 +167,7 @@ class DashScopeModel(LitellmModel):
             prompt_tokens=usage.prompt_tokens, completion_tokens=usage.completion_tokens,
             cost_usd=str(cost),
         )
-        if reply.model != MODEL_ID:
+        if self.provider.strict_model_match and reply.model != self.provider.model_id:
             raise stop("UnexpectedModel", "The provider reported a different model snapshot.")
         return reply
 
@@ -221,8 +248,9 @@ Call submit after the tests pass.
 
 
 def run_stage(stage: str, task: str, workspace: Workspace, budget: Budget,
-              key: str, trajectory: Path, repair_plan: str = "") -> dict:
-    model = DashScopeModel(key, budget, stage)
+              key: str, trajectory: Path, repair_plan: str = "",
+              *, provider: ProviderConfig | None = None) -> dict:
+    model = DashScopeModel(key, budget, stage, provider=provider)
     agent = DefaultAgent(
         model, WorkspaceEnvironment(workspace, budget, stage),
         step_limit=0, cost_limit=0, wall_time_limit_seconds=240, output_path=trajectory,
