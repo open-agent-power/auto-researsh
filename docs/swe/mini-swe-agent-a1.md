@@ -21,7 +21,7 @@
 
 ## 复现
 
-从仓库根目录运行 [试跑脚本](../scripts/run_mini_swe_smoke.py)。脚本从当前进程读取 DashScope 凭证，每次使用新的输出目录。
+从仓库根目录运行 [试跑脚本](../../scripts/run_mini_swe_smoke.py)。脚本从当前进程读取 DashScope 凭证，每次使用新的输出目录。
 
 ```powershell
 $env:MSWEA_GLOBAL_CONFIG_DIR = Join-Path (Get-Location).Path 'runs/mini-swe-agent-a1-20261126/local-config'
