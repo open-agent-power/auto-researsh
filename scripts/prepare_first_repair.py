@@ -15,7 +15,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "https://files.pythonhosted.org/packages/ea/5d/38b681d3fce7a266dd9ab73c66959406d565b3e85f21d5e66e1181d93721/more_itertools-10.8.0.tar.gz"
 SOURCE_SHA256 = "f638ddf8a1a0d134181275fb5d58b086ead7c6a72429ad725c67503f13ba30bd"
-MODEL = "qwen-plus-2025-07-14"
+MODEL = "gemini-2.5-flash"
 TASK = "more_itertools_exactly_n_negative"
 TARGET = "more_itertools/more.py"
 
@@ -33,7 +33,7 @@ def git(cwd: Path, *args: str) -> str:
     ).strip()
 
 
-def prepare(run: Path) -> None:
+def prepare(run: Path, *, model: str = MODEL) -> None:
     run.mkdir(parents=True, exist_ok=False)
     with TemporaryDirectory(prefix="ar-more-itertools-") as folder:
         scratch = Path(folder)
@@ -66,7 +66,7 @@ def prepare(run: Path) -> None:
     resolved = {
         "schema_version": "auto-research.resolved-recipe/v0.4", "recipe_id": recipe["recipe_id"],
         "recipe_version": recipe["version"], "recipe_content_sha256": hashlib.sha256(original).hexdigest(),
-        "router_mode": "passthrough", "stage_model_map": dict.fromkeys(recipe["stages"], MODEL),
+        "router_mode": "passthrough", "stage_model_map": dict.fromkeys(recipe["stages"], model),
         "resolved_params": recipe["tunable_params"], "guardrails": recipe["guardrails"],
     }
     for filename, data in (("task_input.json", task), ("resolved_recipe.json", resolved)):
@@ -77,9 +77,10 @@ def prepare(run: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--model", default=MODEL, help="Frozen model snapshot ID (default: Google Gemini).")
     args = parser.parse_args()
     try:
-        prepare(args.out.resolve())
+        prepare(args.out.resolve(), model=args.model)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1

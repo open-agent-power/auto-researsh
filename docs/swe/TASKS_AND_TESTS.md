@@ -11,7 +11,7 @@
 | 编号 | 决策事项 | 建议默认方案 | 登记时机 |
 | :--- | :--- | :--- | :--- |
 | **D-01** | 首题与交接基线 | 沿用 `more_itertools_exactly_n_negative`（题目基线 `9c5c8676c4a16238af48c494cf66a6a4e4fc5286`），主线 A 交付执行侧，主线 B 独立裁判与复验。 | Sprint 1 启动 |
-| **D-02** | 模型后端与预算 | CP0 允许 `mini-swe-agent` 过渡，但需立刻解除单厂商硬编码，支持 OpenAI-compatible 备用模型；单次上限 \$0.50、24 步。 | Sprint 1 启动 |
+| **D-02** | 模型后端与预算 | 默认使用 **Google Gemini API**（OpenAI 兼容端点 `https://generativelanguage.googleapis.com/v1beta/openai/`，环境变量 `GEMINI_API_KEY` / `GOOGLE_API_KEY`，默认模型 `gemini-2.5-flash`）；同时保留 OpenAI-compatible/vLLM 切换能力；单次上限 \$0.50、24 步。 | Sprint 1 启动 |
 | **D-03** | 仓外隐藏断言协议 | 保留 `dataset_split=smoke`，裁判从 `$AR_EVAL_SECRETS_DIR/smoke/<task_id>/` 加载隐藏断言，执行侧不可见。 | Sprint 1 启动 |
 | **D-04** | 批跑算力与续跑口径 | 冻结模型快照、单批预算与归档位置；按 `任务 × 配置 × 重复序号` 分配位置，续跑仅补未完成槽位。 | Sprint 3 前 |
 | **D-05** | CP2–CP3 样本与对照 | 10–15 Python 题（按 `group_id` 划分）+ 1 Java 17 锚点，四基线每题 3–5 次重复；15 题门槛与 5% 故障率按 `governance.yaml` 执行。 | Sprint 4 前 |

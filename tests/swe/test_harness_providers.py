@@ -8,14 +8,30 @@ from pathlib import Path
 
 import pytest
 
-from autoresearch.harness.providers import DEFAULT_ENDPOINT, resolve_provider_config
+from autoresearch.harness.providers import (
+    DASHSCOPE_ENDPOINT,
+    GEMINI_ENDPOINT,
+    resolve_provider_config,
+)
 
 pytestmark = pytest.mark.swe_engine
 
 
+def test_resolve_provider_defaults_to_google_gemini() -> None:
+    gemini = resolve_provider_config("gemini-2.5-flash", env={"GEMINI_API_KEY": "AIza-test-key"})
+    assert gemini.base_url == GEMINI_ENDPOINT
+    assert gemini.api_key == "AIza-test-key"
+    assert gemini.extra_body is None
+    assert gemini.strict_model_match is True
+
+    google_alias = resolve_provider_config("gemini-2.5-pro", env={"GOOGLE_API_KEY": "AIza-google-key"})
+    assert google_alias.base_url == GEMINI_ENDPOINT
+    assert google_alias.api_key == "AIza-google-key"
+
+
 def test_resolve_provider_supports_dashscope_and_generic_openai_vllm() -> None:
     ds = resolve_provider_config("qwen-plus-2025-07-14", env={"DASHSCOPE_API_KEY": "sk-ds"})
-    assert ds.base_url == DEFAULT_ENDPOINT
+    assert ds.base_url == DASHSCOPE_ENDPOINT
     assert ds.api_key == "sk-ds"
     assert ds.extra_body == {"enable_thinking": False}
     assert ds.strict_model_match is True
@@ -35,11 +51,11 @@ def test_resolve_provider_supports_dashscope_and_generic_openai_vllm() -> None:
 
 
 def test_resolve_provider_rejects_missing_key_or_empty_model() -> None:
-    with pytest.raises(ValueError, match="AR_OPENAI_API_KEY"):
-        resolve_provider_config("gpt-4.1-mini", env={})
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        resolve_provider_config("gemini-2.5-flash", env={})
 
     with pytest.raises(ValueError, match="model_id"):
-        resolve_provider_config("   ", env={"OPENAI_API_KEY": "sk-test"})
+        resolve_provider_config("   ", env={"GEMINI_API_KEY": "AIza-test"})
 
 
 def test_api_error_records_infra_error_and_retains_reservation(tmp_path: Path) -> None:
