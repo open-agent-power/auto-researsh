@@ -1,7 +1,8 @@
 # Auto Research — 软件工程引擎技术规格说明书（SPEC）
 
-> **版本**：v0.4.1  
+> **版本**：v0.4.2（已收紧隔离分级、哈希口径、预算恢复与批裁决分支）  
 > **对应契约**：`contracts/*.schema.json`（v0.4 冻结版）  
+> **实现状态声明**：本文档为**目标技术规格**，不可据此推定模块已实现。当前代码库中已实装：`contracts/`、`_contracts.py`、`scripts/check_imports.py`、`scripts/validate_contracts.py`、`harness/run_task.py`、`stage_runner.py`、`tools.py`、`team_dispatcher.py`；以下模块目前仍为占位骨架，尚待按 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md) 落地：`core/recipe_engine.py`、`core/project_store.py`、`core/capability_router.py`、`harness/stop_gates.py`、`evals/pack_loader.py`、`evals/sandbox_judge.py`、`evals/feedback_gate.py`、`knowledge/oks_bridge.py`、`knowledge/experience_sink.py`。  
 > **配套文档**：产品需求见 [PRD.md](PRD.md)，任务与测试矩阵见 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md)
 
 ---
@@ -51,12 +52,26 @@ runs/<run_id>/
 └── source/                      # 临时工作区（归档后可清理，严禁入仓）
 ```
 
-### 2.3 跨文件一致性不变量
-`sandbox_judge` 受理前必须核对以下关联字段，任一不一致直接拒绝受理（返回非零退出码）：
+### 2.3 哈希定义、序列化规范与跨文件一致性不变量
+
+为消除源配方哈希与冻结快照哈希的自指冲突，本规格明确区分两类哈希与两类 Git 提交：
+
+1. **源配方哈希 `recipe_content_sha256`**（现有 v0.4 Schema 必填字段，写入 `resolved_recipe.json`、`lineage_receipt.json`、`task_trial.json`）：
+   - **计算对象**：源配方文件 `recipes/.../*.json` 本身。
+   - **序列化规则**：`recipe_engine.py` 对源配方 JSON 解析后按 **规范化 JSON（UTF-8、`sort_keys=True`、`separators=(",", ":")`、`ensure_ascii=False`）** 计算 SHA-256（CP0 过渡脚本 `prepare_first_repair.py` 当前按源文件原始 LF 字节计算；在 `recipe_engine.py` 落地切换为规范化口径时，源配方文件需同步规范化并登记切换提交）。
+2. **冻结快照哈希 `resolved_recipe_sha256`**（运行受理核对哈希，写入 `trace.jsonl` 起始事件与 `sandbox_judge` 校验日志）：
+   - **计算对象**：冻结落盘后的 `runs/<run_id>/resolved_recipe.json` 完整文件字节（落盘必须使用 UTF-8、LF 换行、`indent=2`、`sort_keys=True` 末尾加 `\n`）。
+   - **作用**：防止仅核对源配方却在运行前后篡改 `stage_model_map`、`resolved_params` 或 `guardrails`。
+3. **两类提交严格区分**：
+   - `lineage_receipt.repo_commit_sha`：本项目（`auto-research`）代码仓库的 40 位 Git 提交 SHA；
+   - `task_input.base_commit`：待修复目标题目仓库的 40 位基线 Git 提交 SHA。
+
+`sandbox_judge` 受理前必须强制核对以下关联不变量，任一不一致直接拒绝受理（返回非零退出码）：
 - `run_id` 在目录名、`task_input.json`、`lineage_receipt.json` 中完全一致；
-- `recipe_content_sha256` 与 `resolved_recipe.json` 实际内容一致；
+- `recipe_content_sha256` 在 `resolved_recipe.json` 与 `lineage_receipt.json` 中一致，且与登记源配方匹配；
+- `resolved_recipe.json` 实际文件 SHA-256 与 `trace.jsonl` 冻结记录一致；
 - `base_commit` 为 40 位 Git SHA 且与 `eval_packs/catalog.yaml` 登记一致；
-- 若存在 `solution.patch`，其 SHA-256 必须与 `lineage_receipt.json` 记录一致。
+- 若存在 `solution.patch`，其 SHA-256 必须与 `lineage_receipt.json` / `trace.jsonl` 记录一致。
 
 ---
 
@@ -70,11 +85,16 @@ runs/<run_id>/
   - 目标 `runs/<run_id>/` 已存在时拒绝覆盖。
 
 ### 3.2 `core/project_store.py`（M1.1）
-- **职责**：SQLite 持久化账本（默认 `.autoresearch/store.sqlite`，已忽略入仓），提供原子预算预留/结算、幂等登记、断连对账与运行索引。
-- **核心接口**：
-  - `reserve_budget(run_id, request_id, estimated_usd) -> Reservation`：按 `request_id` 幂等；余额不足原子抛 `BudgetExceededError`；
-  - `settle_budget(request_id, actual_usd, prompt_tokens, completion_tokens, status)`：释放差额并写入不可变账本；
-  - `reconcile(stale_after_s)`：扫描崩溃残留悬空预留，回补可用额度并保留已发生消耗；
+- **职责**：SQLite 持久化账本（默认 `.autoresearch/store.sqlite`，已忽略入仓），提供原子预算预留/结算、幂等登记、保守对账与运行索引。
+- **预留状态机**：`RESERVED` → `SETTLED`（收到正常响应并结算） / `UNKNOWN_PENDING`（进程中断或响应丢失且超时）。
+- **核心接口与恢复规则**：
+  - `reserve_budget(run_id, request_id, estimated_usd) -> Reservation`：按 `request_id` 幂等；可用余额计算必须扣除所有 `SETTLED` 消耗与 `RESERVED` / `UNKNOWN_PENDING` 冻结额，余额不足原子抛 `BudgetExceededError`；
+  - `settle_budget(request_id, actual_usd, prompt_tokens, completion_tokens, status)`：收到模型响应后按实际用量结算并释放多预留差额，写入不可变账本；
+  - `reconcile(stale_after_s)`（**保守记账原则**）：
+    1. 扫描超时未结算的 `RESERVED` 记录，**严禁仅因超时就直接释放预留额回可用余额**（因远端请求可能已计费、仅本地响应丢失）；
+    2. 将超时预留转为 `UNKNOWN_PENDING`，继续**保守冻结**其 `estimated_usd` 并计入 `unreconciled_reserved_usd`；
+    3. **最终结算依据**：仅当后续凭供应商请求日志/账单对账 API 拿到实际用量，或经人工核验签字录入外部账单回执后，才允许由 `UNKNOWN_PENDING → SETTLED` 并退回多扣差额；
+    4. **重启重发约束**：已进入 `RESERVED` / `UNKNOWN_PENDING` 的 `request_id` **严禁自动重发**；若上层决定重试，必须生成**新的 `request_id`** 并从扣除保守冻结额后的剩余可用余额中重新原子预留；
   - `register_trial(task_trial_dict)`：只读消费 `task_trial.json` 写入索引，裁判不直接写账本。
 
 ### 3.3 `harness/run_task.py` & `stage_runner.py`（M3.1）
@@ -97,9 +117,14 @@ runs/<run_id>/
 
 ### 3.5 `evals/pack_loader.py` & `sandbox_judge.py`（M4.1 & M4.2）
 - **`pack_loader.py`**：解析 `eval_packs/catalog.yaml`，强制校验同一 `group_id` 不得同时出现在 `dev / validation / sealed_holdout` 任意两个切分中。
-- **`sandbox_judge.py`**：
-  - 隔离模式：`subprocess_worktree`（可信本地/冒烟）或 `rootless_docker`（不可信仓库、`sealed_holdout` 终审，记录 `docker_image_digest`）。
-  - 隐藏断言路径：从环境变量 `$AR_EVAL_SECRETS_DIR/<dataset_split>/<task_id>/` 只读加载，执行侧进程严禁可见。
+- **`sandbox_judge.py` 分级隔离承诺**（严禁混用两级保证）：
+
+| 隔离级别 | `isolation_mode` | 适用场景 | 实际保证边界 | 明确不保证 / 禁止用途 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Tier 1（可信本地联调）** | `subprocess_worktree` | 可信源的 `smoke` 冒烟、离线夹具联调、开发期单元测试 | 仓库内不存放隐藏测试；执行子进程不主动注入 `$AR_EVAL_SECRETS_DIR` 且工具层校验根目录锁 | **不提供 OS/内核级防逃逸隔离**；禁止用于不可信仓库、`sealed_holdout` 终审、私密库评测，也不得宣称正式盲审隔离 |
+| **Tier 2（正式盲审隔离）** | `rootless_docker` | 正式 `validation` 配对评测、不可信仓库、私密库与 `sealed_holdout` 终审 | 执行容器与裁判容器物理分离；裁判容器只读挂载基线代码与隐藏断言、禁外网、资源配额受限，并记录 `docker_image_digest` | 依赖宿主容器运行时；缺失时不得静默降级为 Tier 1 冒充正式隔离 |
+
+  - 隐藏断言路径：裁判侧从 `$AR_EVAL_SECRETS_DIR/<dataset_split>/<task_id>/` 只读加载。
   - **状态映射规则（严格对应 `task-trial.schema.json`）**：
 
 | 判定条件 | `task_trial.status` | 进程退出码 |
@@ -113,12 +138,22 @@ runs/<run_id>/
 | 工件哈希/提交不一致或无法生成合法 `task_trial.json` | 拒绝受理（不写无效记录） | 非 `0` |
 
 ### 3.6 `evals/feedback_gate.py`（M4.3）
-- **职责**：对比 `baseline_batch_id` 与 `candidate_batch_id` 的所有 `task_trial.json`，读取锁定版 `governance.yaml`（记录 `governance_policy_sha256`），输出 `batch_verdict.json`。
-- **裁决优先级**：
-  1. `infra_error_rate > max_infra_error_rate`（0.05）→ 标记批次无效并要求重跑；
-  2. 任一任务 `regression_tests_passed == false`（违反 `zero_regression_min == 1.00`）→ 一票否决 `rollback`；
-  3. 去重独立任务数 `< min_independent_tasks_for_keep`（15）→ 强制 `inconclusive`；
-  4. 四维帕累托对比满足 `pareto_min_pass_at_1_gain >= 0.05`（P1 起附加 McNemar `p_value` 与 `bootstrap_ci_95`）且无不可接受成本/复杂度退步 → `keep`，否则 `rollback` 或 `inconclusive`。
+- **职责**：对比 `baseline_batch_id` 与 `candidate_batch_id` 的所有 `task_trial.json`，读取锁定版 `governance.yaml`（记录 `governance_policy_sha256`），输出符合 `batch-verdict.schema.json` 的 `batch_verdict.json`。
+- **样本配对与指标计算口径**：
+  - **有效试验定义**：`status != "infra_error"` 的试验为有效试验；`infra_error_rate` 按 `infra_error` 试验数除以批次总计划试验数计算（基线与候选分别核算并取最大值）。
+  - **配对交集**：仅对基线与候选**均存在有效试验**的任务计算配对比较；单侧缺失的任务记录至 `metrics_4d.delivery.unpaired_tasks`，不计入 `wins / regressions / ties`。
+  - **`pass@1` 与 `pass^k` 计算公式**：对第 $i$ 个有效配对任务（有效重复数 $n_i$，其中 `status == "passed"` 次数 $c_i$）：
+    - 单题 $\text{pass@1}_i = c_i / n_i$，批次 `pass@1` 取所有 $M$ 个有效配对任务的**宏平均** $\frac{1}{M}\sum_{i=1}^{M} \text{pass@1}_i$；
+    - 单题 $\text{pass}^k_i$ 采用**无偏组合估计** $\binom{c_i}{k} / \binom{n_i}{k}$（当 $c_i < k$ 时为 $0$，其中 $k = \text{min\_repeats\_per\_task} = 3$），批次 `pass^k` 同样取宏平均。
+- **裁决优先级（严格顺序，全部映射至 `keep | rollback | inconclusive` 枚举）**：
+  1. **故障率作废门禁**：若 `infra_error_rate > max_infra_error_rate`（0.05）→ `verdict = "inconclusive"`，且 `verdict_reason` 强制以 `INVALID_BATCH_INFRA_ERROR:` 为前缀（同步在 `metrics_4d.delivery.batch_valid = false` 标明整批无效），禁止用于晋升或能力画像更新，须修复环境后整批重跑；
+  2. **安全性一票否决（`safety`）**：任一有效配对任务出现 `regression_tests_passed == false`（违反 `zero_regression_min == 1.00`）→ `verdict = "rollback"`（`REGRESSION_VETO:`）；
+  3. **样本与重复门槛**：有效配对独立任务数（按 `task_id` / `group_id` 去重）`< min_independent_tasks_for_keep`（15），或任一配对任务有效重复数 $n_i < 3$ → `verdict = "inconclusive"`（`INSUFFICIENT_PAIRED_SAMPLES:` / `INSUFFICIENT_REPEATS:`）；
+  4. **四维帕累托对比（`delivery` / `safety` / `economics` / `complexity`）**：
+     - 交付增益满足 `candidate_pass_at_1 - baseline_pass_at_1 >= pareto_min_pass_at_1_gain`（0.05）（P1 起附加 McNemar `p_value < 0.05` 与 `bootstrap_ci_95` 下界 `> 0`）；
+     - 经济性退步不超过上限：平均 `cost_usd` 增幅 `<= 25%` 且平均 `wall_clock_s` 增幅 `<= 30%`；
+     - 复杂度退步不超过上限：Level A 阶段数不增、每阶段 `stage_skills <= 2`、平均 `repair_rounds` 增幅 `<= 0.5`；
+     - 全部满足 → `verdict = "keep"`；若交付无正向增益或触发经济/复杂度退步超限 → `verdict = "rollback"`；其余边界不确定情形 → `verdict = "inconclusive"`。
 
 ### 3.7 `knowledge/oks_bridge.py` & `experience_sink.py`（M2.1 & M2.2）
 - **`oks_bridge.py`**：通过独立可选依赖接入 `open-knowledge-studio`，物理分离 `kb_public/` 与 `kb_private/`（默认禁用私密召回），强制快照锁定、反模式优先、top-k 与字符上限，生成 `oks_recall.json`。

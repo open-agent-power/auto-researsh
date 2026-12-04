@@ -86,12 +86,12 @@ pytest -q
 
 | 层级 | 测试文件 | 核心正向用例 | 必测负向 / 边界用例 | 目标 Sprint |
 | :--- | :--- | :--- | :--- | :---: |
-| **L0 契约红线** | `tests/test_check_imports.py`（已有）<br>`tests/test_contracts.py`（已有）<br>`tests/test_contract_cross_refs.py` | 8 份 Schema 校验、跨文件哈希一致 | `harness` 反向导入 `evals`；任意篡改 `patch_sha256` / `recipe_content_sha256` / `run_id` 被拒 | Sprint 1 |
-| **L1 核心引擎** | `tests/test_core_recipe_engine.py` | 同输入确定性冻结 `resolved_recipe.json` 与哈希一致 | 缺失字段、夹带 `promotion_thresholds`、覆盖已有 `run_id` 目录被拒 | Sprint 1 |
-| **L1 原子账本** | `tests/test_core_project_store.py` | 原子预留→结算→余额更新、试验索引登记 | 同 `request_id` 重复提交幂等；余额不足原子拒绝；模拟崩溃悬空预留 `reconcile` 回补 | Sprint 2 |
+| **L0 契约红线** | `tests/test_check_imports.py`（已有）<br>`tests/test_contracts.py`（已有）<br>`tests/test_contract_cross_refs.py` | 8 份 Schema 校验、源配方哈希与快照哈希双校验 | `harness` 反向导入 `evals`；任意篡改 `patch_sha256` / `recipe_content_sha256` / `resolved_recipe.json` / `run_id` 被拒 | Sprint 1 |
+| **L1 核心引擎** | `tests/test_core_recipe_engine.py` | 同输入确定性冻结 `resolved_recipe.json` 与规范化哈希一致 | 缺失字段、夹带 `promotion_thresholds`、覆盖已有 `run_id` 目录被拒 | Sprint 1 |
+| **L1 原子账本** | `tests/test_core_project_store.py` | 原子预留→结算→余额更新、试验索引登记 | 同 `request_id` 幂等且禁重发；余额不足原子拒绝；超时悬空预留转 `UNKNOWN_PENDING` **保守冻结不释放**，仅凭外部账单/人工核验结算 | Sprint 2 |
 | **L1 能力路由** | `tests/test_core_capability_router.py` | 版本化画像→确定性阶段模型映射与可解释理由 | 未知任务/超低预算显式降级或拒绝，不静默回落未登记模型 | Sprint 4 |
 | **L2 执行底座** | `tests/test_harness_tools.py`（已有）<br>`tests/test_harness_budget.py`（已有）<br>`tests/test_harness_stages.py`（已有）<br>`tests/test_prepare_first_repair.py`（已有）<br>`tests/test_harness_providers.py` | 4 原子工具、路径锁、共享预算、多后端配置解析 | 路径穿越、缺失密钥、HTTP 4xx/5xx/超时归类 `infra_error` 且保留已写轨迹 | Sprint 1 |
 | **L2 门禁重置** | `tests/test_harness_stop_gates.py`<br>`tests/test_harness_reset.py` | 合法最小补丁放行；达阈值干净重置并携摘要重规划 | 删断言/加 skip 被拦；越权暂存/未暂存/新建文件被拦；超行未验改动被拦；重置后预算不归零 | Sprint 2 |
-| **L3 隔离裁判** | `tests/test_evals_pack_loader.py`<br>`tests/test_evals_sandbox_judge.py` | 干净打补丁+仓外隐藏断言→`passed` | 跨 split 仓库泄漏报错；6 种 `status` 全覆盖；哈希不匹配返回非零退出码；执行进程不可见 `$AR_EVAL_SECRETS_DIR` | Sprint 1 |
-| **L3 批裁决** | `tests/test_evals_feedback_gate.py` | 达标四维帕累托改进→`keep` | 任一既有回归→`rollback`；`infra_error > 5%`→作废标记；独立题 `< 15`→`inconclusive` | Sprint 3 |
+| **L3 隔离裁判** | `tests/test_evals_pack_loader.py`<br>`tests/test_evals_sandbox_judge.py` | 干净打补丁+仓外隐藏断言→`passed`；区分 Tier 1/Tier 2 隔离模式 | 跨 split 仓库泄漏报错；6 种 `status` 全覆盖；哈希不匹配返回非零；Tier 2 缺失容器时禁静默降级为 Tier 1 | Sprint 1 |
+| **L3 批裁决** | `tests/test_evals_feedback_gate.py` | 达标四维帕累托改进→`keep`；宏平均 `pass@1` 与无偏 `pass^k` 精确计算 | 任一既有回归→`rollback`；`infra_error > 5%`→`inconclusive`+`INVALID_BATCH_INFRA_ERROR`；单侧配对缺失/重复 `<3`/独立题 `<15`→`inconclusive`；费用增幅 `>25%` 或复杂度超限→`rollback` | Sprint 3 |
 | **L3 知识层** | `tests/test_knowledge_oks_bridge.py`<br>`tests/test_knowledge_experience_sink.py` | 公开库反模式优先召回；候选写入 `drafts/` | 默认禁私密库；遵守 top-k 与字符上限；含题号/绝对路径的候选被过滤；严禁直写正式库 | Sprint 2 / 4 |

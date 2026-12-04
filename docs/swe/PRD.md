@@ -1,7 +1,8 @@
 # Auto Research — 软件工程全生命周期产品需求文档（PRD）
 
-> **版本**：v0.4.1（长期推进基线）  
+> **版本**：v0.4.2（长期推进基线，已对齐评审收紧项）  
 > **首个深耕领域**：软件工程全生命周期（P0 存量缺陷修复 → P1 需求澄清与增量交付 → P2 多角色并行与自适应路由）  
+> **实现状态声明**：本文档描述**目标产品需求与长期架构**，不代表已全部实现。当前仅 `contracts/`、`_contracts.py`、`harness/` 基础四态执行（`run_task` / `stage_runner` / `tools` / `team_dispatcher`）与首题脚本已有实现；`core/`、`evals/`、`knowledge/` 与 `stop_gates` 仍为占位骨架，详见 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md)。  
 > **配套文档**：技术规格见 [SPEC.md](SPEC.md)，排期与单元测试见 [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md)
 
 ---
@@ -13,7 +14,7 @@
 
 ### 1.2 四条不可动摇的产品底线
 1. **进化对象是配方与结构化知识，而非底层模型权重**：固定模型快照与 `temperature=0`，让沉淀下来的 `Recipe`、负向证据与独立 `OKS` 反模式库在底层模型换代时完好复用。
-2. **唯真客观评测，拒绝模型自评**：隐藏测试物理移出代码仓（`$AR_EVAL_SECRETS_DIR`），执行进程不可见；每次迭代必须经独立裁判与四维帕累托裁决。
+2. **唯真客观评测与分级隔离，拒绝模型自评**：隐藏测试一律移出代码仓（`$AR_EVAL_SECRETS_DIR`）；隔离保证严格分级——可信本地冒烟（`subprocess_worktree`）仅用于链路联调，**正式盲审、不可信仓库与 `sealed_holdout` 终审必须使用 `rootless_docker` 强隔离**（详见 [SPEC.md](SPEC.md) §3.5），每次演进须经独立裁判与四维帕累托裁决。
 3. **归因分层（Level A / B / C 严禁混改）**：单轮自进化（Level A）仅允许改动 Recipe 参数与经人工审核的 OKS 反模式，锁死引擎代码、路由规则与底层模型。
 4. **诚实报告负结果与负迁移**：未达样本门槛标 `inconclusive`，出现回归或无正向增益则 `rollback` 并记录结构化负向证据（附 `re_evaluation_trigger`）。
 
@@ -67,14 +68,20 @@
 
 ## 4. 成功指标与外置治理门槛
 
-所有晋升门槛外置于 [governance.yaml](../../eval_packs/governance.yaml)，Recipe 内严禁自带 `promotion_thresholds`：
+所有晋升门槛外置于 [governance.yaml](../../eval_packs/governance.yaml)，Recipe 内严禁自带 `promotion_thresholds`。批裁决先执行**前置有效性门禁（Validity Gate）**，再按与 `batch-verdict.schema.json` 一致的**四维帕累托（`delivery` / `safety` / `economics` / `complexity`）**裁决：
 
-| 维度 | 核心指标 | 默认治理门槛（v0.4） |
+### 4.1 前置有效性门禁（不满足则整批作废或强制 `inconclusive`）
+- **故障率红线**：`infra_error_rate > 0.05` → 标记整批无效（`verdict="inconclusive"` + `INVALID_BATCH_INFRA_ERROR`），禁止进入晋升或画像更新，须修复环境后整批重跑。
+- **样本与重复门槛**：有效配对独立任务数（按 `group_id` / `task_id` 去重）`< 15`，或单题有效重复数 `< 3` → 强制 `inconclusive`。
+
+### 4.2 四维帕累托指标（与 `batch-verdict.schema.json` 对齐）
+
+| 维度（Schema 键名） | 核心指标 | 默认治理门槛与退步上限 |
 | :--- | :--- | :--- |
-| **交付效果（Delivery）** | `pass@1`、`pass^k`（`k >= 3`）、逐题配对 `wins / regressions / ties` | `pareto_min_pass_at_1_gain >= 0.05`；`min_repeats_per_task >= 3` |
-| **安全性（Safety）** | 既有测试零回归率、门禁拦截合规率 | `zero_regression_min == 1.00`（任一回归一票否决 `rollback`） |
-| **经济性（Economics）** | `cost_usd`、`tokens`、`wall_clock_s`、`repair_rounds` | 不超预算上限，且无显著负迁移成本膨胀 |
-| **有效性（Validity）** | `infra_error_rate`、按 `group_id` 去重后的独立任务数 | `infra_error_rate > 0.05` 整批作废重跑；独立题 `< 15` 强制 `inconclusive` |
+| **交付效果（`delivery`）** | 宏平均 `pass@1`、无偏 `pass^k`（`k >= 3`）、逐题配对 `wins / regressions / ties` | `pareto_min_pass_at_1_gain >= 0.05`；P1 起要求 McNemar 检验与 Bootstrap 95% CI |
+| **安全性（`safety`）** | 既有测试零回归率、`stop_gate` 拦截合规率 | `zero_regression_min == 1.00`（任一既有回归一票否决 `rollback`） |
+| **经济性（`economics`）** | 平均单任务 `cost_usd`、`tokens`、`wall_clock_s` | 不超预算上限；平均费用增幅 `<= 25%`、平均耗时增幅 `<= 30%`（超限则判负迁移退步） |
+| **系统复杂度（`complexity`）** | 阶段数、每阶段 Skill 数、平均 `repair_rounds` | Level A 禁止新增阶段且每阶段 `stage_skills <= 2`；平均 `repair_rounds` 增幅 `<= 0.5` |
 
 ---
 

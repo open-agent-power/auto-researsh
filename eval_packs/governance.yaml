@@ -5,3 +5,6 @@ max_infra_error_rate: 0.05           # 基础设施报错超过 5% 整批作废�
 min_repeats_per_task: 3              # 每题最小重复次数（计算 pass^3）
 min_independent_tasks_for_keep: 15   # 低于此独立题量强制标 inconclusive
 pareto_min_pass_at_1_gain: 0.05      # 效果维最小正向改进幅度
+max_cost_usd_regression_ratio: 0.25  # 经济维平均费用最大允许增幅（25%）
+max_wall_clock_regression_ratio: 0.30 # 经济维平均耗时最大允许增幅（30%）
+max_repair_rounds_increase: 0.50     # 复杂度维平均修复轮次最大允许增幅
