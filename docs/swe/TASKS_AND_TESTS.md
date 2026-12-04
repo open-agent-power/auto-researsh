@@ -27,8 +27,8 @@
 | :--- | :--- | :--- | :--- |
 | **S1-01** | 远端 CI 门禁搭建 · A/B | 待做 | GitHub Actions 自动跑 `pytest -m swe_engine` + `check_imports.py` + `validate_contracts.py` |
 | **S1-02** | 解除 `run_task` 单供应商硬编码 · A | 待做 | 支持由配置切任意 OpenAI-compatible 后端，解除百炼单点阻塞 |
-| **S1-03** | 通用 `recipe_engine` + `pack_loader` · B | 待做 | 通用 `prepare_run` 按 `catalog.yaml` 冻结 `task_input.json` 与 `resolved_recipe.json` |
-| **S1-04** | 独立 `sandbox_judge` 实现 · B | 待做 | 干净检出打补丁 + 仓外 `$AR_EVAL_SECRETS_DIR` 断言，覆盖 6 种 `status`，产出过 Schema `task_trial.json` |
+| **S1-03** | 通用 `recipe_engine` + `pack_loader` · B | 已完成（离线测试通过） | 已实装 `core/recipe_engine.py` 与 `evals/pack_loader.py`，通过 `tests/swe/` 确定性冻结、防覆盖与 Group Split 校验 |
+| **S1-04** | 独立 `sandbox_judge` 实现 · B | 已完成（离线测试通过） | 已实装 `evals/sandbox_judge.py`，覆盖 6 种 `status` 映射、分级隔离拦截与跨文件哈希校验，产出过 Schema `task_trial.json` |
 | **S1-05** | 新版四态实跑与第二人复验 · A 跑 / B 验 | 受阻（待 S1-02） | 同次 `run_id` 的完整四件套（patch/trace/receipt/trial）+ 复验者补丁前后结果记录 |
 
 ### Sprint 2（W3–W4）｜CP1 护栏、原子账本与 OKS 接入
@@ -71,15 +71,15 @@
 所有软工引擎测试统一打 `@pytest.mark.swe_engine` 标记（与现有研究平台 350+ 测试隔离）：
 
 ```powershell
-# 日常开发秒级回归（软工引擎专项）
-pytest -q -m swe_engine
+# 日常开发秒级回归（软工引擎专项，独立于原平台 tests/*.py）
+pytest -q --strict-markers tests/swe
+
+# 原有 CP0 专项回归
+pytest -q tests/test_check_imports.py tests/test_contracts.py tests/test_harness_tools.py tests/test_harness_budget.py tests/test_harness_stages.py tests/test_prepare_first_repair.py
 
 # 架构防火墙与契约校验（每次提交必跑）
 python scripts/check_imports.py
 python scripts/validate_contracts.py --schemas-only
-
-# 合入 main 前全仓回归
-pytest -q
 ```
 
 ### 3.2 L0–L3 单元测试矩阵
