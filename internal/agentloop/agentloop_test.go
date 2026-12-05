@@ -483,3 +483,79 @@ func TestFourGateM2NegativeCasesAndPrefixInvarianceAcrossHardReset(t *testing.T)
 		t.Fatalf("expected TerminalBudgetExceeded, got err=%v res=%+v", err, budgetRes)
 	}
 }
+
+func TestExtractToolCallsFallbacks(t *testing.T) {
+	t.Run("native_tool_calls_win", func(t *testing.T) {
+		native := ToolCall{
+			ID:       "native-1",
+			Type:     "function",
+			Function: ToolFunctionCall{Name: aci.ToolReadFile, Arguments: `{"path":"a.py"}`},
+		}
+		got := extractToolCalls(ChatMessage{
+			Role:      "assistant",
+			Content:   `{"name":"search_code","arguments":{"pattern":"x"}}`,
+			ToolCalls: []ToolCall{native},
+		})
+		if len(got) != 1 || got[0].ID != "native-1" || got[0].Function.Name != aci.ToolReadFile {
+			t.Fatalf("unexpected native result: %+v", got)
+		}
+	})
+
+	t.Run("bare_qwen_name_arguments", func(t *testing.T) {
+		got := extractToolCalls(ChatMessage{
+			Role:    "assistant",
+			Content: `{"name": "read_file", "arguments": {"path": "pkg/calc.py", "start_line": 1, "end_line": 10}}`,
+		})
+		if len(got) != 1 || got[0].ID != "call-json-1" || got[0].Function.Name != "read_file" {
+			t.Fatalf("unexpected bare qwen result: %+v", got)
+		}
+		var args map[string]any
+		if err := json.Unmarshal([]byte(got[0].Function.Arguments), &args); err != nil || args["path"] != "pkg/calc.py" {
+			t.Fatalf("unexpected parsed args %q (err=%v)", got[0].Function.Arguments, err)
+		}
+	})
+
+	t.Run("xml_tool_call_blocks_multiple", func(t *testing.T) {
+		got := extractToolCalls(ChatMessage{
+			Role: "assistant",
+			Content: "Let me inspect the files.\n" +
+				"<tool_call>\n{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.py\"}}\n</tool_call>\n" +
+				"<tool_call>\n{\"name\":\"search_code\",\"arguments\":\"{\\\"pattern\\\":\\\"foo\\\"}\"}\n</tool_call>",
+		})
+		if len(got) != 2 {
+			t.Fatalf("expected 2 calls, got %+v", got)
+		}
+		if got[0].ID != "call-json-1" || got[0].Function.Name != "read_file" {
+			t.Fatalf("unexpected first call: %+v", got[0])
+		}
+		if got[1].ID != "call-json-2" || got[1].Function.Name != "search_code" || got[1].Function.Arguments != `{"pattern":"foo"}` {
+			t.Fatalf("unexpected second call: %+v", got[1])
+		}
+	})
+
+	t.Run("fenced_json_and_legacy_envelope", func(t *testing.T) {
+		fenced := extractToolCalls(ChatMessage{
+			Role:    "assistant",
+			Content: "```json\n{\"name\":\"apply_edit\",\"arguments\":{\"path\":\"calc.py\",\"target\":\"a\",\"replacement\":\"b\"}}\n```",
+		})
+		if len(fenced) != 1 || fenced[0].Function.Name != "apply_edit" {
+			t.Fatalf("unexpected fenced result: %+v", fenced)
+		}
+
+		legacy := extractToolCalls(ChatMessage{
+			Role:    "assistant",
+			Content: `{"tool":"run_tests","args":{"cmd":["go","test","./..."]}}`,
+		})
+		if len(legacy) != 1 || legacy[0].Function.Name != "run_tests" {
+			t.Fatalf("unexpected legacy result: %+v", legacy)
+		}
+
+		done := extractToolCalls(ChatMessage{
+			Role:    "assistant",
+			Content: `{"done":true,"summary":"all verified"}`,
+		})
+		if len(done) != 0 {
+			t.Fatalf("expected done envelope not to be treated as tool call, got %+v", done)
+		}
+	})
+}

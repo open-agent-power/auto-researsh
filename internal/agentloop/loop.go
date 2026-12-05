@@ -250,9 +250,12 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		if assistantMsg.Role == "" {
 			assistantMsg.Role = "assistant"
 		}
+		toolCalls := extractToolCalls(assistantMsg)
+		if len(assistantMsg.ToolCalls) == 0 && len(toolCalls) > 0 {
+			assistantMsg.ToolCalls = toolCalls
+		}
 		turnHistory = append(turnHistory, assistantMsg)
 
-		toolCalls := extractToolCalls(assistantMsg)
 		if len(toolCalls) == 0 {
 			if activeStage == "plan" {
 				activeStage = "build"

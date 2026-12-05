@@ -52,30 +52,140 @@ func filterToolSchemas(allowed map[string]bool) []map[string]any {
 	return out
 }
 
-// extractToolCalls supports both native OpenAI `tool_calls` and JSON envelope fallback `{"tool": "...", "args": {...}}`.
+// extractToolCalls supports native OpenAI `tool_calls` as well as Qwen/Hermes XML/fenced/raw
+// JSON fallbacks (`{"name": ..., "arguments": ...}` and `{"tool": ..., "args": ...}`).
 func extractToolCalls(msg ChatMessage) []ToolCall {
 	if len(msg.ToolCalls) > 0 {
 		return msg.ToolCalls
 	}
 	trimmed := strings.TrimSpace(msg.Content)
-	if !strings.HasPrefix(trimmed, "{") {
+	if trimmed == "" {
 		return nil
 	}
-	var env struct {
-		Tool string          `json:"tool"`
-		Args json.RawMessage `json:"args"`
+
+	candidates := collectToolCallSnippets(trimmed)
+	var out []ToolCall
+	for _, snippet := range candidates {
+		dec := json.NewDecoder(strings.NewReader(snippet))
+		for {
+			var obj map[string]json.RawMessage
+			if err := dec.Decode(&obj); err != nil {
+				break
+			}
+			tc, ok := parseFallbackToolObject(obj, len(out)+1)
+			if ok {
+				out = append(out, tc)
+			}
+		}
 	}
-	if err := json.Unmarshal([]byte(trimmed), &env); err == nil && env.Tool != "" {
-		return []ToolCall{{
-			ID:   "call-json-1",
-			Type: "function",
-			Function: ToolFunctionCall{
-				Name:      env.Tool,
-				Arguments: string(env.Args),
-			},
-		}}
+	return out
+}
+
+func collectToolCallSnippets(text string) []string {
+	var snippets []string
+	// 1. Extract <tool_call>...</tool_call> blocks emitted by Qwen/Hermes models.
+	rest := text
+	for {
+		start := strings.Index(rest, "<tool_call>")
+		if start < 0 {
+			break
+		}
+		afterStart := rest[start+len("<tool_call>"):]
+		end := strings.Index(afterStart, "</tool_call>")
+		if end < 0 {
+			inner := strings.TrimSpace(afterStart)
+			if inner != "" {
+				snippets = append(snippets, unwrapMarkdownFence(inner))
+			}
+			break
+		}
+		inner := strings.TrimSpace(afterStart[:end])
+		if inner != "" {
+			snippets = append(snippets, unwrapMarkdownFence(inner))
+		}
+		rest = afterStart[end+len("</tool_call>"):]
+	}
+	if len(snippets) > 0 {
+		return snippets
+	}
+
+	// 2. Fallback to markdown fence or raw JSON objects.
+	unwrapped := unwrapMarkdownFence(text)
+	if idx := strings.Index(unwrapped, "{"); idx >= 0 {
+		return []string{unwrapped[idx:]}
 	}
 	return nil
+}
+
+func unwrapMarkdownFence(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) < 2 {
+		return s
+	}
+	endIdx := len(lines)
+	for i := 1; i < len(lines); i++ {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "```") {
+			endIdx = i
+			break
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines[1:endIdx], "\n"))
+}
+
+func parseFallbackToolObject(obj map[string]json.RawMessage, index int) (ToolCall, bool) {
+	if obj == nil {
+		return ToolCall{}, false
+	}
+	name := decodeStringField(obj["name"])
+	rawArgs := obj["arguments"]
+	if name == "" {
+		name = decodeStringField(obj["tool"])
+		rawArgs = obj["args"]
+	}
+	if name == "" {
+		return ToolCall{}, false
+	}
+	return ToolCall{
+		ID:   fmt.Sprintf("call-json-%d", index),
+		Type: "function",
+		Function: ToolFunctionCall{
+			Name:      name,
+			Arguments: normalizeRawToolArgs(rawArgs),
+		},
+	}, true
+}
+
+func decodeStringField(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(s)
+}
+
+func normalizeRawToolArgs(raw json.RawMessage) string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return "{}"
+	}
+	if strings.HasPrefix(trimmed, "\"") {
+		var nested string
+		if err := json.Unmarshal(raw, &nested); err == nil {
+			nested = strings.TrimSpace(nested)
+			if nested == "" {
+				return "{}"
+			}
+			return nested
+		}
+	}
+	return trimmed
 }
 
 func executeACIToolCall(
