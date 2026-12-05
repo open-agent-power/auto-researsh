@@ -138,3 +138,54 @@ func TestACIStatelessGoVetDiagnosticAndIsolatedBuildCache(t *testing.T) {
 		t.Fatalf("expected isolated gocache directory populated, got %v", statErr)
 	}
 }
+
+func TestACICRLFMatchNearMissHintsAndShellTruncation(t *testing.T) {
+	ws := t.TempDir()
+	// Write a CRLF file with duplicate helper calls to test CRLF normalization, ambiguous lines, and near-miss hints.
+	crlfSrc := "def alpha(x):\r\n    return x + 1\r\n\r\ndef beta(y):\r\n    return y + 1\r\n"
+	if err := os.WriteFile(filepath.Join(ws, "mod.py"), []byte(crlfSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "bad.mjs"), []byte("export function ok() { return 1; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gw, err := NewGateway(Policy{
+		WorkspaceRoot:       ws,
+		RunID:               "run-aci-ergo",
+		AllowedTools:        map[string]bool{ToolApplyEdit: true, ToolRunShell: true},
+		OwnedPaths:          []string{"mod.py", "bad.mjs"},
+		AllowedCommands:     []string{"python3", "python"},
+		MaxShellOutputBytes: 120,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. LF target against CRLF file succeeds and preserves CRLF line endings.
+	if _, err := gw.ApplyEdit("mod.py", "def alpha(x):\n    return x + 1", "def alpha(x):\n    return max(0, x) + 1"); err != nil {
+		t.Fatalf("expected LF target to match CRLF file, got %v", err)
+	}
+	rawAfter, _ := os.ReadFile(filepath.Join(ws, "mod.py"))
+	if !strings.Contains(string(rawAfter), "\r\n") {
+		t.Fatalf("expected CRLF preserved after edit, got %q", string(rawAfter))
+	}
+
+	// 2. Near-miss target includes line-numbered snippet hint.
+	_, missErr := gw.ApplyEdit("mod.py", "def beta(y):\n    return y + 999", "def beta(y):\n    return y")
+	if !errors.Is(missErr, ErrTargetNotFound) || !strings.Contains(missErr.Error(), "4 | def beta(y):") {
+		t.Fatalf("expected near-miss line hint in error, got %v", missErr)
+	}
+
+	// 3. Ambiguous target reports occurrence line numbers.
+	_, ambErr := gw.ApplyEdit("mod.py", "+ 1", "+ 2")
+	if !errors.Is(ambErr, ErrTargetAmbiguous) || !strings.Contains(ambErr.Error(), "lines [2 5]") {
+		t.Fatalf("expected ambiguous line numbers [2 5], got %v", ambErr)
+	}
+
+	// 4. Oversized shell stdout is head+tail truncated cleanly.
+	shRes, shErr := gw.RunShell(context.Background(), []string{"python3", "-c", "print('A'*80 + '\\n' + 'B'*80 + '\\nTAIL_MARKER')"})
+	if shErr == nil && (!shRes.Truncated || !strings.Contains(shRes.Stdout, "TAIL_MARKER") || !strings.Contains(shRes.Stdout, "aci truncated")) {
+		t.Fatalf("expected head+tail truncation preserving TAIL_MARKER, got %+v", shRes)
+	}
+}

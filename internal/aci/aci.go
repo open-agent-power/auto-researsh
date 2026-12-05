@@ -41,7 +41,8 @@ type Policy struct {
 	OwnedPaths      []string        `json:"owned_paths"`
 	AllowedCommands []string        `json:"allowed_commands"`
 	CommandTimeout  time.Duration   `json:"command_timeout"`
-	MaxReadLines    int             `json:"max_read_lines"`
+	MaxReadLines        int             `json:"max_read_lines"`
+	MaxShellOutputBytes int             `json:"max_shell_output_bytes,omitempty"`
 }
 
 // Gateway enforces path locks, tool allowlists, command allowlists, stateless CLI diagnostics,
@@ -361,15 +362,17 @@ func (g *Gateway) ApplyEdit(relPath, target, replacement string) (EditResult, er
 	if err != nil {
 		return EditResult{}, err
 	}
-	content := string(raw)
-	count := strings.Count(content, target)
-	if count == 0 {
-		return EditResult{}, fmt.Errorf("%w in %s", ErrTargetNotFound, slashRel)
+	updated, err := matchAndReplaceEdit(slashRel, string(raw), target, replacement)
+	if err != nil {
+		reason := "edit_error"
+		if errors.Is(err, ErrTargetNotFound) {
+			reason = "target_not_found"
+		} else if errors.Is(err, ErrTargetAmbiguous) {
+			reason = "target_ambiguous"
+		}
+		g.recordEvent("aci_edit_failed", map[string]any{"path": slashRel, "reason": reason})
+		return EditResult{}, err
 	}
-	if count > 1 {
-		return EditResult{}, fmt.Errorf("%w (%d occurrences) in %s", ErrTargetAmbiguous, count, slashRel)
-	}
-	updated := strings.Replace(content, target, replacement, 1)
 	if err := execBackend.WriteFile(ctx, slashRel, []byte(updated), 0o644); err != nil {
 		return EditResult{}, err
 	}
@@ -404,6 +407,7 @@ type ShellResult struct {
 	ExitCode   int      `json:"exit_code"`
 	Stdout     string   `json:"stdout"`
 	Stderr     string   `json:"stderr"`
+	Truncated  bool     `json:"truncated,omitempty"`
 	TimedOut   bool     `json:"timed_out"`
 	DurationMS int64    `json:"duration_ms"`
 }
@@ -440,11 +444,14 @@ func (g *Gateway) RunShell(ctx context.Context, argv []string) (ShellResult, err
 	if err != nil {
 		return ShellResult{}, err
 	}
+	outStr, outTrunc := boundShellStream(execRes.Stdout, p.MaxShellOutputBytes)
+	errStr, errTrunc := boundShellStream(execRes.Stderr, p.MaxShellOutputBytes)
 	res := ShellResult{
 		Argv:       execRes.Argv,
 		ExitCode:   execRes.ExitCode,
-		Stdout:     execRes.Stdout,
-		Stderr:     execRes.Stderr,
+		Stdout:     outStr,
+		Stderr:     errStr,
+		Truncated:  outTrunc || errTrunc,
 		TimedOut:   execRes.TimedOut,
 		DurationMS: execRes.DurationMS,
 	}

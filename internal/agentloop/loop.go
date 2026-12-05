@@ -56,6 +56,7 @@ type RunConfig struct {
 	OKSSnapshotRef  string
 	ModelSnapshotID string
 	IsolationMode   string
+	Temperature     float64
 }
 
 // RunResult summarizes execution outcomes and handoff hashes written to `runs/<run_id>/`.
@@ -163,7 +164,8 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 	}
 	allowedCmds = appendUnique(allowedCmds, "git")
 
-	// 3. Compile Prefix-Cache invariant static messages[0:2].
+	// 3. Compile Prefix-Cache invariant static messages[0:2] (with deterministic RepoMapSummary).
+	repoMap := BuildRepoMapSummary(ctx, execBackend, cfg.Task.OwnedPaths)
 	prefixCompiler, err := NewPrefixCacheCompiler(PrefixConfig{
 		TaskID:               cfg.Task.TaskID,
 		ProblemStatement:     cfg.Task.ProblemStatement,
@@ -172,6 +174,7 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		PublicTestCmd:        cfg.Task.PublicTestCmd,
 		AllowedCommands:      allowedCmds,
 		OKSGudanceItems:      cfg.Task.OKSGudanceItems,
+		RepoMapSummary:       repoMap,
 	})
 	if err != nil {
 		return nil, err
@@ -212,6 +215,9 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		}
 
 		enabledTools := sortedEnabledTools(controls.ToolPolicy.AllowedTools)
+		if controls.ToolPolicy.AllowedTools[aci.ToolApplyEdit] {
+			enabledTools = appendUnique(enabledTools, ToolFinishTask)
+		}
 		msgs := prefixCompiler.Compile(DynamicState{
 			Stage:               activeStage,
 			AllowedTools:        enabledTools,
@@ -228,7 +234,7 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 			TurnIndex:   step,
 			Stage:       activeStage,
 			Model:       controls.ModelRouter.Model,
-			Temperature: 0.0,
+			Temperature: cfg.Temperature,
 			MaxTokens:   2048,
 			Messages:    msgs,
 			Tools:       filterToolSchemas(controls.ToolPolicy.AllowedTools),
@@ -359,12 +365,12 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		if okVerify {
 			verifiedClean = true
 		} else {
-			if sgBlocked || lastViolationReason != "" {
+			if sgBlocked || (strings.HasPrefix(verifyMsg, "no workspace changes") && lastViolationReason != "") {
 				res.TerminalStatus = TerminalStopGateBlocked
-				if lastViolationReason != "" {
-					res.TerminalReason = lastViolationReason
-				} else {
+				if sgBlocked {
 					res.TerminalReason = verifyMsg
+				} else {
+					res.TerminalReason = lastViolationReason
 				}
 			} else {
 				res.TerminalStatus = TerminalFailed

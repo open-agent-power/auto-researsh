@@ -49,6 +49,8 @@ func runStatelessDiagnostics(ctx context.Context, execBackend contracts.Workspac
 		return checkPythonASTCLI(ctx, execBackend, buildCacheDir, slashRel)
 	case ".ts", ".tsx":
 		return checkTypeScriptCLI(ctx, execBackend, buildCacheDir, slashRel)
+	case ".js", ".mjs", ".cjs":
+		return checkNodeSyntaxCLI(ctx, execBackend, buildCacheDir, slashRel)
 	case ".json":
 		return checkJSONSyntax(slashRel, updated)
 	default:
@@ -277,6 +279,45 @@ func checkTypeScriptCLI(ctx context.Context, execBackend contracts.WorkspaceExec
 		}
 	}
 	return out
+}
+
+func checkNodeSyntaxCLI(ctx context.Context, execBackend contracts.WorkspaceExecutor, buildCacheDir, slashRel string) []Diagnostic {
+	if execBackend == nil {
+		return nil
+	}
+	nodeBin, err := exec.LookPath("node")
+	if err != nil {
+		return nil
+	}
+	res, err := execBackend.Exec(ctx, contracts.ExecRequest{
+		Argv:          []string{nodeBin, "--check", slashRel},
+		BuildCacheDir: buildCacheDir,
+		Timeout:       3 * time.Second,
+	})
+	if err != nil || res.ExitCode == 0 {
+		return nil
+	}
+	msg := strings.TrimSpace(res.Stderr)
+	if msg == "" {
+		msg = strings.TrimSpace(res.Stdout)
+	}
+	if msg == "" {
+		return nil
+	}
+	lines := strings.Split(strings.ReplaceAll(msg, "\r\n", "\n"), "\n")
+	summary := lines[0]
+	for _, l := range lines {
+		if strings.Contains(l, "SyntaxError:") {
+			summary = strings.TrimSpace(l)
+			break
+		}
+	}
+	return []Diagnostic{{
+		Path:     slashRel,
+		Severity: "error",
+		Source:   "node-check",
+		Message:  summary,
+	}}
 }
 
 func checkJSONSyntax(slashRel string, src []byte) []Diagnostic {

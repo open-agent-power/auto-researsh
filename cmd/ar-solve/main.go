@@ -1,7 +1,7 @@
 // Command ar-solve is Track A's pure-Go SWE repair runner ("athlete" entrypoint).
-// It executes `recipe -> oks.Recall -> agentloop -> stopgates -> aci -> SQLiteStore`
-// against an OpenAI-compatible LLM endpoint (vLLM or Gemini OpenAI API) and writes
-// a standard `runs/<run_id>/` bundle without importing `internal/judge` or `internal/gate`.
+// It supports both fast single-worktree execution (`--branches-k 1`) and parallel
+// K-branch `SWE-Search` tree exploration (`--branches-k K`) with per-node isolated
+// build caches, Colab vLLM -> Gemini failover, and SQLite WAL conservative accounting.
 package main
 
 import (
@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,58 +19,61 @@ import (
 	"github.com/open-agent-power/auto-research-agentarts/internal/agentloop"
 	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
+	"github.com/open-agent-power/auto-research-agentarts/internal/scheduler"
+	"github.com/open-agent-power/auto-research-agentarts/internal/stopgates"
 	"github.com/open-agent-power/auto-research-agentarts/internal/store"
 )
 
+var branchStrategies = []string{
+	"Strategy B0 (Minimal Guard): Prefer the smallest localized guard or invariant fix inside owned_paths.",
+	"Strategy B1 (State & Concurrency Audit): Audit edge cases, iterator/slice state transitions, and synchronization invariants before editing.",
+	"Strategy B2 (Algorithmic Cleanliness): Prefer clean helper decomposition inside owned_paths while keeping public signatures intact.",
+}
+
 func main() {
 	var (
-		runDir        = flag.String("run-dir", "", "target runs/<run_id> artifact directory (required)")
-		taskID        = flag.String("task-id", "", "task identifier (required)")
-		split         = flag.String("split", "smoke", "dataset split (smoke|dev|validation)")
-		repoPath      = flag.String("repo", "", "clean baseline git repository path (required)")
-		worktreeDir   = flag.String("worktree", "", "isolated detached worktree directory for execution (required)")
-		buildCacheDir = flag.String("build-cache", "", "isolated per-node build/temp cache directory")
-		baseCommit    = flag.String("base-commit", "", "40-char base commit SHA (required)")
-		problem       = flag.String("problem", "", "problem statement describing the bug to fix (required)")
-		ownedCSV      = flag.String("owned", "", "comma-separated owned_paths write scope (required)")
-		testCmdStr    = flag.String("test-cmd", "", "whitespace-separated public test argv (e.g. 'go test -race ./...')")
-		allowedCSV    = flag.String("allowed-cmds", "", "optional extra comma-separated allowlisted executables")
-		recipePath    = flag.String("recipe", filepath.Join("recipes", "swe", "R-SWE-02-DEFECT-REPAIR.json"), "source v0.4 recipe JSON")
-		kbDir         = flag.String("kb", filepath.Join("kb", "oks"), "local OKS knowledge base directory")
-		sqlitePath    = flag.String("sqlite", "", "SQLite WAL ledger path (defaults to <run-dir>/ledger.sqlite)")
-		budgetUSD     = flag.Float64("budget-usd", 1.00, "conservative budget ceiling in USD")
-		baseURL       = flag.String("base-url", "", "primary OpenAI-compatible base URL (defaults to OPENAI_BASE_URL or Gemini OpenAI URL)")
-		apiKeyEnv     = flag.String("api-key-env", "", "env var name holding API key (auto-detects OPENAI_API_KEY / GEMINI_API_KEY)")
-		model         = flag.String("model", "gemini-3.5-flash-lite", "model identifier")
-		promptRate    = flag.Float64("prompt-usd-per-1k", 0.0001, "prompt token rate in USD per 1K tokens")
-		compRate      = flag.Float64("completion-usd-per-1k", 0.0004, "completion token rate in USD per 1K tokens")
-		timeoutSec    = flag.Int("timeout-sec", 90, "per-turn HTTP timeout in seconds")
+		runDir         = flag.String("run-dir", "", "target runs/<run_id> artifact directory (required)")
+		taskID         = flag.String("task-id", "", "task identifier (required)")
+		split          = flag.String("split", "smoke", "dataset split (smoke|dev|validation)")
+		repoPath       = flag.String("repo", "", "clean baseline git repository path (required)")
+		worktreeDir    = flag.String("worktree", "", "isolated detached worktree directory (required when --branches-k=1)")
+		buildCacheDir  = flag.String("build-cache", "", "isolated per-node build/temp cache directory")
+		baseCommit     = flag.String("base-commit", "", "40-char base commit SHA (required)")
+		problem        = flag.String("problem", "", "problem statement describing the bug to fix (required)")
+		ownedCSV       = flag.String("owned", "", "comma-separated owned_paths write scope (required)")
+		testCmdStr     = flag.String("test-cmd", "", "whitespace-separated public test argv (e.g. 'go test -race ./...')")
+		allowedCSV     = flag.String("allowed-cmds", "", "optional extra comma-separated allowlisted executables")
+		recipePath     = flag.String("recipe", filepath.Join("recipes", "swe", "R-SWE-02-DEFECT-REPAIR.json"), "source v0.4 recipe JSON")
+		kbDir          = flag.String("kb", filepath.Join("kb", "oks"), "local OKS knowledge base directory")
+		sqlitePath     = flag.String("sqlite", "", "SQLite WAL ledger path (defaults to /tmp/ar-ledger-<run_id>.sqlite)")
+		budgetUSD      = flag.Float64("budget-usd", 1.00, "conservative budget ceiling in USD")
+		branchesK      = flag.Int("branches-k", 1, "SWE-Search parallel worktree branches (1 = single-path, >=2 = tree search)")
+		maxConcurrency = flag.Int("max-concurrency", 3, "maximum concurrent worktree branches when --branches-k > 1")
+		baseURL        = flag.String("base-url", "", "primary OpenAI-compatible base URL (e.g. Colab vLLM tunnel or Gemini OpenAI URL)")
+		apiKeyEnv      = flag.String("api-key-env", "", "env var name holding primary API key")
+		model          = flag.String("model", "gemini-3.5-flash-lite", "primary model identifier")
+		fallbackURL    = flag.String("fallback-url", "", "optional fallback OpenAI-compatible base URL (auto-wires Gemini when primary is external vLLM)")
+		fallbackModel  = flag.String("fallback-model", "gemini-3.5-flash-lite", "fallback model identifier")
+		promptRate     = flag.Float64("prompt-usd-per-1k", 0.0001, "prompt token rate in USD per 1K tokens")
+		compRate       = flag.Float64("completion-usd-per-1k", 0.0004, "completion token rate in USD per 1K tokens")
+		timeoutSec     = flag.Int("timeout-sec", 90, "per-turn HTTP timeout in seconds")
 	)
 	flag.Parse()
 
-	if *runDir == "" || *taskID == "" || *repoPath == "" || *worktreeDir == "" || *baseCommit == "" || *problem == "" || *ownedCSV == "" {
-		fmt.Fprintln(os.Stderr, "error: --run-dir, --task-id, --repo, --worktree, --base-commit, --problem, and --owned are required")
+	if *runDir == "" || *taskID == "" || *repoPath == "" || *baseCommit == "" || *problem == "" || *ownedCSV == "" {
+		fmt.Fprintln(os.Stderr, "error: --run-dir, --task-id, --repo, --base-commit, --problem, and --owned are required")
+		os.Exit(2)
+	}
+	if *branchesK <= 1 && strings.TrimSpace(*worktreeDir) == "" {
+		fmt.Fprintln(os.Stderr, "error: --worktree is required when --branches-k=1")
 		os.Exit(2)
 	}
 
-	effURL := strings.TrimSpace(*baseURL)
-	if effURL == "" {
-		effURL = strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
-	}
-	var apiKey string
-	if *apiKeyEnv != "" {
-		apiKey = strings.TrimSpace(os.Getenv(*apiKeyEnv))
-	} else if os.Getenv("OPENAI_API_KEY") != "" {
-		apiKey = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
-	} else if os.Getenv("GEMINI_API_KEY") != "" {
-		apiKey = strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
-		if effURL == "" {
-			effURL = "https://generativelanguage.googleapis.com/v1beta/openai"
-		}
-	}
-	if effURL == "" {
-		fmt.Fprintln(os.Stderr, "error: no LLM endpoint configured (set --base-url, OPENAI_BASE_URL, or GEMINI_API_KEY)")
-		os.Exit(2)
+	primaryClient, fallbackClient, err := buildCompleterClients(
+		*baseURL, *apiKeyEnv, *model, *fallbackURL, *fallbackModel, *promptRate, *compRate, time.Duration(*timeoutSec)*time.Second,
+	)
+	if err != nil {
+		fatalf("%v", err)
 	}
 
 	absRunDir, err := filepath.Abs(*runDir)
@@ -102,14 +106,14 @@ func main() {
 		fatalf("resolve recipe: %v", err)
 	}
 
-	var guidance []string
+	var baseGuidance []string
 	var oksRef string
 	if *kbDir != "" {
 		if recallRes, recErr := oks.Recall(*kbDir, runID, "plan", *problem, 3, false, ""); recErr == nil {
 			oksRef = recallRes.OKSSnapshotRef
 			for _, item := range recallRes.RecalledItems {
 				if strings.TrimSpace(item.ProposedAntiPattern) != "" {
-					guidance = append(guidance, fmt.Sprintf("[%s] %s", item.CandidateID, item.ProposedAntiPattern))
+					baseGuidance = append(baseGuidance, fmt.Sprintf("[%s] %s", item.CandidateID, item.ProposedAntiPattern))
 				}
 			}
 		}
@@ -121,59 +125,264 @@ func main() {
 		testCmd = strings.Fields(*testCmdStr)
 	}
 	extraAllowed := splitCSV(*allowedCSV)
+	repoCommit := detectCurrentRepoCommit()
 
-	completer := &agentloop.FailoverCompleter{
-		Primary: &agentloop.OpenAICompatibleClient{
-			Endpoint: agentloop.EndpointConfig{
-				ID:                 "primary-openai-http",
-				BaseURL:            effURL,
-				APIKey:             apiKey,
-				ModelOverride:      *model,
-				PromptUSDPer1K:     *promptRate,
-				CompletionUSDPer1K: *compRate,
-				Timeout:            time.Duration(*timeoutSec) * time.Second,
-			},
-		},
-		Store:              st,
-		DefaultEstimateUSD: 0.02,
+	makeCompleter := func() *agentloop.FailoverCompleter {
+		return &agentloop.FailoverCompleter{
+			Primary:            primaryClient,
+			Fallback:           fallbackClient,
+			Store:              st,
+			DefaultEstimateUSD: 0.02,
+		}
 	}
 
-	repoCommit := detectCurrentRepoCommit()
-	res, err := agentloop.Execute(context.Background(), agentloop.RunConfig{
-		RunDir:        absRunDir,
-		WorkspaceDir:  *worktreeDir,
-		BuildCacheDir: *buildCacheDir,
-		Task: agentloop.TaskInput{
-			TaskID:           *taskID,
-			DatasetSplit:     *split,
-			RepoPath:         *repoPath,
-			BaseCommit:       *baseCommit,
-			ProblemStatement: *problem,
-			OwnedPaths:       owned,
-			PublicTestCmd:    testCmd,
-			AllowedCommands:  extraAllowed,
-			OKSGudanceItems:  guidance,
+	if *branchesK <= 1 {
+		res, execErr := agentloop.Execute(context.Background(), agentloop.RunConfig{
+			RunDir:        absRunDir,
+			WorkspaceDir:  *worktreeDir,
+			BuildCacheDir: *buildCacheDir,
+			Task: agentloop.TaskInput{
+				TaskID:           *taskID,
+				DatasetSplit:     *split,
+				RepoPath:         *repoPath,
+				BaseCommit:       *baseCommit,
+				ProblemStatement: *problem,
+				OwnedPaths:       owned,
+				PublicTestCmd:    testCmd,
+				AllowedCommands:  extraAllowed,
+				OKSGudanceItems:  baseGuidance,
+			},
+			ResolvedRecipe:  resolved,
+			Completer:       makeCompleter(),
+			Store:           st,
+			RepoCommitSHA:   repoCommit,
+			OKSSnapshotRef:  oksRef,
+			ModelSnapshotID: *model,
+		})
+		if execErr != nil {
+			fatalf("agentloop execute: %v", execErr)
+		}
+		emitJSONAndExit(map[string]any{
+			"mode":           "single",
+			"result":         res,
+			"budget_summary": st.BudgetSummary(),
+			"sqlite_ledger":  dbFile,
+		}, res.TerminalStatus == agentloop.TerminalCompleted)
+		return
+	}
+
+	// K-branch SWE-Search mode across isolated Git worktrees + per-node build caches.
+	poolDir := filepath.Join(os.TempDir(), "ar-swe-search-pool-"+runID)
+	defer os.RemoveAll(poolDir)
+	pool, err := scheduler.NewWorktreePool(*repoPath, poolDir)
+	if err != nil {
+		fatalf("create worktree pool: %v", err)
+	}
+
+	branchStageRoot := filepath.Join(os.TempDir(), "ar-swe-search-runs-"+runID)
+	defer os.RemoveAll(branchStageRoot)
+
+	branchResults := make([]*agentloop.RunResult, *branchesK)
+	branchDirs := make([]string, *branchesK)
+
+	forbidWeak := true
+	if resolved.Guardrails.ForbidTestWeakening != nil {
+		forbidWeak = *resolved.Guardrails.ForbidTestWeakening
+	}
+
+	searchRes, err := scheduler.RunTreeSearch(context.Background(), scheduler.TreeSearchConfig{
+		RunID:          runID,
+		BaseCommit:     *baseCommit,
+		BranchesK:      *branchesK,
+		MaxConcurrency: *maxConcurrency,
+		StopGates: stopgates.Config{
+			OwnedPaths:             owned,
+			MaxUnverifiedLines:     resolved.Guardrails.MaxUnverifiedDiffLines,
+			AllowTestModifications: !forbidWeak,
 		},
-		ResolvedRecipe:  resolved,
-		Completer:       completer,
-		Store:           st,
-		RepoCommitSHA:   repoCommit,
-		OKSSnapshotRef:  oksRef,
-		ModelSnapshotID: *model,
+		Pool:  pool,
+		Store: st,
+	}, func(branchCtx context.Context, bIdx int, wtDir string) (scheduler.BranchEvalMetrics, error) {
+		nodeCache := scheduler.NodeBuildCacheFromContext(branchCtx)
+		bRunID := fmt.Sprintf("%s-b%d", runID, bIdx)
+		bRunDir := filepath.Join(branchStageRoot, bRunID)
+		branchDirs[bIdx] = bRunDir
+
+		strat := branchStrategies[bIdx%len(branchStrategies)]
+		guidance := append(append([]string(nil), baseGuidance...), strat)
+		temp := 0.0
+		if bIdx > 0 {
+			temp = math.Min(0.6, 0.2*float64(bIdx))
+		}
+
+		res, runErr := agentloop.Execute(branchCtx, agentloop.RunConfig{
+			RunDir:        bRunDir,
+			WorkspaceDir:  wtDir,
+			BuildCacheDir: nodeCache,
+			Task: agentloop.TaskInput{
+				RunID:            bRunID,
+				TaskID:           *taskID,
+				DatasetSplit:     *split,
+				RepoPath:         *repoPath,
+				BaseCommit:       *baseCommit,
+				ProblemStatement: *problem,
+				OwnedPaths:       owned,
+				PublicTestCmd:    testCmd,
+				AllowedCommands:  extraAllowed,
+				OKSGudanceItems:  guidance,
+			},
+			ResolvedRecipe:  resolved,
+			Completer:       makeCompleter(),
+			Store:           st,
+			RepoCommitSHA:   repoCommit,
+			OKSSnapshotRef:  oksRef,
+			ModelSnapshotID: *model,
+			Temperature:     temp,
+		})
+		branchResults[bIdx] = res
+		if runErr != nil {
+			return scheduler.BranchEvalMetrics{Summary: runErr.Error()}, runErr
+		}
+		passed := res.TerminalStatus == agentloop.TerminalCompleted
+		critic := math.Max(0.2, 1.0-float64(res.RepairRounds)*0.15-float64(res.HardResets)*0.25-float64(res.StepsExecuted)*0.01)
+		return scheduler.BranchEvalMetrics{
+			CompilePassed:    res.TerminalStatus != agentloop.TerminalInfraError,
+			PublicTestPassed: passed,
+			CriticAlignment:  critic,
+			Summary:          fmt.Sprintf("status=%s steps=%d repairs=%d", res.TerminalStatus, res.StepsExecuted, res.RepairRounds),
+		}, nil
 	})
 	if err != nil {
-		fatalf("agentloop execute: %v", err)
+		fatalf("swe-search failed: %v", err)
 	}
 
-	out := map[string]any{
-		"result":         res,
+	if err := os.MkdirAll(absRunDir, 0o755); err != nil {
+		fatalf("mkdir run-dir: %v", err)
+	}
+	var winningRun *agentloop.RunResult
+	if searchRes.Winner != nil {
+		winIdx := searchRes.Winner.BranchIndex
+		winningRun = branchResults[winIdx]
+		bRunID := fmt.Sprintf("%s-b%d", runID, winIdx)
+		if err := promoteBranchBundle(branchDirs[winIdx], bRunID, absRunDir, runID); err != nil {
+			fatalf("promote winning branch bundle: %v", err)
+		}
+	}
+	summaryBytes, _ := json.MarshalIndent(searchRes, "", "  ")
+	_ = os.WriteFile(filepath.Join(absRunDir, "swe_search_summary.json"), append(summaryBytes, '\n'), 0o644)
+
+	emitJSONAndExit(map[string]any{
+		"mode":           "swe_search",
+		"branches_k":     *branchesK,
+		"tree_search":    searchRes,
+		"winning_result": winningRun,
 		"budget_summary": st.BudgetSummary(),
 		"sqlite_ledger":  dbFile,
+	}, searchRes.Winner != nil)
+}
+
+func buildCompleterClients(
+	baseURL, apiKeyEnv, model, fallbackURL, fallbackModel string,
+	promptRate, compRate float64,
+	timeout time.Duration,
+) (agentloop.ChatCompleter, agentloop.ChatCompleter, error) {
+	effURL := strings.TrimSpace(baseURL)
+	if effURL == "" {
+		effURL = strings.TrimSpace(os.Getenv("OPENAI_BASE_URL"))
 	}
+	var apiKey string
+	if apiKeyEnv != "" {
+		apiKey = strings.TrimSpace(os.Getenv(apiKeyEnv))
+	} else if os.Getenv("OPENAI_API_KEY") != "" {
+		apiKey = strings.TrimSpace(os.Getenv("OPENAI_API_KEY"))
+	} else if os.Getenv("GEMINI_API_KEY") != "" {
+		apiKey = strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
+		if effURL == "" {
+			effURL = "https://generativelanguage.googleapis.com/v1beta/openai"
+		}
+	}
+	if effURL == "" {
+		return nil, nil, fmt.Errorf("no LLM endpoint configured (set --base-url, OPENAI_BASE_URL, or GEMINI_API_KEY)")
+	}
+
+	primary := &agentloop.OpenAICompatibleClient{
+		Endpoint: agentloop.EndpointConfig{
+			ID:                 "primary-openai-http",
+			BaseURL:            effURL,
+			APIKey:             apiKey,
+			ModelOverride:      model,
+			PromptUSDPer1K:     promptRate,
+			CompletionUSDPer1K: compRate,
+			Timeout:            timeout,
+		},
+	}
+
+	var fallback agentloop.ChatCompleter
+	fbURL := strings.TrimSpace(fallbackURL)
+	fbMod := strings.TrimSpace(fallbackModel)
+	geminiKey := strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
+	if fbURL == "" && geminiKey != "" {
+		if !strings.Contains(effURL, "generativelanguage.googleapis.com") {
+			fbURL = "https://generativelanguage.googleapis.com/v1beta/openai"
+		} else if model != "gemini-2.5-flash" {
+			fbURL = effURL
+			fbMod = "gemini-2.5-flash"
+		}
+	}
+	if fbURL != "" {
+		fbKey := geminiKey
+		if fbKey == "" {
+			fbKey = apiKey
+		}
+		fallback = &agentloop.OpenAICompatibleClient{
+			Endpoint: agentloop.EndpointConfig{
+				ID:                 "fallback-openai-http",
+				BaseURL:            fbURL,
+				APIKey:             fbKey,
+				ModelOverride:      fbMod,
+				PromptUSDPer1K:     promptRate,
+				CompletionUSDPer1K: compRate,
+				Timeout:            timeout,
+			},
+		}
+	}
+	return primary, fallback, nil
+}
+
+func promoteBranchBundle(srcDir, srcRunID, dstDir, dstRunID string) error {
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		raw, err := os.ReadFile(filepath.Join(srcDir, name))
+		if err != nil {
+			return err
+		}
+		// Keep resolved_recipe.json and solution.patch byte-for-byte untouched so SHA-256 invariants hold;
+		// normalize branch run_id -> target run_id in run metadata & trace files.
+		if name != "resolved_recipe.json" && name != "solution.patch" && srcRunID != dstRunID {
+			raw = []byte(strings.ReplaceAll(string(raw), srcRunID, dstRunID))
+		}
+		if err := os.WriteFile(filepath.Join(dstDir, name), raw, 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func emitJSONAndExit(payload map[string]any, ok bool) {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
-	_ = enc.Encode(out)
-	if res.TerminalStatus != agentloop.TerminalCompleted {
+	_ = enc.Encode(payload)
+	if !ok {
 		os.Exit(1)
 	}
 }

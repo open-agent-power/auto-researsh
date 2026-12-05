@@ -142,8 +142,13 @@ func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionReq
 			return CompletionResponse{}, fmt.Errorf("endpoint %s read error: %w", c.Endpoint.ID, readErr)
 		}
 
-		if resp.StatusCode == http.StatusTooManyRequests && attempt < maxRateLimitRetries {
-			wait := parseRetryAfter(resp.Header.Get("Retry-After"), body, attempt)
+		isRateLimit := resp.StatusCode == http.StatusTooManyRequests
+		isDemandSpike := resp.StatusCode == http.StatusServiceUnavailable && bytes.Contains(body, []byte(`"UNAVAILABLE"`))
+		if (isRateLimit || isDemandSpike) && attempt < maxRateLimitRetries {
+			wait := time.Duration(2*(attempt+1)) * time.Second
+			if isRateLimit {
+				wait = parseRetryAfter(resp.Header.Get("Retry-After"), body, attempt)
+			}
 			select {
 			case <-ctx.Done():
 				return CompletionResponse{}, ctx.Err()

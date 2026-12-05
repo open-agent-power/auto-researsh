@@ -265,6 +265,14 @@ func executeACIToolCall(
 		if err != nil {
 			return jsonError(err), "", false
 		}
+		if sh.ExitCode == 0 {
+			if changes, chErr := stopgates.InspectWorkspaceChanges(ctx, wsRoot, cfg.Task.BaseCommit); chErr == nil && len(changes) > 0 {
+				return mustJSON(map[string]any{
+					"result": sh,
+					"hint":   "Command succeeded (exit_code=0) with active workspace edits. Call finish_task now if all bug requirements and edge cases are verified.",
+				}), "", false
+			}
+		}
 		return mustJSON(sh), "", false
 
 	default:
