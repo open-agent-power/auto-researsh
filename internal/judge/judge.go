@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"os/exec"
@@ -191,6 +192,10 @@ func JudgeRun(ctx context.Context, runDir string, opts Options) (*TaskTrial, err
 	if err != nil {
 		return nil, fmt.Errorf("%w: public_test_cmd: %v", ErrHandoffVerification, err)
 	}
+	taskHiddenCmd, err := parseCommand(taskInput["hidden_test_cmd"])
+	if err != nil {
+		return nil, fmt.Errorf("%w: hidden_test_cmd: %v", ErrHandoffVerification, err)
+	}
 	ownedPaths := strSliceVal(taskInput["owned_paths"])
 
 	patchPath := filepath.Join(absRunDir, "solution.patch")
@@ -213,6 +218,7 @@ func JudgeRun(ctx context.Context, runDir string, opts Options) (*TaskTrial, err
 		taskID,
 		ownedPaths,
 		publicCmd,
+		taskHiddenCmd,
 		patchPath,
 		patchBytes,
 		metrics,
@@ -267,6 +273,7 @@ func evaluateRun(
 	taskID string,
 	ownedPaths []string,
 	publicCmd []string,
+	taskHiddenCmd []string,
 	patchPath string,
 	patchBytes []byte,
 	metrics traceMetrics,
@@ -350,14 +357,8 @@ func evaluateRun(
 	}
 	patchApplied = true
 
-	hiddenFiles, err := copyHiddenTests(hiddenDir, filepath.Join(workRepo, "_ar_hidden_eval"))
-	if err != nil {
-		return StatusInfraError, patchApplied, false, false, fmt.Sprintf("stage hidden tests: %v", err)
-	}
-	if len(hiddenFiles) == 0 && len(opts.HiddenTestCmd) == 0 {
-		return StatusInfraError, patchApplied, false, false, fmt.Sprintf("no hidden test files found in %s", hiddenDir)
-	}
-
+	// Run public regression suite BEFORE staging hidden tests so e.g. `go test ./...`
+	// never runs injected hidden assertions during the public regression check.
 	var regOut string
 	var regInfra bool
 	if len(publicCmd) > 0 {
@@ -375,9 +376,27 @@ func evaluateRun(
 		regOut = "no public regression command configured"
 	}
 
+	hiddenFiles, detectedLang, err := stageHiddenTests(hiddenDir, workRepo)
+	if err != nil {
+		return StatusInfraError, patchApplied, false, regPassed, fmt.Sprintf("stage hidden tests: %v", err)
+	}
+	if len(hiddenFiles) == 0 && len(opts.HiddenTestCmd) == 0 && len(taskHiddenCmd) == 0 {
+		return StatusInfraError, patchApplied, false, regPassed, fmt.Sprintf("no hidden test files found in %s", hiddenDir)
+	}
+
 	hiddenCmd := opts.HiddenTestCmd
 	if len(hiddenCmd) == 0 {
-		hiddenCmd = []string{pythonBin, "-m", "unittest", "discover", "-s", "_ar_hidden_eval", "-p", "*.py", "-q"}
+		hiddenCmd = taskHiddenCmd
+	}
+	if len(hiddenCmd) == 0 {
+		switch detectedLang {
+		case "go":
+			hiddenCmd = []string{"go", "test", "-race", "-v", "./..."}
+		case "node":
+			hiddenCmd = append([]string{"node", "--test"}, hiddenFiles...)
+		default:
+			hiddenCmd = []string{pythonBin, "-m", "unittest", "discover", "-s", "_ar_hidden_eval", "-p", "*.py", "-q"}
+		}
 	} else {
 		hiddenCmd = resolvePythonToken(hiddenCmd, pythonBin)
 	}
@@ -409,6 +428,8 @@ func strippedEnv(homeDir string) []string {
 		"TMPDIR=" + homeDir,
 		"TEMP=" + homeDir,
 		"TMP=" + homeDir,
+		"GOCACHE=" + filepath.Join(homeDir, "go-build"),
+		"GOPATH=" + filepath.Join(homeDir, "gopath"),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
 		"PYTHONDONTWRITEBYTECODE=1",
@@ -437,27 +458,83 @@ func runSubprocess(ctx context.Context, dir string, env []string, timeout time.D
 	return 0, string(out), nil
 }
 
-func copyHiddenTests(srcDir, dstDir string) ([]string, error) {
-	entries, err := os.ReadDir(srcDir)
+func stageHiddenTests(hiddenDir, workRepo string) ([]string, string, error) {
+	var goFiles, nodeFiles, pyFiles []string
+	err := filepath.WalkDir(hiddenDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(hiddenDir, path)
+		lower := strings.ToLower(d.Name())
+		switch {
+		case strings.HasSuffix(lower, ".go"):
+			goFiles = append(goFiles, rel)
+		case strings.HasSuffix(lower, ".test.mjs") || strings.HasSuffix(lower, ".test.js") || strings.HasSuffix(lower, ".test.ts"):
+			nodeFiles = append(nodeFiles, rel)
+		case strings.HasSuffix(lower, ".py"):
+			pyFiles = append(pyFiles, rel)
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	if err := os.MkdirAll(dstDir, 0o755); err != nil {
-		return nil, err
-	}
-	var copied []string
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".py") {
-			continue
+
+	hasGoTest := false
+	for _, rel := range goFiles {
+		if strings.HasSuffix(strings.ToLower(rel), "_test.go") {
+			hasGoTest = true
+			break
 		}
-		src := filepath.Join(srcDir, entry.Name())
-		dst := filepath.Join(dstDir, entry.Name())
-		if err := copyFile(src, dst); err != nil {
-			return nil, err
-		}
-		copied = append(copied, dst)
 	}
-	return copied, nil
+
+	var staged []string
+	switch {
+	case hasGoTest:
+		for _, rel := range goFiles {
+			dst := filepath.Join(workRepo, rel)
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				return nil, "", err
+			}
+			if err := copyFile(filepath.Join(hiddenDir, rel), dst); err != nil {
+				return nil, "", err
+			}
+			staged = append(staged, dst)
+		}
+		return staged, "go", nil
+	case len(nodeFiles) > 0:
+		dstDir := filepath.Join(workRepo, "_ar_hidden_eval")
+		if err := os.MkdirAll(dstDir, 0o755); err != nil {
+			return nil, "", err
+		}
+		for _, rel := range nodeFiles {
+			base := filepath.Base(rel)
+			dst := filepath.Join(dstDir, base)
+			if err := copyFile(filepath.Join(hiddenDir, rel), dst); err != nil {
+				return nil, "", err
+			}
+			staged = append(staged, "_ar_hidden_eval/"+base)
+		}
+		return staged, "node", nil
+	case len(pyFiles) > 0:
+		dstDir := filepath.Join(workRepo, "_ar_hidden_eval")
+		if err := os.MkdirAll(dstDir, 0o755); err != nil {
+			return nil, "", err
+		}
+		for _, rel := range pyFiles {
+			dst := filepath.Join(dstDir, filepath.Base(rel))
+			if err := copyFile(filepath.Join(hiddenDir, rel), dst); err != nil {
+				return nil, "", err
+			}
+			staged = append(staged, dst)
+		}
+		return staged, "python", nil
+	default:
+		return nil, "", nil
+	}
 }
 
 func copyFile(src, dst string) error {

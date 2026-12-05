@@ -1,4 +1,4 @@
-# Public task metadata.
+# Public task metadata (no hidden assertions here; hidden tests live in $AR_EVAL_SECRETS_DIR).
 tasks:
   - task_id: more_itertools_exactly_n_negative
     domain: software-engineering
@@ -11,3 +11,21 @@ tasks:
     upstream_source_sha256: f638ddf8a1a0d134181275fb5d58b086ead7c6a72429ad725c67503f13ba30bd
     public_test_cmd: python -m unittest discover -s tests -q
     prepare_script: scripts/prepare_first_repair.py
+
+  - task_id: go_bounded_queue_race_edge
+    domain: software-engineering
+    language: go
+    split: smoke
+    group_id: ar_canary_go_queue
+    base_commit: 1111111111111111111111111111111111111111
+    public_test_cmd: go test -race ./...
+    owned_paths: [queue.go]
+
+  - task_id: js_semver_range_matcher
+    domain: software-engineering
+    language: javascript
+    split: smoke
+    group_id: ar_canary_js_semver
+    base_commit: 2222222222222222222222222222222222222222
+    public_test_cmd: node --test
+    owned_paths: [src/semver.mjs]
