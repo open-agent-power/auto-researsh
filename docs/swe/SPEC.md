@@ -58,7 +58,7 @@ runs/<run_id>/
 
 1. **源配方哈希 `recipe_content_sha256`**（现有 v0.4 Schema 必填字段，写入 `resolved_recipe.json`、`lineage_receipt.json`、`task_trial.json`）：
    - **计算对象**：源配方文件 `recipes/.../*.json` 本身。
-   - **序列化规则**：`recipe_engine.py` 对源配方 JSON 解析后按 **规范化 JSON（UTF-8、`sort_keys=True`、`separators=(",", ":")`、`ensure_ascii=False`）** 计算 SHA-256（CP0 过渡脚本 `prepare_first_repair.py` 当前按源文件原始 LF 字节计算；在 `recipe_engine.py` 落地切换为规范化口径时，源配方文件需同步规范化并登记切换提交）。
+   - **序列化规则**：`recipe_engine.py` 对源配方 JSON 解析后按 **规范化 JSON（UTF-8、`sort_keys=True`、`separators=(",", ":")`、`ensure_ascii=False`）** 计算 SHA-256（`prepare_first_repair.py` 亦统一调用 `recipe_engine` 生成确定性冻结快照）。
 2. **冻结快照哈希 `resolved_recipe_sha256`**（运行受理核对哈希，写入 `trace.jsonl` 起始事件与 `sandbox_judge` 校验日志）：
    - **计算对象**：冻结落盘后的 `runs/<run_id>/resolved_recipe.json` 完整文件字节（落盘必须使用 UTF-8、LF 换行、`indent=2`、`sort_keys=True` 末尾加 `\n`）。
    - **作用**：防止仅核对源配方却在运行前后篡改 `stage_model_map`、`resolved_params` 或 `guardrails`。

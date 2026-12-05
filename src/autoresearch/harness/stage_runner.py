@@ -21,8 +21,7 @@ INPUT_CAP = 98_304
 OUTPUT_CAP = 1_200
 INPUT_RATE = Decimal("0.115") / 1_000_000
 OUTPUT_RATE = Decimal("0.287") / 1_000_000
-# Qwen Plus 2025-07-14, Beijing, thinking disabled. Reserve against the
-# provider-wide input cap, even if this run has much shorter prompts.
+# Conservative per-call upper-bound reservation against the configured token caps.
 CALL_RESERVE = INPUT_CAP * INPUT_RATE + OUTPUT_CAP * OUTPUT_RATE
 
 
@@ -134,7 +133,7 @@ def _sanitize_messages(messages: list[dict]) -> list[dict]:
     return cleaned
 
 
-class DashScopeModel(LitellmModel):
+class OpenAICompatibleModel(LitellmModel):
     abort_exceptions = [*LitellmModel.abort_exceptions, APIError, InterruptAgentFlow]
 
     def __init__(self, key: str, budget: Budget, stage: str, *, provider: ProviderConfig | None = None):
@@ -142,7 +141,7 @@ class DashScopeModel(LitellmModel):
             model_id=MODEL_ID,
             base_url=ENDPOINT,
             api_key=key,
-            extra_body={"enable_thinking": False},
+            extra_body=None,
             strict_model_match=True,
         )
         super().__init__(
@@ -276,7 +275,7 @@ Call submit after the tests pass.
 def run_stage(stage: str, task: str, workspace: Workspace, budget: Budget,
               key: str, trajectory: Path, repair_plan: str = "",
               *, provider: ProviderConfig | None = None) -> dict:
-    model = DashScopeModel(key, budget, stage, provider=provider)
+    model = OpenAICompatibleModel(key, budget, stage, provider=provider)
     agent = DefaultAgent(
         model, WorkspaceEnvironment(workspace, budget, stage),
         step_limit=0, cost_limit=0, wall_time_limit_seconds=240, output_path=trajectory,

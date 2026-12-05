@@ -64,7 +64,7 @@ def test_api_error_records_infra_error_and_retains_reservation(tmp_path: Path) -
     openai_mod = pytest.importorskip("openai")
     from minisweagent.exceptions import InterruptAgentFlow
 
-    from autoresearch.harness.stage_runner import CALL_RESERVE, Budget, DashScopeModel, EventStream
+    from autoresearch.harness.stage_runner import CALL_RESERVE, Budget, EventStream, OpenAICompatibleModel
 
     trace_path = tmp_path / "trace.jsonl"
     trace = EventStream(trace_path)
@@ -73,7 +73,7 @@ def test_api_error_records_infra_error_and_retains_reservation(tmp_path: Path) -
         "local-coder-32b",
         env={"OPENAI_BASE_URL": "http://127.0.0.1:8000/v1", "OPENAI_API_KEY": "sk-local"},
     )
-    model = DashScopeModel(provider.api_key, budget, "plan", provider=provider)
+    model = OpenAICompatibleModel(provider.api_key, budget, "plan", provider=provider)
 
     request = httpx.Request("POST", "http://127.0.0.1:8000/v1/chat/completions")
     response = httpx.Response(400, request=request, json={"error": {"code": "Arrearage"}})

@@ -115,6 +115,7 @@ def test_cli_flow_publishes_only_after_approved_plan_and_clean_replay(tmp_path, 
 
     from openai.types.chat import ChatCompletion
 
+    from autoresearch.core.recipe_engine import resolve_recipe, write_resolved_recipe
     from autoresearch.harness import stage_runner
     from autoresearch.harness.run_task import run_task
     from autoresearch.harness.tools import git
@@ -142,16 +143,13 @@ def test_cli_flow_publishes_only_after_approved_plan_and_clean_replay(tmp_path, 
         "description": "Return the correct answer.", "owned_paths": ["code.py", "extra.py"],
         "public_test_cmd": ["{python}", "-m", "unittest", "discover", "-q"],
     }
-    recipe_source = (ROOT / "recipes/swe/R-SWE-02-DEFECT-REPAIR.json").read_bytes()
-    base = json.loads(recipe_source)
-    recipe = {
-        "schema_version": "auto-research.resolved-recipe/v0.4", "recipe_id": base["recipe_id"],
-        "recipe_version": base["version"], "recipe_content_sha256": hashlib.sha256(recipe_source).hexdigest(),
-        "router_mode": "passthrough", "stage_model_map": dict.fromkeys(base["stages"], stage_runner.MODEL_ID),
-        "resolved_params": base["tunable_params"], "guardrails": base["guardrails"],
-    }
-    for name, data in (("task_input.json", task), ("resolved_recipe.json", recipe)):
-        (run / name).write_text(json.dumps(data), encoding="utf-8")
+    recipe = resolve_recipe(
+        ROOT / "recipes/swe/R-SWE-02-DEFECT-REPAIR.json",
+        default_model=stage_runner.MODEL_ID,
+        router_mode="passthrough",
+    )
+    (run / "task_input.json").write_text(json.dumps(task), encoding="utf-8")
+    write_resolved_recipe(run, recipe)
 
     plan = {
         "summary": "Return 2 instead of 1.", "locations": ["code.py"],
@@ -198,7 +196,6 @@ def test_cli_flow_publishes_only_after_approved_plan_and_clean_replay(tmp_path, 
     client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)), close=lambda: None)
     monkeypatch.setattr(stage_runner, "OpenAI", lambda **kwargs: client)
     monkeypatch.setenv("GEMINI_API_KEY", "offline-test-credential")
-    monkeypatch.setenv("DASH_SCOPE_API_KEY", "offline-test-credential")
     for name in ("MSWEA_GLOBAL_CONFIG_DIR", "MSWEA_SILENT_STARTUP",
                  "LITELLM_LOCAL_MODEL_COST_MAP", "LITELLM_TELEMETRY"):
         monkeypatch.delenv(name, raising=False)

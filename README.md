@@ -10,7 +10,6 @@
   - [产品需求文档（PRD）](docs/swe/PRD.md)
   - [技术规格说明书（SPEC）](docs/swe/SPEC.md)
   - [周期任务清单与分层单测矩阵（TASKS_AND_TESTS）](docs/swe/TASKS_AND_TESTS.md)
-  - [CP0 首题选型与运行证据](docs/swe/mini-swe-agent-a1.md)
 
 ## 快速验证与门禁检查
 

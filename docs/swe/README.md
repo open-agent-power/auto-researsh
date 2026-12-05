@@ -9,7 +9,6 @@
 | [PRD.md](PRD.md) | **产品需求文档** | 愿景定位、人机协同边界、P0–P2 全生命周期功能需求、治理门槛与双周交付路线 |
 | [SPEC.md](SPEC.md) | **技术规格说明书** | 4 大子系统架构、单向依赖防火墙、8 份 `v0.4` 契约与 `runs/<run_id>/` 协议、模块接口与状态机 |
 | [TASKS_AND_TESTS.md](TASKS_AND_TESTS.md) | **任务清单与单元测试矩阵** | 开工决策项、Sprint 1–6 可认领任务与交付验收表、L0–L3 分层单元测试规范 |
-| [mini-swe-agent-a1.md](mini-swe-agent-a1.md) | **CP0 首题选型与运行证据** | `more-itertools` 首题基线、版本、运行记录与复现命令 |
 | [飞书协同主文档](https://bcntk7dgswe2.feishu.cn/docx/SvkSdqSuNomEtyxzq27ccxLPnsd) | **在线主文档与周期台账** | 一站式整合 PRD / SPEC / Sprint 进度台账与可编辑画板（`SvkSdqSuNomEtyxzq27ccxLPnsd`） |
 
 ## 可编辑矢量图表（`assets/`）
@@ -38,13 +37,3 @@ lark-cli docs +fetch --as user --doc SvkSdqSuNomEtyxzq27ccxLPnsd --scope outline
 # 2. 按 block_insert_after / block_replace / str_replace 增量写入最新周期汇报与台账状态
 lark-cli docs +update --as user --doc SvkSdqSuNomEtyxzq27ccxLPnsd --command block_insert_after --block-id <汇报锚点ID> --content "<本期阶段汇报 XML>"
 ```
-
-## 归档与参考资料（`reference/`）
-
-早期背景总纲、调研与论文储备已归档至 `reference/`，仅作历史溯源与 P3 储备，**不再作为当前 SWE 施工依据**：
-
-- [Auto-Research.md](reference/Auto-Research.md)（v0.4 原始架构总纲）
-- [Auto-research自进化论文研究计划.md](reference/Auto-research自进化论文研究计划.md)（材料序贯实验自进化与负迁移研究草案，P3 储备）
-- [自进化科研系统实现调研.md](reference/自进化科研系统实现调研.md)
-- [自进化科研论文目录.md](reference/自进化科研论文目录.md)
-- `reference/Auto Research 学习卡.html`

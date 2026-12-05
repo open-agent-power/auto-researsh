@@ -13,6 +13,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "src") not in sys.path:
+    sys.path.insert(0, str(ROOT / "src"))
+
+from autoresearch.core.recipe_engine import resolve_recipe, write_resolved_recipe  # noqa: E402
+
 SOURCE = "https://files.pythonhosted.org/packages/ea/5d/38b681d3fce7a266dd9ab73c66959406d565b3e85f21d5e66e1181d93721/more_itertools-10.8.0.tar.gz"
 SOURCE_SHA256 = "f638ddf8a1a0d134181275fb5d58b086ead7c6a72429ad725c67503f13ba30bd"
 MODEL = "gemini-3.5-flash-lite"
@@ -61,16 +66,9 @@ def prepare(run: Path, *, model: str = MODEL) -> None:
         "upstream_source": SOURCE, "upstream_source_sha256": SOURCE_SHA256,
     }
     recipe_file = ROOT / "recipes" / "swe" / "R-SWE-02-DEFECT-REPAIR.json"
-    original = recipe_file.read_bytes()
-    recipe = json.loads(original)
-    resolved = {
-        "schema_version": "auto-research.resolved-recipe/v0.4", "recipe_id": recipe["recipe_id"],
-        "recipe_version": recipe["version"], "recipe_content_sha256": hashlib.sha256(original).hexdigest(),
-        "router_mode": "passthrough", "stage_model_map": dict.fromkeys(recipe["stages"], model),
-        "resolved_params": recipe["tunable_params"], "guardrails": recipe["guardrails"],
-    }
-    for filename, data in (("task_input.json", task), ("resolved_recipe.json", resolved)):
-        (run / filename).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+    resolved = resolve_recipe(recipe_file, default_model=model, router_mode="passthrough")
+    (run / "task_input.json").write_text(json.dumps(task, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write_resolved_recipe(run, resolved)
     print(f"Prepared {task['task_id']} at {run}")
 
 
