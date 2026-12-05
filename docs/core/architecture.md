@@ -1,6 +1,6 @@
 # Auto Research 核心架构收敛书（v1.2 · 定版目标架构）
 
-> **文档状态**：`Proposed / Target Architecture v1.2`（2026-12-05 修订）。本文档定义下一阶段实际可行的目标架构与工程边界，已完成模块以 `internal/` 代码与测试为准，未落地模块保持 `Proposed` 标记。当前仅对标主仓 `feat/go-engine-v1` 与截至 `73e848e`（2026-11-21）的历史归档对照。
+> **文档状态**：`Proposed / Target Architecture v1.2`（2026-12-05 修订）。本文档定义下一阶段实际可行的目标架构与工程边界，已完成模块以 `internal/` 代码与测试为准，未落地模块保持 `Proposed` 标记。当前仅对标主仓主线分支 `main` 与截至 `73e848e`（2026-11-21）的历史归档对照。
 >
 > **唯一代码主仓**：`https://github.com/open-agent-power/auto-research-agentarts`  
 > **核心原则**：[核心原则与双轨松紧机制（v1.0）](principles.md)  

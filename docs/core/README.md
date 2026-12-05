@@ -1,7 +1,7 @@
 # Auto Research 核心文档导航（`docs/core/`）
 
 > **防跑偏 30 秒速查**：
-> - **唯一活跃分支**：`feat/go-engine-v1`（主仓 `https://github.com/open-agent-power/auto-research-agentarts`）
+> - **唯一活跃分支**：`main`（主仓 `https://github.com/open-agent-power/auto-research-agentarts`）
 > - **唯一活跃代码区**：`cmd/ar/`、`internal/`、`contracts/`、`eval_packs/`、`recipes/`、`workers/python/`
 > - **历史冻结代码区**：`src/autoresearch/`（仅供方法/口径对照，不往里加新轮子）
 > - **极简分工一句话**：**A 线造工具 / 造参赛选手，B 线做考场 / 出真题 / 独立评测**

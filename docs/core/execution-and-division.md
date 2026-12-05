@@ -71,7 +71,7 @@
 ### M1 · 基线对齐 + 契约/`WorkspaceExecutor` + Go 最小硬底座
 - **目标**：吸收 Sprint 1 Schema/评测包，`ar` 单二进制跑通契约校验、配方冻结（含 `experimental_params`）与事件账本。
 - **关键交付**：
-  1. 合入 `contracts/*.schema.json`、`eval_packs/` 与样本配方至 `feat/go-engine-v1`；
+  1. 合入 `contracts/*.schema.json`、`eval_packs/` 与样本配方至主线分支 `main`；
   2. 落地 `internal/contracts`（5 条 SHA-256、`WorkspaceExecutor` 接口、`experimental_params` 槽位）与 `internal/store`（Event-Sourced 存储接口 + `FileStore`/SQLite WAL 原子账本）；
   3. 同步规划纯 Go `internal/agentloop/` 与 `internal/aci/` 的 `WorkspaceExecutor` 接线。
 - **退出门槛（Gate M1）**：`go test -race ./...` 与 `ar check-boundaries` 全绿；`ar freeze` 与 Python 规范化 SHA-256 逐位一致。
