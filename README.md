@@ -2,8 +2,9 @@
 
 构建**无头、受控、可独立盲审复验的软件工程研究与交付引擎**：将软件工程全生命周期（需求澄清 → 规划 → 派发 → 实现 → 验证修复 → 经验沉淀）沉淀为可版本化、可量化调参的 **Research Recipe（研究配方）**，通过物理隔离独立裁判与四维帕累托裁决积累穿越模型换代的工程复利。
 
-## 文档与协同入口
+## 分支与协同入口
 
+- **唯一开发远端分支**：`origin/swe-lifecycle`（检出命令：`git checkout swe-lifecycle`，严禁向旧平台 `main` 分支提交或推送）
 - **飞书协同主文档（周期阶段汇报与注意力交接）**：[Auto Research — 软件工程全生命周期主文档](https://bcntk7dgswe2.feishu.cn/docx/SvkSdqSuNomEtyxzq27ccxLPnsd)（`SvkSdqSuNomEtyxzq27ccxLPnsd`）
 - **仓库正式文档入口**：[docs/swe/README.md](docs/swe/README.md)
   - [产品需求文档（PRD）](docs/swe/PRD.md)

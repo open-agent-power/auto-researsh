@@ -2,7 +2,7 @@ name: SWE Engine CI
 
 on:
   push:
-    branches: [main, swe-lifecycle]
+    branches: [swe-lifecycle]
     paths:
       - "src/autoresearch/core/**"
       - "src/autoresearch/evals/**"
@@ -22,7 +22,7 @@ on:
       - "pyproject.toml"
       - ".github/workflows/swe-ci.yml"
   pull_request:
-    branches: [main, swe-lifecycle]
+    branches: [swe-lifecycle]
   workflow_dispatch:
 
 jobs:

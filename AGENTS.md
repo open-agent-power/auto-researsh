@@ -1,5 +1,6 @@
 # Working Agreements (SWE Lifecycle Branch)
 
+- **Exclusive branch boundary**: All development, commits, PRs, and pushes for this project happen **exclusively** on `swe-lifecycle` tracking `origin/swe-lifecycle` (`git push origin swe-lifecycle`). Never switch to, commit on, merge into, or push to `main`.
 - **Source of truth**: Read `docs/swe/README.md`, `docs/swe/PRD.md`, `docs/swe/SPEC.md`, and `docs/swe/TASKS_AND_TESTS.md` before starting development. Strictly distinguish implemented modules from proposed skeleton architecture; never claim an unimplemented target specification or unit-test fixture as verified end-to-end capability.
 - **Unidirectional firewall**: `src/autoresearch/harness/` must never import `src/autoresearch/evals/` (enforced by `scripts/check_imports.py`). All cross-subsystem handoffs go through frozen schemas in `contracts/` and standard run directories under ignored `runs/<run_id>/`.
 - **Three-state separation & isolation honesty**: Keep execution state (`trace.jsonl` / `lineage_receipt.json`), independent judge verdict (`task_trial.json`), and recipe/knowledge promotion (`batch_verdict.json` + Mode B human sign-off) strictly separate. Tier 1 (`subprocess_worktree`) is for trusted `smoke`/dev checks only; never silently downgrade Tier 2 (`rootless_docker`) or claim container isolation without a verified container runtime.

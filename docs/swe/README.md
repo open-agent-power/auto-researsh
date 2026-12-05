@@ -1,6 +1,6 @@
 # Auto Research — 软件工程全生命周期文档入口
 
-本目录是 **Auto Research 软件工程全生命周期（SWE Lifecycle）** 长期推进的唯一正式文档区，与原研究平台文档物理隔离，职责单一、互不混写。
+本目录是 **Auto Research 软件工程全生命周期（SWE Lifecycle）** 长期推进的唯一正式文档区。本项目固定且仅在远端分支 **`origin/swe-lifecycle`** 上独立开发与演进（不向旧研究平台 `main` 分支合入）。
 
 ## 核心文档
 
