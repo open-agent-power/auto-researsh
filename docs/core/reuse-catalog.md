@@ -46,7 +46,7 @@
 | :--- | :--- | :--- |
 | [`charmbracelet/crush`](https://github.com/charmbracelet/crush) | **FSL-1.1-MIT**（Functional Source License，非宽松开源，两年后才转 MIT） | **仅作黑盒体验参考，严禁拷贝或衍生其源码** |
 | **Unsloth 可选 Studio/UI 组件** | **AGPL-3.0** | 仅使用核心 Apache-2.0 训练库，不引入 AGPL 组件 |
-| 历史 G0 审计中标记受限的上游（见 `docs/execution/g0/upstream/reuse-matrix.md`） | 如 `AI-Scientist` 受限许可、`karpathy/autoresearch` 缺许可文本 | 保持 `inspiration_only`，不拷贝源码进入产品树 |
+| 历史 G0 审计中标记受限的上游（见 `../archive/legacy-interdisciplinary/execution/g0/upstream/reuse-matrix.md`） | 如 `AI-Scientist` 受限许可、`karpathy/autoresearch` 缺许可文本 | 保持 `inspiration_only`，不拷贝源码进入产品树 |
 
 ---
 

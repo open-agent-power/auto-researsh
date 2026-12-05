@@ -3,8 +3,9 @@
 > **文档状态**：`Proposed / Target Architecture v1.2`（2026-12-05 修订）。本文档定义下一阶段实际可行的目标架构与工程边界，已完成模块以 `internal/` 代码与测试为准，未落地模块保持 `Proposed` 标记。当前仅对标主仓 `feat/go-engine-v1` 与截至 `73e848e`（2026-11-21）的历史归档对照。
 >
 > **唯一代码主仓**：`https://github.com/open-agent-power/auto-research-agentarts`  
-> **配套执行纲领**：[计划纲领与工程指导书（v1.1）](execution-guide-v1.md)  
-> **人类对齐视图**：飞书主文档《Auto Research — 软件工程全生命周期主文档（PRD · SPEC · Sprint 协同台账）》（`v0.4.2`）
+> **核心原则**：[核心原则与双轨松紧机制（v1.0）](principles.md)  
+> **配套分工纲领**：[分工、里程碑与 8 项纠偏（v1.2）](execution-and-division.md)  
+> **历史归档区**：[历史归档说明](../archive/README.md)（仅只读追溯，不干扰当前工程）
 
 ---
 
@@ -163,10 +164,10 @@ auto-research-agentarts/
 ├── workers/python/         # 轻量 Python 重脑：GEPA/SIM 反思、eval_stats 统计、P2 RFT 训练
 ├── frontend/               # TypeScript 决策工作台（M4+ 套壳）
 ├── docs/
-│   ├── architecture-go-v1.md   # 本总架构收敛书（v1.2）
-│   ├── execution-guide-v1.md   # 计划纲领、分工与滚动里程碑（v1.1）
-│   └── reuse-and-references-v1.md
-└── src/autoresearch/       # [历史冻结参考区] 旧跨学科 Python 平台与 Sprint 1 原型
+│   ├── core/                   # 唯一活跃核心文档夹（principles / architecture / execution-and-division / reuse-catalog）
+│   ├── experiments/            # 当前有效试验台账（过期即移 archive/experiments/）
+│   └── archive/                # 只读历史归档（legacy-interdisciplinary + 过期试验）
+└── src/autoresearch/           # [历史冻结参考区] 旧跨学科 Python 平台与 Sprint 1 原型
 ```
 
 ---
@@ -183,9 +184,9 @@ auto-research-agentarts/
    - **M4 主打稳健非参数进化**：落 Python `reflect_gepa_sim.py`（GEPA + OKS/SIM + Recipe 变异），先在垂类 2（TS Web 微应用 + Playwright E2E）验证正迁移，同时可并行给 `runs/` 套上 Go `internal/api` + TS 3 核心页；
    - **P2 演进项**（不卡前 4 周主线）：常驻 LSP（`gopls` 等）、Rootless Docker + gVisor（`runsc`）、积满 **100+ 盲审 `passed` 轨迹** 后的 RFT LoRA / GRPO 训练（`train_rft_lora.py`）。
 
-### 团队双线分工概览（已为 B 线减负、A 线扩权闭环）
-- **主线 A（李昱鹏）**：纯 Go 内环与探索引擎（`agentloop` / `aci` / `stopgates` / `scheduler`）+ Python 进化与统计（`reflect_gepa_sim.py` / `eval_stats.py` / P2 `train_rft_lora.py`）+ 公开题库采集与基线跑测；
-- **主线 B（陈向东）**：契约、账本、配方与隔离真值裁判（`contracts` / `store` / `recipe` / `sandbox` / `proxy` / `judge` / `gate` + 仓外隐藏断言与 3 题黄金烟测 + 轻量 OKS/SIM 存储；`api` 与前端移出前 3 周关键路径）。
+### 团队双线极简切分（A 造工具/选手 · B 做考场/评测）
+- **主线 A（李昱鹏 · 选手/工具侧）**：纯 Go 执行引擎与探索（`agentloop` / `aci` / `stopgates` / `scheduler`）、使用/演进 `store` 与 `recipe`（首版已由 B 搭好交付）、Python 进化反思（`reflect_gepa_sim.py` / P2 `train_rft_lora.py`），产出标准 `runs/<run_id>/` 答卷；
+- **主线 B（陈向东 · 考场/评测侧）**：交卷协议与执行接口（`contracts` / `WorkspaceExecutor`）、题库与仓外秘密断言（`eval_packs` / `$AR_EVAL_SECRETS_DIR`）、标准强化 Docker 考场（`sandbox` / `proxy`）、盲审阅卷与裁决（`judge` / `gate` / `eval_stats.py`），输出客观 `task_trial.json` 与 `batch_verdict.json`（前 3 周不背 `internal/api/` 与前端）。
 
 ---
 
