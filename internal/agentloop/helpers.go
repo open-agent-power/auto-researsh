@@ -1,0 +1,392 @@
+package agentloop
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/open-agent-power/auto-research-agentarts/internal/aci"
+	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/stopgates"
+	"github.com/open-agent-power/auto-research-agentarts/internal/store"
+)
+
+func appendUnique(items []string, val string) []string {
+	val = strings.TrimSpace(val)
+	if val == "" {
+		return items
+	}
+	for _, existing := range items {
+		if strings.EqualFold(existing, val) {
+			return items
+		}
+	}
+	return append(items, val)
+}
+
+func sortedEnabledTools(m map[string]bool) []string {
+	var out []string
+	for k, ok := range m {
+		if ok {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func filterToolSchemas(allowed map[string]bool) []map[string]any {
+	var out []map[string]any
+	for _, item := range FrozenACIToolDefinitions() {
+		fn, _ := item["function"].(map[string]any)
+		name, _ := fn["name"].(string)
+		if allowed[name] {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// extractToolCalls supports both native OpenAI `tool_calls` and JSON envelope fallback `{"tool": "...", "args": {...}}`.
+func extractToolCalls(msg ChatMessage) []ToolCall {
+	if len(msg.ToolCalls) > 0 {
+		return msg.ToolCalls
+	}
+	trimmed := strings.TrimSpace(msg.Content)
+	if !strings.HasPrefix(trimmed, "{") {
+		return nil
+	}
+	var env struct {
+		Tool string          `json:"tool"`
+		Args json.RawMessage `json:"args"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &env); err == nil && env.Tool != "" {
+		return []ToolCall{{
+			ID:   "call-json-1",
+			Type: "function",
+			Function: ToolFunctionCall{
+				Name:      env.Tool,
+				Arguments: string(env.Args),
+			},
+		}}
+	}
+	return nil
+}
+
+func executeACIToolCall(
+	ctx context.Context,
+	gw *aci.Gateway,
+	wsRoot string,
+	cfg RunConfig,
+	sgCfg stopgates.Config,
+	resetTracker *stopgates.ResetTracker,
+	tc ToolCall,
+) (toolOutput string, sgReason string, didHardReset bool) {
+	var args map[string]any
+	_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+
+	switch tc.Function.Name {
+	case aci.ToolReadFile:
+		path, _ := args["path"].(string)
+		startLine := intArg(args["start_line"], 1)
+		endLine := intArg(args["end_line"], 200)
+		res, err := gw.ReadFile(path, startLine, endLine)
+		if err != nil {
+			return jsonError(err), "", false
+		}
+		return mustJSON(res), "", false
+
+	case aci.ToolSearchCode:
+		pattern, _ := args["pattern"].(string)
+		subPath, _ := args["sub_path"].(string)
+		maxMatches := intArg(args["max_matches"], 50)
+		res, err := gw.SearchCode(pattern, subPath, maxMatches)
+		if err != nil {
+			return jsonError(err), "", false
+		}
+		return mustJSON(map[string]any{"matches": res}), "", false
+
+	case aci.ToolApplyEdit:
+		path, _ := args["path"].(string)
+		target, _ := args["target"].(string)
+		replacement, _ := args["replacement"].(string)
+		ed, err := gw.ApplyEdit(path, target, replacement)
+		if err != nil {
+			if strings.Contains(err.Error(), aci.ErrPathNotOwned.Error()) {
+				sgReason = err.Error()
+				if cfg.Store != nil {
+					_, _ = cfg.Store.AppendEvent(cfg.Task.RunID, "stop_gate_blocked", map[string]any{
+						"gate":   stopgates.GateOwnedPathsOnly,
+						"path":   path,
+						"reason": err.Error(),
+					})
+				}
+			}
+			return jsonError(err), sgReason, false
+		}
+
+		// Audit workspace diff immediately against SG1/SG2/SG3.
+		changes, diffErr := stopgates.InspectWorkspaceChanges(ctx, wsRoot, cfg.Task.BaseCommit)
+		if diffErr == nil {
+			violations := stopgates.Evaluate(sgCfg, changes, cfg.Store, cfg.Task.RunID)
+			if len(violations) > 0 {
+				sgReason = fmt.Sprintf("%s: %s", violations[0].Gate, violations[0].Detail)
+				if resetTracker.RecordFailure("stop_gate_blocked: " + sgReason) {
+					_, _ = resetTracker.ExecuteHardReset(ctx, wsRoot, cfg.Task.BaseCommit, cfg.Task.RunID, cfg.Store)
+					return jsonError(fmt.Errorf("stop gate triggered HARD_RESET: %s", sgReason)), sgReason, true
+				}
+				return mustJSON(map[string]any{
+					"edit":       ed,
+					"violations": violations,
+					"error":      "stop_gate_blocked: " + sgReason,
+				}), sgReason, false
+			}
+		}
+		return mustJSON(ed), "", false
+
+	case aci.ToolRunShell:
+		argv := strSliceArg(args["argv"])
+		sh, err := gw.RunShell(ctx, argv)
+		if err != nil {
+			return jsonError(err), "", false
+		}
+		return mustJSON(sh), "", false
+
+	default:
+		return jsonError(fmt.Errorf("unknown tool %q", tc.Function.Name)), "", false
+	}
+}
+
+func verifyWorkspaceCandidate(
+	ctx context.Context,
+	gw *aci.Gateway,
+	execBackend contracts.WorkspaceExecutor,
+	wsRoot string,
+	cfg RunConfig,
+	sgCfg stopgates.Config,
+	resetTracker *stopgates.ResetTracker,
+	res *RunResult,
+) (ok bool, detail string, stopGateBlocked bool) {
+	changes, err := stopgates.InspectWorkspaceChanges(ctx, wsRoot, cfg.Task.BaseCommit)
+	if err != nil {
+		return false, fmt.Sprintf("inspect workspace changes: %v", err), false
+	}
+	if len(changes) == 0 {
+		return false, "no workspace changes produced yet", false
+	}
+	violations := stopgates.Evaluate(sgCfg, changes, cfg.Store, cfg.Task.RunID)
+	if len(violations) > 0 {
+		msg := fmt.Sprintf("%s: %s", violations[0].Gate, violations[0].Detail)
+		if resetTracker.RecordFailure("stop_gate_blocked: " + msg) {
+			_, _ = resetTracker.ExecuteHardReset(ctx, wsRoot, cfg.Task.BaseCommit, cfg.Task.RunID, cfg.Store)
+		}
+		return false, msg, true
+	}
+
+	if len(cfg.Task.PublicTestCmd) > 0 {
+		shRes, shErr := gw.RunShell(ctx, cfg.Task.PublicTestCmd)
+		if shErr != nil {
+			return false, fmt.Sprintf("public_test_cmd blocked: %v", shErr), false
+		}
+		if shRes.ExitCode != 0 {
+			res.RepairRounds++
+			if cfg.Store != nil {
+				_, _ = cfg.Store.AppendEvent(cfg.Task.RunID, "repair_round", map[string]any{
+					"exit_code": shRes.ExitCode,
+					"round":     res.RepairRounds,
+				})
+			}
+			failNote := fmt.Sprintf("public tests exited %d: %s", shRes.ExitCode, trimSummary(shRes.Stderr+"\n"+shRes.Stdout, 300))
+			if resetTracker.RecordFailure(failNote) {
+				_, _ = resetTracker.ExecuteHardReset(ctx, wsRoot, cfg.Task.BaseCommit, cfg.Task.RunID, cfg.Store)
+			}
+			return false, failNote, false
+		}
+	}
+
+	resetTracker.RecordSuccess()
+	return true, "verified", false
+}
+
+func appendTerminalEvent(st store.Store, runID string, res *RunResult) error {
+	if st == nil {
+		return nil
+	}
+	payload := map[string]any{
+		"terminal_status":        res.TerminalStatus,
+		"reason":                 res.TerminalReason,
+		"resolved_recipe_sha256": res.ResolvedRecipeSHA256,
+		"static_prefix_sha256":   res.StaticPrefixSHA256,
+		"steps_executed":         res.StepsExecuted,
+		"repair_rounds":          res.RepairRounds,
+		"hard_resets":            res.HardResets,
+	}
+	if res.PatchSHA256 != "" {
+		payload["patch_sha256"] = res.PatchSHA256
+	}
+	_, err := st.AppendEvent(runID, "agent_exit", payload)
+	return err
+}
+
+func finalizeBundle(absRunDir string, cfg RunConfig, res *RunResult, patchBytes []byte) error {
+	if len(patchBytes) > 0 {
+		if err := os.WriteFile(filepath.Join(absRunDir, "solution.patch"), patchBytes, 0o644); err != nil {
+			return err
+		}
+	}
+	if err := exportTraceJSONL(filepath.Join(absRunDir, "trace.jsonl"), cfg.Store, res); err != nil {
+		return err
+	}
+
+	repoSHA := strings.TrimSpace(cfg.RepoCommitSHA)
+	if len(repoSHA) != 40 {
+		repoSHA = "0000000000000000000000000000000000000000"
+	}
+	oksRef := strings.TrimSpace(cfg.OKSSnapshotRef)
+	if oksRef == "" {
+		oksRef = "git:" + repoSHA
+	}
+	modelSnap := strings.TrimSpace(cfg.ModelSnapshotID)
+	if modelSnap == "" {
+		modelSnap = cfg.ResolvedRecipe.RecipeID + "-default"
+	}
+	isoMode := strings.TrimSpace(cfg.IsolationMode)
+	if isoMode == "" {
+		isoMode = "subprocess_worktree"
+	}
+
+	reconcileStatus := "settled"
+	if cfg.Store != nil {
+		if cfg.Store.BudgetSummary().FrozenUnknownUSD > 0 {
+			reconcileStatus = "unknown_pending_frozen"
+		}
+	}
+
+	lineage := map[string]any{
+		"schema_version":         "auto-research.lineage-receipt/v0.4",
+		"run_id":                 res.RunID,
+		"idempotency_key":        "idem-" + res.RunID,
+		"repo_commit_sha":        repoSHA,
+		"recipe_content_sha256":  cfg.ResolvedRecipe.RecipeContentSHA256,
+		"resolved_recipe_sha256": res.ResolvedRecipeSHA256,
+		"oks_snapshot_ref":       oksRef,
+		"model_snapshot_id":      modelSnap,
+		"isolation_mode":         isoMode,
+		"docker_image_digest":    nil,
+		"parent_run_id":          nil,
+		"reconcile_status":       reconcileStatus,
+	}
+	if res.PatchSHA256 != "" {
+		lineage["patch_sha256"] = res.PatchSHA256
+	}
+	return writeIndentedJSON(filepath.Join(absRunDir, "lineage_receipt.json"), lineage)
+}
+
+func exportTraceJSONL(tracePath string, st store.Store, res *RunResult) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+
+	if st != nil {
+		evs, err := st.ListEvents(res.RunID)
+		if err != nil {
+			return err
+		}
+		for _, ev := range evs {
+			row := map[string]any{
+				"seq":       ev.Seq,
+				"run_id":    ev.RunID,
+				"type":      ev.Type,
+				"event":     ev.Type,
+				"timestamp": ev.Timestamp,
+				"payload":   ev.Payload,
+			}
+			// Lift hash invariants onto top-level line fields for contracts.VerifyRunDir compatibility.
+			for _, liftKey := range []string{"resolved_recipe_sha256", "patch_sha256", "static_prefix_sha256"} {
+				if v, ok := ev.Payload[liftKey]; ok {
+					row[liftKey] = v
+				}
+			}
+			if err := enc.Encode(row); err != nil {
+				return err
+			}
+		}
+	} else {
+		fallback := map[string]any{
+			"seq":                    1,
+			"run_id":                 res.RunID,
+			"type":                   "agent_exit",
+			"event":                  "agent_exit",
+			"terminal_status":        res.TerminalStatus,
+			"resolved_recipe_sha256": res.ResolvedRecipeSHA256,
+		}
+		if res.PatchSHA256 != "" {
+			fallback["patch_sha256"] = res.PatchSHA256
+		}
+		if err := enc.Encode(fallback); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(tracePath, buf.Bytes(), 0o644)
+}
+
+func writeIndentedJSON(path string, v any) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		return err
+	}
+	return os.WriteFile(path, buf.Bytes(), 0o644)
+}
+
+func intArg(v any, def int) int {
+	switch x := v.(type) {
+	case float64:
+		return int(x)
+	case int:
+		return x
+	default:
+		return def
+	}
+}
+
+func strSliceArg(v any) []string {
+	raw, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func mustJSON(v any) string {
+	b, err := contracts.CanonicalJSON(v)
+	if err != nil {
+		return `{"error":"marshal_failed"}`
+	}
+	return string(b)
+}
+
+func jsonError(err error) string {
+	return mustJSON(map[string]any{"error": err.Error()})
+}
+
+func trimSummary(s string, maxLen int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[:maxLen] + "..."
+}

@@ -6,12 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
@@ -36,34 +34,42 @@ const (
 
 // Policy encodes the dynamic stage constraints mapped from a frozen Recipe onto the ACI layer.
 type Policy struct {
-	WorkspaceRoot   string
-	RunID           string
-	AllowedTools    map[string]bool
-	OwnedPaths      []string
-	AllowedCommands []string
-	CommandTimeout  time.Duration
-	MaxReadLines    int
+	WorkspaceRoot   string          `json:"workspace_root"`
+	BuildCacheDir   string          `json:"build_cache_dir,omitempty"`
+	RunID           string          `json:"run_id"`
+	AllowedTools    map[string]bool `json:"allowed_tools"`
+	OwnedPaths      []string        `json:"owned_paths"`
+	AllowedCommands []string        `json:"allowed_commands"`
+	CommandTimeout  time.Duration   `json:"command_timeout"`
+	MaxReadLines    int             `json:"max_read_lines"`
 }
 
-// Gateway enforces path locks, tool allowlists, command allowlists, and event logging.
+// Gateway enforces path locks, tool allowlists, command allowlists, stateless CLI diagnostics,
+// and event logging strictly on top of contracts.WorkspaceExecutor.
 type Gateway struct {
+	mu     sync.RWMutex
 	policy Policy
-	root   string
+	exec   contracts.WorkspaceExecutor
 	store  store.Store
 }
 
-// NewGateway constructs a bounded ACI Gateway rooted at policy.WorkspaceRoot.
+// NewGateway constructs a bounded ACI Gateway backed by a LocalWorkspaceExecutor rooted at policy.WorkspaceRoot.
 func NewGateway(policy Policy, st store.Store) (*Gateway, error) {
-	if policy.WorkspaceRoot == "" {
-		return nil, fmt.Errorf("workspace root is required")
-	}
-	absRoot, err := filepath.Abs(policy.WorkspaceRoot)
+	execBackend, err := NewLocalWorkspaceExecutor(policy.WorkspaceRoot, policy.BuildCacheDir)
 	if err != nil {
 		return nil, err
 	}
-	realRoot, err := filepath.EvalSymlinks(absRoot)
-	if err != nil {
-		return nil, fmt.Errorf("resolve workspace root: %w", err)
+	return NewGatewayWithExecutor(policy, execBackend, st)
+}
+
+// NewGatewayWithExecutor constructs a bounded ACI Gateway backed by any contracts.WorkspaceExecutor
+// (Tier-1 local worktree in M1/M2 or Tier-2 hardened Docker sandbox in M3 with zero ACI changes).
+func NewGatewayWithExecutor(policy Policy, execBackend contracts.WorkspaceExecutor, st store.Store) (*Gateway, error) {
+	if execBackend == nil {
+		return nil, fmt.Errorf("workspace executor is required")
+	}
+	if policy.WorkspaceRoot == "" {
+		policy.WorkspaceRoot = execBackend.WorkspaceRoot()
 	}
 	if policy.CommandTimeout <= 0 {
 		policy.CommandTimeout = 30 * time.Second
@@ -73,62 +79,120 @@ func NewGateway(policy Policy, st store.Store) (*Gateway, error) {
 	}
 	return &Gateway{
 		policy: policy,
-		root:   realRoot,
+		exec:   execBackend,
 		store:  st,
 	}, nil
 }
 
+// Executor returns the underlying WorkspaceExecutor bound to this Gateway.
+func (g *Gateway) Executor() contracts.WorkspaceExecutor {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.exec
+}
+
+func (g *Gateway) currentPolicy() Policy {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.policy
+}
+
+// PolicySnapshot returns a deep copy of the active stage policy.
+func (g *Gateway) PolicySnapshot() Policy {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	allowed := make(map[string]bool, len(g.policy.AllowedTools))
+	for k, v := range g.policy.AllowedTools {
+		allowed[k] = v
+	}
+	out := g.policy
+	out.AllowedTools = allowed
+	out.OwnedPaths = append([]string(nil), g.policy.OwnedPaths...)
+	out.AllowedCommands = append([]string(nil), g.policy.AllowedCommands...)
+	return out
+}
+
+// UpdatePolicy atomically transitions the active stage policy (e.g. plan -> build -> verify_repair -> review).
+func (g *Gateway) UpdatePolicy(next Policy) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if next.WorkspaceRoot != "" && next.WorkspaceRoot != g.policy.WorkspaceRoot {
+		if _, isLocal := g.exec.(*LocalWorkspaceExecutor); isLocal {
+			cacheDir := next.BuildCacheDir
+			if cacheDir == "" {
+				cacheDir = g.policy.BuildCacheDir
+			}
+			execBackend, err := NewLocalWorkspaceExecutor(next.WorkspaceRoot, cacheDir)
+			if err != nil {
+				return err
+			}
+			g.exec = execBackend
+		}
+	} else {
+		next.WorkspaceRoot = g.policy.WorkspaceRoot
+	}
+	if next.BuildCacheDir == "" {
+		next.BuildCacheDir = g.policy.BuildCacheDir
+	}
+	if next.RunID == "" {
+		next.RunID = g.policy.RunID
+	}
+	if next.CommandTimeout <= 0 {
+		next.CommandTimeout = g.policy.CommandTimeout
+	}
+	if next.MaxReadLines <= 0 {
+		next.MaxReadLines = g.policy.MaxReadLines
+	}
+	g.policy = next
+	if g.store != nil {
+		var tools []string
+		for k, enabled := range next.AllowedTools {
+			if enabled {
+				tools = append(tools, k)
+			}
+		}
+		_, _ = g.store.AppendEvent(next.RunID, "aci_policy_updated", map[string]any{
+			"allowed_tools":  tools,
+			"owned_paths":    next.OwnedPaths,
+			"max_read_lines": next.MaxReadLines,
+		})
+	}
+	return nil
+}
+
 func (g *Gateway) requireTool(name string) error {
-	if !g.policy.AllowedTools[name] {
+	p := g.currentPolicy()
+	if !p.AllowedTools[name] {
 		return fmt.Errorf("%w: %s", ErrToolNotAllowed, name)
 	}
 	return nil
 }
 
-// resolveSafePath ensures relPath stays strictly inside g.root (no traversal or escaping symlinks).
-func (g *Gateway) resolveSafePath(relPath string) (string, string, error) {
+func sanitizeRelPath(relPath string) (string, error) {
 	if relPath == "" {
-		return "", "", fmt.Errorf("%w: empty path", ErrPathOutOfBounds)
+		return "", fmt.Errorf("%w: empty path", ErrPathOutOfBounds)
 	}
-	if filepath.IsAbs(relPath) {
-		return "", "", fmt.Errorf("%w: absolute path %q forbidden", ErrPathOutOfBounds, relPath)
+	if filepath.IsAbs(relPath) || strings.HasPrefix(relPath, "/") || strings.HasPrefix(relPath, `\`) {
+		return "", fmt.Errorf("%w: absolute path %q forbidden", ErrPathOutOfBounds, relPath)
 	}
 	cleanRel := filepath.Clean(relPath)
 	if cleanRel == ".." || strings.HasPrefix(cleanRel, ".."+string(filepath.Separator)) {
-		return "", "", fmt.Errorf("%w: %q", ErrPathOutOfBounds, relPath)
+		return "", fmt.Errorf("%w: %q", ErrPathOutOfBounds, relPath)
 	}
-	joined := filepath.Join(g.root, cleanRel)
-
-	// Verify either the target or its nearest existing parent does not escape g.root via symlink.
-	checkPath := joined
-	for {
-		real, err := filepath.EvalSymlinks(checkPath)
-		if err == nil {
-			relCheck, relErr := filepath.Rel(g.root, real)
-			if relErr != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
-				return "", "", fmt.Errorf("%w: symlink escapes root (%q)", ErrPathOutOfBounds, relPath)
-			}
-			break
-		}
-		parent := filepath.Dir(checkPath)
-		if parent == checkPath {
-			return "", "", fmt.Errorf("%w: %q", ErrPathOutOfBounds, relPath)
-		}
-		checkPath = parent
-	}
-	return joined, filepath.ToSlash(cleanRel), nil
+	return filepath.ToSlash(cleanRel), nil
 }
 
 func (g *Gateway) isOwned(slashRel string) bool {
-	if len(g.policy.OwnedPaths) == 0 {
+	p := g.currentPolicy()
+	if len(p.OwnedPaths) == 0 {
 		return false
 	}
-	for _, raw := range g.policy.OwnedPaths {
-		p := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(raw)), "/")
-		if p == "." || p == "" {
+	for _, raw := range p.OwnedPaths {
+		owned := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(raw)), "/")
+		if owned == "." || owned == "" {
 			return true
 		}
-		if slashRel == p || strings.HasPrefix(slashRel, p+"/") {
+		if slashRel == owned || strings.HasPrefix(slashRel, owned+"/") {
 			return true
 		}
 	}
@@ -139,7 +203,8 @@ func (g *Gateway) recordEvent(eventType string, payload map[string]any) {
 	if g.store == nil {
 		return
 	}
-	_, _ = g.store.AppendEvent(g.policy.RunID, eventType, payload)
+	p := g.currentPolicy()
+	_, _ = g.store.AppendEvent(p.RunID, eventType, payload)
 }
 
 // ReadResult is a line-numbered window of file content optimized for LLM ergonomics.
@@ -151,16 +216,16 @@ type ReadResult struct {
 	Content    string `json:"content"`
 }
 
-// ReadFile reads a bounded, 1-indexed inclusive line window from a workspace file.
+// ReadFile reads a bounded, 1-indexed inclusive line window from a workspace file via WorkspaceExecutor.
 func (g *Gateway) ReadFile(relPath string, startLine, endLine int) (ReadResult, error) {
 	if err := g.requireTool(ToolReadFile); err != nil {
 		return ReadResult{}, err
 	}
-	absPath, slashRel, err := g.resolveSafePath(relPath)
+	slashRel, err := sanitizeRelPath(relPath)
 	if err != nil {
 		return ReadResult{}, err
 	}
-	raw, err := os.ReadFile(absPath)
+	raw, err := g.Executor().ReadFile(context.Background(), slashRel)
 	if err != nil {
 		return ReadResult{}, err
 	}
@@ -172,8 +237,9 @@ func (g *Gateway) ReadFile(relPath string, startLine, endLine int) (ReadResult, 
 	if endLine <= 0 || endLine > total {
 		endLine = total
 	}
-	if endLine-startLine+1 > g.policy.MaxReadLines {
-		endLine = startLine + g.policy.MaxReadLines - 1
+	maxLines := g.currentPolicy().MaxReadLines
+	if endLine-startLine+1 > maxLines {
+		endLine = startLine + maxLines - 1
 	}
 	if startLine > total {
 		startLine = total
@@ -204,7 +270,7 @@ type SearchMatch struct {
 	Text string `json:"text"`
 }
 
-// SearchCode searches UTF-8 source files inside the workspace using a Go regexp.
+// SearchCode searches UTF-8 source files inside the workspace via WorkspaceExecutor using a Go regexp.
 func (g *Gateway) SearchCode(pattern, subPath string, maxMatches int) ([]SearchMatch, error) {
 	if err := g.requireTool(ToolSearchCode); err != nil {
 		return nil, err
@@ -213,42 +279,35 @@ func (g *Gateway) SearchCode(pattern, subPath string, maxMatches int) ([]SearchM
 	if err != nil {
 		return nil, fmt.Errorf("invalid regex: %w", err)
 	}
-	searchRoot := g.root
+	cleanSub := "."
 	if subPath != "" && subPath != "." {
-		absSub, _, err := g.resolveSafePath(subPath)
-		if err != nil {
-			return nil, err
+		slashSub, pathErr := sanitizeRelPath(subPath)
+		if pathErr != nil {
+			return nil, pathErr
 		}
-		searchRoot = absSub
+		cleanSub = slashSub
 	}
 	if maxMatches <= 0 {
 		maxMatches = 50
 	}
 
-	var matches []SearchMatch
-	skipDirs := map[string]bool{".git": true, ".venv": true, "node_modules": true, "runs": true, "bin": true}
-	err = filepath.WalkDir(searchRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		if d.IsDir() {
-			if skipDirs[d.Name()] {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if len(matches) >= maxMatches {
-			return fs.SkipAll
-		}
-		f, openErr := os.Open(path)
-		if openErr != nil {
-			return nil
-		}
-		defer f.Close()
+	ctx := context.Background()
+	execBackend := g.Executor()
+	files, err := execBackend.ListFiles(ctx, cleanSub)
+	if err != nil {
+		return nil, err
+	}
 
-		rel, _ := filepath.Rel(g.root, path)
-		slashRel := filepath.ToSlash(rel)
-		scanner := bufio.NewScanner(f)
+	var matches []SearchMatch
+	for _, slashRel := range files {
+		if len(matches) >= maxMatches {
+			break
+		}
+		raw, readErr := execBackend.ReadFile(ctx, slashRel)
+		if readErr != nil || bytes.IndexByte(raw, 0) >= 0 {
+			continue
+		}
+		scanner := bufio.NewScanner(bytes.NewReader(raw))
 		scanner.Buffer(make([]byte, 0, 32*1024), 1024*1024)
 		lineNo := 0
 		for scanner.Scan() {
@@ -261,14 +320,10 @@ func (g *Gateway) SearchCode(pattern, subPath string, maxMatches int) ([]SearchM
 					Text: strings.TrimSpace(line),
 				})
 				if len(matches) >= maxMatches {
-					return fs.SkipAll
+					break
 				}
 			}
 		}
-		return nil
-	})
-	if err != nil && !errors.Is(err, fs.SkipAll) {
-		return nil, err
 	}
 	g.recordEvent("aci_search_code", map[string]any{
 		"pattern": pattern,
@@ -279,18 +334,20 @@ func (g *Gateway) SearchCode(pattern, subPath string, maxMatches int) ([]SearchM
 
 // EditResult records a verified atomic replacement within an owned file.
 type EditResult struct {
-	Path         string `json:"path"`
-	RemovedLines int    `json:"removed_lines"`
-	AddedLines   int    `json:"added_lines"`
-	SHA256After  string `json:"sha256_after"`
+	Path         string       `json:"path"`
+	RemovedLines int          `json:"removed_lines"`
+	AddedLines   int          `json:"added_lines"`
+	SHA256After  string       `json:"sha256_after"`
+	Diagnostics  []Diagnostic `json:"diagnostics,omitempty"`
 }
 
-// ApplyEdit replaces a unique exact target block inside an owned_paths file.
+// ApplyEdit replaces a unique exact target block inside an owned_paths file via WorkspaceExecutor
+// and triggers stateless CLI/AST diagnostics.
 func (g *Gateway) ApplyEdit(relPath, target, replacement string) (EditResult, error) {
 	if err := g.requireTool(ToolApplyEdit); err != nil {
 		return EditResult{}, err
 	}
-	absPath, slashRel, err := g.resolveSafePath(relPath)
+	slashRel, err := sanitizeRelPath(relPath)
 	if err != nil {
 		return EditResult{}, err
 	}
@@ -298,7 +355,9 @@ func (g *Gateway) ApplyEdit(relPath, target, replacement string) (EditResult, er
 		g.recordEvent("aci_edit_blocked", map[string]any{"path": slashRel, "reason": "outside_owned_paths"})
 		return EditResult{}, fmt.Errorf("%w: %s", ErrPathNotOwned, slashRel)
 	}
-	raw, err := os.ReadFile(absPath)
+	ctx := context.Background()
+	execBackend := g.Executor()
+	raw, err := execBackend.ReadFile(ctx, slashRel)
 	if err != nil {
 		return EditResult{}, err
 	}
@@ -311,20 +370,23 @@ func (g *Gateway) ApplyEdit(relPath, target, replacement string) (EditResult, er
 		return EditResult{}, fmt.Errorf("%w (%d occurrences) in %s", ErrTargetAmbiguous, count, slashRel)
 	}
 	updated := strings.Replace(content, target, replacement, 1)
-	if err := os.WriteFile(absPath, []byte(updated), 0o644); err != nil {
+	if err := execBackend.WriteFile(ctx, slashRel, []byte(updated), 0o644); err != nil {
 		return EditResult{}, err
 	}
+	diags := runStatelessDiagnostics(ctx, execBackend, g.currentPolicy().BuildCacheDir, slashRel, []byte(updated))
 	res := EditResult{
 		Path:         slashRel,
 		RemovedLines: countLines(target),
 		AddedLines:   countLines(replacement),
 		SHA256After:  contracts.SHA256Bytes([]byte(updated)),
+		Diagnostics:  diags,
 	}
 	g.recordEvent("aci_apply_edit", map[string]any{
-		"path":          res.Path,
-		"removed_lines": res.RemovedLines,
-		"added_lines":   res.AddedLines,
-		"sha256_after":  res.SHA256After,
+		"path":             res.Path,
+		"removed_lines":    res.RemovedLines,
+		"added_lines":      res.AddedLines,
+		"sha256_after":     res.SHA256After,
+		"diagnostic_count": len(diags),
 	})
 	return res, nil
 }
@@ -346,7 +408,7 @@ type ShellResult struct {
 	DurationMS int64    `json:"duration_ms"`
 }
 
-// RunShell executes an explicit argv slice (never via sh -c) against the command allowlist inside WorkspaceRoot.
+// RunShell executes an explicit argv slice (never via sh -c) against the command allowlist via WorkspaceExecutor.
 func (g *Gateway) RunShell(ctx context.Context, argv []string) (ShellResult, error) {
 	if err := g.requireTool(ToolRunShell); err != nil {
 		return ShellResult{}, err
@@ -354,10 +416,13 @@ func (g *Gateway) RunShell(ctx context.Context, argv []string) (ShellResult, err
 	if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
 		return ShellResult{}, fmt.Errorf("%w: empty argv", ErrCommandNotAllowed)
 	}
+	p := g.currentPolicy()
 	bin := filepath.Base(argv[0])
+	normBin := strings.TrimSuffix(strings.ToLower(bin), ".exe")
 	allowed := false
-	for _, item := range g.policy.AllowedCommands {
-		if bin == item {
+	for _, item := range p.AllowedCommands {
+		normItem := strings.TrimSuffix(strings.ToLower(filepath.Base(item)), ".exe")
+		if bin == item || (normBin != "" && normBin == normItem) {
 			allowed = true
 			break
 		}
@@ -367,41 +432,27 @@ func (g *Gateway) RunShell(ctx context.Context, argv []string) (ShellResult, err
 		return ShellResult{}, fmt.Errorf("%w: %s", ErrCommandNotAllowed, bin)
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, g.policy.CommandTimeout)
-	defer cancel()
-
-	started := time.Now()
-	cmd := exec.CommandContext(runCtx, argv[0], argv[1:]...)
-	cmd.Dir = g.root
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-
-	err := cmd.Run()
-	elapsed := time.Since(started).Milliseconds()
-	exitCode := 0
-	timedOut := errors.Is(runCtx.Err(), context.DeadlineExceeded)
+	execRes, err := g.Executor().Exec(ctx, contracts.ExecRequest{
+		Argv:          argv,
+		BuildCacheDir: p.BuildCacheDir,
+		Timeout:       p.CommandTimeout,
+	})
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			exitCode = exitErr.ExitCode()
-		} else {
-			exitCode = -1
-		}
+		return ShellResult{}, err
 	}
 	res := ShellResult{
-		Argv:       argv,
-		ExitCode:   exitCode,
-		Stdout:     stdout.String(),
-		Stderr:     stderr.String(),
-		TimedOut:   timedOut,
-		DurationMS: elapsed,
+		Argv:       execRes.Argv,
+		ExitCode:   execRes.ExitCode,
+		Stdout:     execRes.Stdout,
+		Stderr:     execRes.Stderr,
+		TimedOut:   execRes.TimedOut,
+		DurationMS: execRes.DurationMS,
 	}
 	g.recordEvent("aci_run_shell", map[string]any{
 		"bin":         bin,
-		"exit_code":   exitCode,
-		"timed_out":   timedOut,
-		"duration_ms": elapsed,
+		"exit_code":   res.ExitCode,
+		"timed_out":   res.TimedOut,
+		"duration_ms": res.DurationMS,
 	})
 	return res, nil
 }

@@ -98,3 +98,43 @@ func TestACIDisabledToolInReadOnlyStage(t *testing.T) {
 		t.Fatalf("expected ErrToolNotAllowed in read-only stage, got %v", err)
 	}
 }
+
+func TestACIStatelessGoVetDiagnosticAndIsolatedBuildCache(t *testing.T) {
+	ws := t.TempDir()
+	cacheDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ws, "go.mod"), []byte("module example.com/vetfixture\n\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ws, "main.go"), []byte("package main\n\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Printf(\"%d\\n\", 42)\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	execBackend, err := NewLocalWorkspaceExecutor(ws, cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw, err := NewGatewayWithExecutor(Policy{
+		WorkspaceRoot:   ws,
+		BuildCacheDir:   cacheDir,
+		RunID:           "run-aci-vet",
+		AllowedTools:    map[string]bool{ToolApplyEdit: true, ToolRunShell: true},
+		OwnedPaths:      []string{"main.go"},
+		AllowedCommands: []string{"go"},
+		CommandTimeout:  10 * time.Second,
+	}, execBackend, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Inject a printf format mismatch that parses syntactically (`go/parser` OK) but fails stateless `go vet`.
+	ed, err := gw.ApplyEdit("main.go", `fmt.Printf("%d\n", 42)`, `fmt.Printf("%d\n", "not-an-int")`)
+	if err != nil {
+		t.Fatalf("ApplyEdit failed: %v", err)
+	}
+	if len(ed.Diagnostics) == 0 || ed.Diagnostics[0].Source != "go-vet" {
+		t.Fatalf("expected stateless go-vet diagnostic, got %+v", ed.Diagnostics)
+	}
+	if _, statErr := os.Stat(filepath.Join(cacheDir, "gocache")); statErr != nil {
+		t.Fatalf("expected isolated gocache directory populated, got %v", statErr)
+	}
+}

@@ -3,6 +3,7 @@ package stopgates
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -29,16 +30,16 @@ type Violation struct {
 
 // Config configures thresholds and owned paths for the 3 hard stop gates.
 type Config struct {
-	OwnedPaths            []string
-	MaxUnverifiedLines    int
-	AllowTestModifications bool
+	OwnedPaths             []string `json:"owned_paths"`
+	MaxUnverifiedLines     int      `json:"max_unverified_lines"`
+	AllowTestModifications bool     `json:"allow_test_modifications"`
 }
 
 // FileChange captures a proposed or observed diff on a single relative path.
 type FileChange struct {
-	Path        string
-	AddedText   string
-	RemovedText string
+	Path        string `json:"path"`
+	AddedText   string `json:"added_text"`
+	RemovedText string `json:"removed_text"`
 }
 
 var (
@@ -176,13 +177,25 @@ type ResetReceipt struct {
 	DistilledSummary []string `json:"distilled_summary"`
 }
 
-// ExecuteHardReset runs `git reset --hard <baseRef>` and `git clean -fd`, logs the reset event,
-// clears consecutive failure count, and preserves cumulative budget untouched.
+// ExecuteHardReset runs `git reset --hard <baseRef>` and `git clean -fdx` (preserving read-only dependency
+// cache directories), logs the reset event, clears consecutive failure count, and preserves cumulative budget untouched.
 func (r *ResetTracker) ExecuteHardReset(ctx context.Context, repoDir, baseRef, runID string, st store.Store) (ResetReceipt, error) {
 	if baseRef == "" {
 		baseRef = "HEAD"
 	}
-	for _, args := range [][]string{{"reset", "--hard", baseRef}, {"clean", "-fd"}} {
+	cleanArgs := []string{
+		"-c", "core.autocrlf=false",
+		"clean", "-fdx",
+		"-e", ".venv",
+		"-e", "node_modules",
+		"-e", "vendor",
+		"-e", ".cache",
+		"-e", ".ar-cache",
+	}
+	for _, args := range [][]string{
+		{"-c", "core.autocrlf=false", "reset", "--hard", baseRef},
+		cleanArgs,
+	} {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = repoDir
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -205,4 +218,98 @@ func (r *ResetTracker) ExecuteHardReset(ctx context.Context, repoDir, baseRef, r
 		})
 	}
 	return receipt, nil
+}
+
+// InspectWorkspaceChanges collects staged, unstaged, and untracked file mutations against baseRef
+// so Evaluate can audit a live Git worktree before patch export.
+func InspectWorkspaceChanges(ctx context.Context, repoDir, baseRef string) ([]FileChange, error) {
+	if baseRef == "" {
+		baseRef = "HEAD"
+	}
+	diffCmd := exec.CommandContext(ctx, "git", "-c", "core.autocrlf=false", "diff", "--no-color", "-U0", baseRef, "--")
+	diffCmd.Dir = repoDir
+	diffOut, err := diffCmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git diff %s failed: %w (%s)", baseRef, err, string(diffOut))
+	}
+
+	byPath := make(map[string]*FileChange)
+	var order []string
+	ensure := func(p string) *FileChange {
+		slash := filepath.ToSlash(filepath.Clean(p))
+		if existing, ok := byPath[slash]; ok {
+			return existing
+		}
+		ch := &FileChange{Path: slash}
+		byPath[slash] = ch
+		order = append(order, slash)
+		return ch
+	}
+
+	var cur *FileChange
+	for _, line := range strings.Split(strings.ReplaceAll(string(diffOut), "\r\n", "\n"), "\n") {
+		switch {
+		case strings.HasPrefix(line, "+++ b/"):
+			cur = ensure(strings.TrimPrefix(line, "+++ b/"))
+		case strings.HasPrefix(line, "--- a/"):
+			p := strings.TrimPrefix(line, "--- a/")
+			if p != "/dev/null" {
+				cur = ensure(p)
+			}
+		case strings.HasPrefix(line, "+") && !strings.HasPrefix(line, "+++"):
+			if cur != nil {
+				cur.AddedText += line[1:] + "\n"
+			}
+		case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---"):
+			if cur != nil {
+				cur.RemovedText += line[1:] + "\n"
+			}
+		}
+	}
+
+	untrackedCmd := exec.CommandContext(ctx, "git", "-c", "core.autocrlf=false", "ls-files", "--others", "--exclude-standard")
+	untrackedCmd.Dir = repoDir
+	untrackedOut, err := untrackedCmd.CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files failed: %w (%s)", err, string(untrackedOut))
+	}
+	for _, rel := range strings.Split(strings.ReplaceAll(string(untrackedOut), "\r\n", "\n"), "\n") {
+		rel = strings.TrimSpace(rel)
+		if rel == "" {
+			continue
+		}
+		slashRel := filepath.ToSlash(rel)
+		if isIgnoredCacheArtifact(slashRel) {
+			continue
+		}
+		ch := ensure(rel)
+		if raw, readErr := os.ReadFile(filepath.Join(repoDir, filepath.FromSlash(rel))); readErr == nil {
+			ch.AddedText += string(raw)
+		}
+	}
+
+	out := make([]FileChange, 0, len(order))
+	for _, k := range order {
+		out = append(out, *byPath[k])
+	}
+	return out, nil
+}
+
+func isIgnoredCacheArtifact(slashRel string) bool {
+	if strings.Contains(slashRel, "__pycache__/") || strings.HasSuffix(slashRel, ".pyc") {
+		return true
+	}
+	for _, prefix := range []string{
+		".pytest_cache/",
+		".venv/",
+		"node_modules/",
+		"vendor/",
+		".cache/",
+		".ar-cache/",
+	} {
+		if strings.HasPrefix(slashRel, prefix) {
+			return true
+		}
+	}
+	return false
 }

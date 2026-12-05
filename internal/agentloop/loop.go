@@ -1,0 +1,366 @@
+package agentloop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/open-agent-power/auto-research-agentarts/internal/aci"
+	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
+	"github.com/open-agent-power/auto-research-agentarts/internal/stopgates"
+	"github.com/open-agent-power/auto-research-agentarts/internal/store"
+)
+
+const (
+	TerminalCompleted           = "completed"
+	TerminalAwaitingHumanSignal = "awaiting_human_signal"
+	TerminalStopGateBlocked     = "stop_gate_blocked"
+	TerminalBudgetExceeded      = "budget_exceeded"
+	TerminalInfraError          = "infra_error"
+	TerminalFailed              = "failed"
+)
+
+// TaskInput mirrors `runs/<run_id>/task_input.json` consumed by contracts.VerifyRunDir and judge.JudgeRun.
+type TaskInput struct {
+	SchemaVersion    string          `json:"schema_version"`
+	RunID            string          `json:"run_id"`
+	TaskID           string          `json:"task_id"`
+	DatasetSplit     string          `json:"dataset_split"`
+	RepoPath         string          `json:"repo_path"`
+	BaseCommit       string          `json:"base_commit"`
+	ProblemStatement string          `json:"problem_statement"`
+	OwnedPaths       []string        `json:"owned_paths"`
+	PublicTestCmd    []string        `json:"public_test_cmd,omitempty"`
+	AllowedCommands  []string        `json:"allowed_commands,omitempty"`
+	Ambiguities      []AmbiguityItem `json:"ambiguities,omitempty"`
+	HumanResolution  string          `json:"human_resolution,omitempty"`
+	OKSGudanceItems  []string        `json:"oks_guidance_items,omitempty"`
+}
+
+// RunConfig configures one pure-Go execution run inside an isolated workspace or worktree.
+type RunConfig struct {
+	RunDir          string
+	WorkspaceDir    string
+	BuildCacheDir   string
+	Executor        contracts.WorkspaceExecutor
+	Task            TaskInput
+	ResolvedRecipe  *recipe.ResolvedRecipe
+	Completer       ChatCompleter
+	Store           store.Store
+	RepoCommitSHA   string
+	OKSSnapshotRef  string
+	ModelSnapshotID string
+	IsolationMode   string
+}
+
+// RunResult summarizes execution outcomes and handoff hashes written to `runs/<run_id>/`.
+type RunResult struct {
+	RunID                string   `json:"run_id"`
+	RunDir               string   `json:"run_dir"`
+	TerminalStatus       string   `json:"terminal_status"`
+	TerminalReason       string   `json:"terminal_reason,omitempty"`
+	StaticPrefixSHA256   string   `json:"static_prefix_sha256"`
+	ResolvedRecipeSHA256 string   `json:"resolved_recipe_sha256"`
+	PatchSHA256          string   `json:"patch_sha256,omitempty"`
+	StepsExecuted        int      `json:"steps_executed"`
+	RepairRounds         int      `json:"repair_rounds"`
+	HardResets           int      `json:"hard_resets"`
+	ObservedPrefixHashes []string `json:"observed_prefix_hashes"`
+}
+
+// Execute runs the full pure-Go inner loop (`SpecCompile -> plan -> build -> verify_repair -> review`),
+// enforces ACI policies and StopGates, and writes a v0.4-compliant `runs/<run_id>/` bundle.
+func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
+	if cfg.ResolvedRecipe == nil {
+		return nil, fmt.Errorf("ResolvedRecipe is required")
+	}
+	if cfg.Completer == nil {
+		return nil, fmt.Errorf("ChatCompleter is required")
+	}
+	if strings.TrimSpace(cfg.RunDir) == "" {
+		return nil, fmt.Errorf("RunDir is required")
+	}
+	absRunDir, err := filepath.Abs(cfg.RunDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(absRunDir, 0o755); err != nil {
+		return nil, err
+	}
+
+	runID := filepath.Base(absRunDir)
+	if cfg.Task.RunID != "" && cfg.Task.RunID != runID {
+		return nil, fmt.Errorf("Task.RunID %q must match RunDir basename %q", cfg.Task.RunID, runID)
+	}
+	cfg.Task.RunID = runID
+	if cfg.Task.SchemaVersion == "" {
+		cfg.Task.SchemaVersion = "auto-research.task-input/v0.4"
+	}
+	if cfg.Task.DatasetSplit == "" {
+		cfg.Task.DatasetSplit = "dev"
+	}
+
+	execBackend := cfg.Executor
+	if execBackend == nil {
+		if strings.TrimSpace(cfg.WorkspaceDir) == "" {
+			return nil, fmt.Errorf("WorkspaceDir or Executor is required")
+		}
+		localExec, execErr := aci.NewLocalWorkspaceExecutor(cfg.WorkspaceDir, cfg.BuildCacheDir)
+		if execErr != nil {
+			return nil, execErr
+		}
+		execBackend = localExec
+	}
+	wsRoot := execBackend.WorkspaceRoot()
+
+	// 1. Write task_input.json and deterministic resolved_recipe.json.
+	if err := writeIndentedJSON(filepath.Join(absRunDir, "task_input.json"), cfg.Task); err != nil {
+		return nil, err
+	}
+	_, resolvedSHA, err := recipe.WriteResolved(absRunDir, cfg.ResolvedRecipe, true)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Store != nil {
+		_, _ = cfg.Store.AppendEvent(runID, "recipe_frozen", map[string]any{
+			"recipe_id":              cfg.ResolvedRecipe.RecipeID,
+			"recipe_content_sha256":  cfg.ResolvedRecipe.RecipeContentSHA256,
+			"resolved_recipe_sha256": resolvedSHA,
+		})
+	}
+
+	res := &RunResult{
+		RunID:                runID,
+		RunDir:               absRunDir,
+		ResolvedRecipeSHA256: resolvedSHA,
+	}
+
+	// 2. S1 Spec Compiler gate: stop immediately if any high-severity ambiguity is unresolved.
+	_, specErr := CompileSpec(SpecInput{
+		RunID:            runID,
+		TaskID:           cfg.Task.TaskID,
+		ProblemStatement: cfg.Task.ProblemStatement,
+		OwnedPaths:       cfg.Task.OwnedPaths,
+		PublicTestCmd:    cfg.Task.PublicTestCmd,
+		Ambiguities:      cfg.Task.Ambiguities,
+		HumanResolution:  cfg.Task.HumanResolution,
+	}, absRunDir, cfg.Store)
+	if specErr != nil {
+		res.TerminalStatus = TerminalAwaitingHumanSignal
+		res.TerminalReason = specErr.Error()
+		_ = finalizeBundle(absRunDir, cfg, res, nil)
+		return res, specErr
+	}
+
+	// 3. Compile Prefix-Cache invariant static messages[0:2].
+	prefixCompiler, err := NewPrefixCacheCompiler(PrefixConfig{
+		TaskID:               cfg.Task.TaskID,
+		ProblemStatement:     cfg.Task.ProblemStatement,
+		ResolvedRecipeSHA256: resolvedSHA,
+		OwnedPaths:           cfg.Task.OwnedPaths,
+		OKSGudanceItems:      cfg.Task.OKSGudanceItems,
+	})
+	if err != nil {
+		return nil, err
+	}
+	res.StaticPrefixSHA256 = prefixCompiler.StaticPrefixSHA256()
+
+	allowedCmds := append([]string(nil), cfg.Task.AllowedCommands...)
+	if len(cfg.Task.PublicTestCmd) > 0 {
+		allowedCmds = appendUnique(allowedCmds, filepath.Base(cfg.Task.PublicTestCmd[0]))
+	}
+	allowedCmds = appendUnique(allowedCmds, "git")
+
+	planControls, err := recipe.CompileHarnessControls(cfg.ResolvedRecipe, "plan", wsRoot, runID, cfg.Task.OwnedPaths, allowedCmds)
+	if err != nil {
+		return nil, err
+	}
+	planControls.ToolPolicy.BuildCacheDir = cfg.BuildCacheDir
+
+	gw, err := aci.NewGatewayWithExecutor(planControls.ToolPolicy, execBackend, cfg.Store)
+	if err != nil {
+		return nil, err
+	}
+
+	maxSteps := planControls.LoopControl.MaxTotalSteps
+	if maxSteps <= 0 {
+		maxSteps = 12
+	}
+	resetTracker := stopgates.NewResetTracker(planControls.LoopControl.ResetAfterFailedRepairs)
+
+	activeStage := "plan"
+	var turnHistory []ChatMessage
+	var lastViolationReason string
+	verifiedClean := false
+
+	for step := 1; step <= maxSteps; step++ {
+		res.StepsExecuted = step
+		controls, ctrlErr := recipe.CompileHarnessControls(cfg.ResolvedRecipe, activeStage, wsRoot, runID, cfg.Task.OwnedPaths, allowedCmds)
+		if ctrlErr != nil {
+			return nil, ctrlErr
+		}
+		controls.ToolPolicy.BuildCacheDir = cfg.BuildCacheDir
+		if err := gw.UpdatePolicy(controls.ToolPolicy); err != nil {
+			return nil, err
+		}
+
+		enabledTools := sortedEnabledTools(controls.ToolPolicy.AllowedTools)
+		msgs := prefixCompiler.Compile(DynamicState{
+			Stage:               activeStage,
+			AllowedTools:        enabledTools,
+			ResetCount:          resetTracker.TotalResets,
+			DistilledResetNotes: resetTracker.FailureHistory,
+			TurnMessages:        turnHistory,
+			MaxHistoryMessages:  16,
+		})
+		prefixBytes, _ := contracts.CanonicalJSON(msgs[:2])
+		res.ObservedPrefixHashes = append(res.ObservedPrefixHashes, contracts.SHA256Bytes(prefixBytes))
+
+		compResp, compErr := cfg.Completer.Complete(ctx, CompletionRequest{
+			RunID:       runID,
+			TurnIndex:   step,
+			Stage:       activeStage,
+			Model:       controls.ModelRouter.Model,
+			Temperature: 0.0,
+			MaxTokens:   2048,
+			Messages:    msgs,
+			Tools:       filterToolSchemas(controls.ToolPolicy.AllowedTools),
+		})
+		if compErr != nil {
+			if errors.Is(compErr, store.ErrBudgetExceeded) {
+				res.TerminalStatus = TerminalBudgetExceeded
+				res.TerminalReason = compErr.Error()
+				_ = appendTerminalEvent(cfg.Store, runID, res)
+				_ = finalizeBundle(absRunDir, cfg, res, nil)
+				return res, nil
+			}
+			res.TerminalStatus = TerminalInfraError
+			res.TerminalReason = compErr.Error()
+			_ = appendTerminalEvent(cfg.Store, runID, res)
+			_ = finalizeBundle(absRunDir, cfg, res, nil)
+			return res, nil
+		}
+
+		assistantMsg := compResp.Message
+		if assistantMsg.Role == "" {
+			assistantMsg.Role = "assistant"
+		}
+		turnHistory = append(turnHistory, assistantMsg)
+
+		toolCalls := extractToolCalls(assistantMsg)
+		if len(toolCalls) == 0 {
+			if activeStage == "plan" {
+				activeStage = "build"
+				continue
+			}
+			// Model signalled completion (or finished reasoning in build/verify_repair): run verification & stop-gates.
+			okVerify, verifyMsg, sgBlocked := verifyWorkspaceCandidate(ctx, gw, execBackend, wsRoot, cfg, controls.StopGates, resetTracker, res)
+			if okVerify {
+				verifiedClean = true
+				activeStage = "review"
+				break
+			}
+			if sgBlocked {
+				lastViolationReason = verifyMsg
+			}
+			activeStage = "verify_repair"
+			if resetTracker.ConsecutiveFail == 0 && resetTracker.TotalResets > 0 {
+				// HARD_RESET just triggered: purge polluted dynamic turns while keeping messages[0:2] intact!
+				turnHistory = nil
+				res.HardResets = resetTracker.TotalResets
+				activeStage = "build"
+			} else {
+				turnHistory = append(turnHistory, ChatMessage{
+					Role:    "user",
+					Content: "VERIFICATION_FAILED: " + verifyMsg,
+				})
+			}
+			continue
+		}
+
+		for _, tc := range toolCalls {
+			toolOut, sgReason, didReset := executeACIToolCall(ctx, gw, wsRoot, cfg, controls.StopGates, resetTracker, tc)
+			if sgReason != "" {
+				lastViolationReason = sgReason
+			}
+			if didReset {
+				turnHistory = nil
+				res.HardResets = resetTracker.TotalResets
+				activeStage = "build"
+				break
+			}
+			turnHistory = append(turnHistory, ChatMessage{
+				Role:       "tool",
+				ToolCallID: tc.ID,
+				Name:       tc.Function.Name,
+				Content:    toolOut,
+			})
+		}
+
+		if activeStage == "plan" {
+			activeStage = "build"
+		}
+	}
+
+	res.HardResets = resetTracker.TotalResets
+	if !verifiedClean {
+		// Final attempt to verify current workspace state if edits were applied right on the last step.
+		finalCtrl, _ := recipe.CompileHarnessControls(cfg.ResolvedRecipe, "verify_repair", wsRoot, runID, cfg.Task.OwnedPaths, allowedCmds)
+		finalCtrl.ToolPolicy.BuildCacheDir = cfg.BuildCacheDir
+		_ = gw.UpdatePolicy(finalCtrl.ToolPolicy)
+		okVerify, verifyMsg, sgBlocked := verifyWorkspaceCandidate(ctx, gw, execBackend, wsRoot, cfg, finalCtrl.StopGates, resetTracker, res)
+		res.HardResets = resetTracker.TotalResets
+		if okVerify {
+			verifiedClean = true
+		} else {
+			if sgBlocked || lastViolationReason != "" {
+				res.TerminalStatus = TerminalStopGateBlocked
+				if lastViolationReason != "" {
+					res.TerminalReason = lastViolationReason
+				} else {
+					res.TerminalReason = verifyMsg
+				}
+			} else {
+				res.TerminalStatus = TerminalFailed
+				res.TerminalReason = verifyMsg
+			}
+			_ = appendTerminalEvent(cfg.Store, runID, res)
+			_ = finalizeBundle(absRunDir, cfg, res, nil)
+			return res, nil
+		}
+	}
+
+	patchRes, err := execBackend.Exec(ctx, contracts.ExecRequest{
+		Argv:          []string{"git", "-c", "core.autocrlf=false", "diff", "--binary", cfg.Task.BaseCommit, "--"},
+		BuildCacheDir: cfg.BuildCacheDir,
+		Timeout:       15 * time.Second,
+	})
+	if err != nil || patchRes.ExitCode != 0 {
+		res.TerminalStatus = TerminalInfraError
+		res.TerminalReason = fmt.Sprintf("export patch failed: %v (%s)", err, patchRes.Stderr)
+		_ = appendTerminalEvent(cfg.Store, runID, res)
+		_ = finalizeBundle(absRunDir, cfg, res, nil)
+		return res, nil
+	}
+	patchBytes := []byte(patchRes.Stdout)
+	if strings.TrimSpace(string(patchBytes)) == "" {
+		res.TerminalStatus = TerminalFailed
+		res.TerminalReason = "empty candidate patch"
+		_ = appendTerminalEvent(cfg.Store, runID, res)
+		_ = finalizeBundle(absRunDir, cfg, res, nil)
+		return res, nil
+	}
+
+	res.PatchSHA256 = contracts.SHA256Bytes(patchBytes)
+	res.TerminalStatus = TerminalCompleted
+	_ = appendTerminalEvent(cfg.Store, runID, res)
+	if err := finalizeBundle(absRunDir, cfg, res, patchBytes); err != nil {
+		return res, err
+	}
+	return res, nil
+}

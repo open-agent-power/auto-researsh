@@ -1,0 +1,217 @@
+// Package agentloop implements the pure Go inner execution loop (`scheduler -> agentloop -> stopgates -> aci -> store`),
+// eliminating high-frequency Go <-> Python cross-process glue while maximizing vLLM/Gemini Prefix Cache hits.
+package agentloop
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/open-agent-power/auto-research-agentarts/internal/aci"
+	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+)
+
+// ToolFunctionCall encodes a single OpenAI-compatible function call name and JSON arguments string.
+type ToolFunctionCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// ToolCall represents an OpenAI-compatible assistant tool call.
+type ToolCall struct {
+	ID       string           `json:"id"`
+	Type     string           `json:"type"`
+	Function ToolFunctionCall `json:"function"`
+}
+
+// ChatMessage represents a single message in an OpenAI-compatible chat completion sequence.
+type ChatMessage struct {
+	Role       string     `json:"role"`
+	Content    string     `json:"content,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Name       string     `json:"name,omitempty"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+}
+
+// PrefixConfig defines the immutable static context compiled once at run start.
+type PrefixConfig struct {
+	TaskID               string
+	ProblemStatement     string
+	ResolvedRecipeSHA256 string
+	OwnedPaths           []string
+	OKSGudanceItems      []string // Non-parametric AWM/ExpeL/SIM distilled guidance (no raw code diffs)
+	RepoMapSummary       string
+}
+
+// DynamicState carries mutable stage, reset summary, and turn history appended strictly after messages[0:2].
+type DynamicState struct {
+	Stage                string
+	AllowedTools         []string
+	ResetCount           int
+	DistilledResetNotes  []string
+	TurnMessages         []ChatMessage
+	MaxHistoryMessages   int
+}
+
+// PrefixCacheCompiler guarantees that `messages[0:2]` remain byte-for-byte identical across all stages,
+// tool turns, and HARD_RESET cycles so vLLM Automatic Prefix Caching and Gemini Context Caching stay hot.
+type PrefixCacheCompiler struct {
+	staticMessages []ChatMessage
+	prefixSHA256   string
+}
+
+// NewPrefixCacheCompiler freezes messages[0] (system contract + ACI tool schemas) and messages[1]
+// (task problem + frozen recipe digest + non-parametric OKS/SIM snapshot).
+func NewPrefixCacheCompiler(cfg PrefixConfig) (*PrefixCacheCompiler, error) {
+	toolDefs, err := contracts.CanonicalJSON(FrozenACIToolDefinitions())
+	if err != nil {
+		return nil, err
+	}
+	sysPrompt := strings.Join([]string{
+		"You are the Auto-Research SWE Execution Loop operating inside a bounded WorkspaceExecutor.",
+		"Hard rules:",
+		"1. Modify ONLY files inside owned_paths; never weaken, skip, or delete test assertions.",
+		"2. Keep unverified diffs minimal and run allowlisted verification commands before finishing.",
+		"3. Respond either with an OpenAI tool_call or with `{\"done\": true, \"summary\": \"...\"}` once verified.",
+		"Frozen ACI Tool Schemas: " + string(toolDefs),
+	}, "\n")
+
+	owned := append([]string(nil), cfg.OwnedPaths...)
+	sort.Strings(owned)
+	guidance := append([]string(nil), cfg.OKSGudanceItems...)
+	sort.Strings(guidance)
+
+	taskPayload := map[string]any{
+		"task_id":                cfg.TaskID,
+		"problem_statement":      strings.TrimSpace(cfg.ProblemStatement),
+		"resolved_recipe_sha256": cfg.ResolvedRecipeSHA256,
+		"owned_paths":            owned,
+		"oks_sim_guidance":       guidance,
+		"repo_map_summary":       strings.TrimSpace(cfg.RepoMapSummary),
+	}
+	taskBytes, err := contracts.CanonicalJSON(taskPayload)
+	if err != nil {
+		return nil, err
+	}
+
+	staticMsgs := []ChatMessage{
+		{Role: "system", Content: sysPrompt},
+		{Role: "user", Content: "FROZEN_TASK_CONTEXT:\n" + string(taskBytes)},
+	}
+	rawPrefix, err := contracts.CanonicalJSON(staticMsgs)
+	if err != nil {
+		return nil, err
+	}
+	return &PrefixCacheCompiler{
+		staticMessages: staticMsgs,
+		prefixSHA256:   contracts.SHA256Bytes(rawPrefix),
+	}, nil
+}
+
+// StaticPrefixSHA256 returns the deterministic SHA-256 of `messages[0:2]`.
+func (c *PrefixCacheCompiler) StaticPrefixSHA256() string {
+	return c.prefixSHA256
+}
+
+// Compile produces a full OpenAI message slice whose first two elements are always byte-identical
+// to the initial frozen prefix, followed by current stage directives and bounded dynamic history.
+func (c *PrefixCacheCompiler) Compile(dyn DynamicState) []ChatMessage {
+	tools := append([]string(nil), dyn.AllowedTools...)
+	sort.Strings(tools)
+
+	var header strings.Builder
+	fmt.Fprintf(&header, "ACTIVE_STAGE=%s | ALLOWED_TOOLS=%s | RESET_COUNT=%d",
+		dyn.Stage, strings.Join(tools, ","), dyn.ResetCount)
+	if len(dyn.DistilledResetNotes) > 0 {
+		header.WriteString("\nDISTILLED_PRIOR_FAILURES (do not repeat):\n")
+		for i, note := range dyn.DistilledResetNotes {
+			fmt.Fprintf(&header, "- [%d] %s\n", i+1, strings.TrimSpace(note))
+		}
+	}
+
+	history := dyn.TurnMessages
+	maxHist := dyn.MaxHistoryMessages
+	if maxHist > 0 && len(history) > maxHist {
+		history = history[len(history)-maxHist:]
+	}
+
+	out := make([]ChatMessage, 0, 3+len(history))
+	out = append(out, c.staticMessages[0], c.staticMessages[1])
+	out = append(out, ChatMessage{
+		Role:    "user",
+		Content: header.String(),
+	})
+	out = append(out, history...)
+	return out
+}
+
+// FrozenACIToolDefinitions returns the canonical OpenAI function-calling schema list for the 4 ACI primitives.
+func FrozenACIToolDefinitions() []map[string]any {
+	return []map[string]any{
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        aci.ToolReadFile,
+				"description": "Read a 1-indexed inclusive line window from a workspace file.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"path":       map[string]any{"type": "string"},
+						"start_line": map[string]any{"type": "integer"},
+						"end_line":   map[string]any{"type": "integer"},
+					},
+					"required": []string{"path"},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        aci.ToolSearchCode,
+				"description": "Search workspace source files by regular expression.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"pattern":     map[string]any{"type": "string"},
+						"sub_path":    map[string]any{"type": "string"},
+						"max_matches": map[string]any{"type": "integer"},
+					},
+					"required": []string{"pattern"},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        aci.ToolApplyEdit,
+				"description": "Replace a unique exact text block inside an owned_paths file and return stateless CLI diagnostics.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"path":        map[string]any{"type": "string"},
+						"target":      map[string]any{"type": "string"},
+						"replacement": map[string]any{"type": "string"},
+					},
+					"required": []string{"path", "target", "replacement"},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        aci.ToolRunShell,
+				"description": "Execute an allowlisted argv command inside the workspace without shell expansion.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"argv": map[string]any{
+							"type":  "array",
+							"items": map[string]any{"type": "string"},
+						},
+					},
+					"required": []string{"argv"},
+				},
+			},
+		},
+	}
+}

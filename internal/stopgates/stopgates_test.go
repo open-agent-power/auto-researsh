@@ -63,7 +63,8 @@ func TestHardResetRestoresWorkspaceAndPreservesBudget(t *testing.T) {
 	repo := t.TempDir()
 	runGit := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
+		fullArgs := append([]string{"-c", "core.autocrlf=false"}, args...)
+		cmd := exec.Command("git", fullArgs...)
 		cmd.Dir = repo
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=test",
@@ -77,17 +78,32 @@ func TestHardResetRestoresWorkspaceAndPreservesBudget(t *testing.T) {
 	}
 
 	runGit("init")
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("build/\n*.out\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(repo, "app.txt"), []byte("clean\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	runGit("add", "app.txt")
+	runGit("add", ".gitignore", "app.txt")
 	runGit("commit", "-m", "init")
 
-	// Dirty the repo with modified tracked file + untracked file.
+	// Dirty the repo with modified tracked file + untracked file + gitignored build residue + preserved dependency cache.
 	if err := os.WriteFile(filepath.Join(repo, "app.txt"), []byte("corrupted\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "junk.tmp"), []byte("junk\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "build/stale.out"), []byte("compiled-artifact\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "vendor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "vendor/dep.txt"), []byte("cached-dep\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -124,7 +140,13 @@ func TestHardResetRestoresWorkspaceAndPreservesBudget(t *testing.T) {
 		t.Fatalf("expected app.txt restored to clean, got %q", string(got))
 	}
 	if _, err := os.Stat(filepath.Join(repo, "junk.tmp")); !os.IsNotExist(err) {
-		t.Fatalf("expected junk.tmp removed by git clean -fd")
+		t.Fatalf("expected junk.tmp removed by git clean -fdx")
+	}
+	if _, err := os.Stat(filepath.Join(repo, "build/stale.out")); !os.IsNotExist(err) {
+		t.Fatalf("expected gitignored build/stale.out removed by git clean -fdx")
+	}
+	if _, err := os.Stat(filepath.Join(repo, "vendor/dep.txt")); err != nil {
+		t.Fatalf("expected read-only cache vendor/dep.txt preserved across git clean -fdx, got %v", err)
 	}
 
 	// Verify cumulative budget was NOT reset!
