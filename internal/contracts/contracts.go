@@ -67,13 +67,17 @@ func CanonicalSHA256(v any) (string, error) {
 	return SHA256Bytes(b), nil
 }
 
+func stripUTF8BOM(data []byte) []byte {
+	return bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+}
+
 func readJSONMap(path string) (map[string]any, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
 	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if err := json.Unmarshal(stripUTF8BOM(raw), &out); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
 	}
 	return out, nil
@@ -201,9 +205,34 @@ func VerifyRunDir(runDir string) (*RunVerificationReport, error) {
 		add("I5_patch_sha256", false, fmt.Sprintf("stat solution.patch: %v", statErr))
 	} else {
 		actualPatchHash, errPH := SHA256File(patchPath)
-		expectedPatchHash := stringField(lineage, "patch_sha256")
-		ok := errPH == nil && expectedPatchHash != "" && actualPatchHash == expectedPatchHash
-		add("I5_patch_sha256", ok, fmt.Sprintf("file=%s lineage=%s", shortHash(actualPatchHash), shortHash(expectedPatchHash)))
+		if errPH != nil {
+			add("I5_patch_sha256", false, fmt.Sprintf("cannot hash solution.patch: %v", errPH))
+		} else {
+			expectedLineage := stringField(lineage, "patch_sha256")
+			tracePatchHash, traceFound, errTrace := findTraceField(filepath.Join(absDir, "trace.jsonl"), "patch_sha256")
+			ok := true
+			var notes []string
+			notes = append(notes, fmt.Sprintf("file=%s", shortHash(actualPatchHash)))
+			if expectedLineage != "" {
+				if expectedLineage != actualPatchHash {
+					ok = false
+				}
+				notes = append(notes, fmt.Sprintf("lineage=%s", shortHash(expectedLineage)))
+			}
+			if errTrace != nil && !errors.Is(errTrace, os.ErrNotExist) {
+				ok = false
+				notes = append(notes, fmt.Sprintf("trace_err=%v", errTrace))
+			} else if traceFound {
+				if tracePatchHash != actualPatchHash {
+					ok = false
+				}
+				notes = append(notes, fmt.Sprintf("trace=%s", shortHash(tracePatchHash)))
+			} else if expectedLineage == "" {
+				ok = false
+				notes = append(notes, "neither lineage_receipt nor trace.jsonl recorded patch_sha256")
+			}
+			add("I5_patch_sha256", ok, strings.Join(notes, " "))
+		}
 	}
 
 	return report, nil
@@ -218,8 +247,14 @@ func findTraceField(tracePath, key string) (string, bool, error) {
 
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	firstLine := true
 	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
+		rawLine := scanner.Bytes()
+		if firstLine {
+			rawLine = stripUTF8BOM(rawLine)
+			firstLine = false
+		}
+		line := strings.TrimSpace(string(rawLine))
 		if line == "" {
 			continue
 		}

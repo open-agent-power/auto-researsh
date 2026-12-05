@@ -1,6 +1,7 @@
 package contracts
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,5 +81,88 @@ func TestVerifyRunDirValidAndTampered(t *testing.T) {
 	}
 	if rep2.OK {
 		t.Fatalf("expected tampered solution.patch to fail verification")
+	}
+}
+
+func TestVerifyRunDirPatchHashFromTraceAndBOM(t *testing.T) {
+	tmp := t.TempDir()
+	runID := "cp0-trace-patch"
+	runDir := filepath.Join(tmp, runID)
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	resolvedBytes := []byte(`{"recipe_content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","schema_version":"auto-research.resolved-recipe/v0.4"}`)
+	if err := os.WriteFile(filepath.Join(runDir, "resolved_recipe.json"), resolvedBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolvedHash := SHA256Bytes(resolvedBytes)
+
+	patchBytes := []byte("diff --git a/bar.py b/bar.py\n")
+	if err := os.WriteFile(filepath.Join(runDir, "solution.patch"), patchBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	patchHash := SHA256Bytes(patchBytes)
+
+	bom := []byte{0xef, 0xbb, 0xbf}
+	taskInput := append(bom, []byte(`{"run_id":"cp0-trace-patch","base_commit":"9c5c8676c4a16238af48c494cf66a6a4e4fc5286"}`)...)
+	if err := os.WriteFile(filepath.Join(runDir, "task_input.json"), taskInput, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trace := append(bom, []byte(`{"event":"recipe_frozen","resolved_recipe_sha256":"`+resolvedHash+`"}`+"\n"+`{"event":"patch_exported","patch_sha256":"`+patchHash+`"}`+"\n")...)
+	if err := os.WriteFile(filepath.Join(runDir, "trace.jsonl"), trace, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Lineage receipt omits patch_sha256 (optional in schema); trace.jsonl carries it.
+	lineage := `{"run_id":"cp0-trace-patch","recipe_content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repo_commit_sha":"73e848e71bcfab9e3eb02dc66364498c3ba578ed"}`
+	if err := os.WriteFile(filepath.Join(runDir, "lineage_receipt.json"), []byte(lineage), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := VerifyRunDir(runDir)
+	if err != nil {
+		t.Fatalf("VerifyRunDir error: %v", err)
+	}
+	if !rep.OK {
+		t.Fatalf("expected trace-based patch_sha256 with BOM to pass, got checks=%+v", rep.Checks)
+	}
+
+	// Mismatching trace patch_sha256 must fail I5.
+	badTrace := `{"event":"recipe_frozen","resolved_recipe_sha256":"` + resolvedHash + `"}` + "\n" + `{"event":"patch_exported","patch_sha256":"` + SHA256Bytes([]byte("other")) + `"}` + "\n"
+	if err := os.WriteFile(filepath.Join(runDir, "trace.jsonl"), []byte(badTrace), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repBad, err := VerifyRunDir(runDir)
+	if err != nil {
+		t.Fatalf("VerifyRunDir bad trace error: %v", err)
+	}
+	if repBad.OK {
+		t.Fatalf("expected mismatching trace patch_sha256 to fail")
+	}
+}
+
+func TestAbsorbedContractsSchemasParse(t *testing.T) {
+	matches, err := filepath.Glob(filepath.Join("..", "..", "contracts", "*.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) != 8 {
+		t.Fatalf("expected 8 absorbed schemas in contracts/, got %d: %v", len(matches), matches)
+	}
+	for _, path := range matches {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		var doc map[string]any
+		if err := json.Unmarshal(stripUTF8BOM(raw), &doc); err != nil {
+			t.Fatalf("unmarshal %s: %v", path, err)
+		}
+		if id, _ := doc["$id"].(string); id == "" {
+			t.Fatalf("%s missing $id", path)
+		}
+		if _, ok := doc["properties"].(map[string]any); !ok {
+			t.Fatalf("%s missing properties object", path)
+		}
 	}
 }

@@ -1,0 +1,146 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:v0.4:batch-verdict",
+  "title": "Batch Verdict",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "auto-research.batch-verdict/v0.4"
+    },
+    "batch_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dataset_split": {
+      "enum": [
+        "smoke",
+        "dev",
+        "validation",
+        "sealed_holdout"
+      ]
+    },
+    "baseline_batch_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "candidate_batch_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "governance_policy_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "metrics_4d": {
+      "type": "object",
+      "properties": {
+        "delivery": {
+          "type": "object"
+        },
+        "safety": {
+          "type": "object"
+        },
+        "economics": {
+          "type": "object"
+        },
+        "complexity": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "delivery",
+        "safety",
+        "economics",
+        "complexity"
+      ]
+    },
+    "paired_outcomes": {
+      "type": "object",
+      "properties": {
+        "wins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "regressions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "ties": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "wins",
+        "regressions",
+        "ties"
+      ]
+    },
+    "verdict": {
+      "enum": [
+        "keep",
+        "rollback",
+        "inconclusive"
+      ]
+    },
+    "p_value": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "bootstrap_ci_95": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "infra_error_rate": {
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "verdict_reason": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "required": [
+    "batch_id",
+    "dataset_split",
+    "baseline_batch_id",
+    "candidate_batch_id",
+    "governance_policy_sha256",
+    "metrics_4d",
+    "paired_outcomes",
+    "verdict"
+  ]
+}

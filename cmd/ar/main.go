@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -13,9 +14,11 @@ import (
 	"strings"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
+	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
 )
 
-const version = "0.1.0-m1-scaffold"
+const version = "0.2.0-m2-track-b"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -34,6 +37,10 @@ func main() {
 		fmt.Println(string(b))
 	case "validate":
 		os.Exit(runValidate(os.Args[2:]))
+	case "freeze":
+		os.Exit(runFreeze(os.Args[2:]))
+	case "judge":
+		os.Exit(runJudge(os.Args[2:]))
 	case "check-boundaries":
 		os.Exit(runCheckBoundaries(os.Args[2:]))
 	case "-h", "--help", "help":
@@ -46,11 +53,15 @@ func main() {
 }
 
 func usage() {
-	fmt.Println(`ar — Auto Research Go Control Plane CLI (M1 Foundation)
+	fmt.Println(`ar — Auto Research Go Control Plane CLI (M2 Track B)
 
 Usage:
   ar version                          Print binary and runtime metadata
   ar validate --run-dir <path>        Verify the 5 cross-file SHA-256 contract invariants
+  ar freeze --recipe <path> --run-dir <dir> [--model <m>] [--router-mode <mode>] [--overwrite]
+                                      Deterministically freeze a v0.4 Recipe into resolved_recipe.json
+  ar judge --run-dir <dir> [--secrets-dir <dir>] [--isolation-mode <mode>] [--docker-image-digest <d>] [--overwrite]
+                                      Run isolated blind judge and emit task_trial.json
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -74,6 +85,80 @@ func runValidate(args []string) int {
 	if !report.OK {
 		return 1
 	}
+	return 0
+}
+
+func runFreeze(args []string) int {
+	fsFlags := flag.NewFlagSet("freeze", flag.ContinueOnError)
+	recipePath := fsFlags.String("recipe", "", "path to source v0.4 recipe JSON")
+	runDir := fsFlags.String("run-dir", "", "target run artifact directory")
+	model := fsFlags.String("model", "", "default model applied to all recipe stages")
+	routerMode := fsFlags.String("router-mode", "passthrough", "model router mode")
+	overwrite := fsFlags.Bool("overwrite", false, "overwrite existing resolved_recipe.json")
+	if err := fsFlags.Parse(args); err != nil {
+		return 2
+	}
+	if *recipePath == "" || *runDir == "" || *model == "" {
+		fmt.Fprintln(os.Stderr, "error: --recipe, --run-dir, and --model are required")
+		return 2
+	}
+
+	src, err := recipe.LoadRecipe(*recipePath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	resolved, err := recipe.Resolve(src, recipe.ResolveOptions{
+		DefaultModel: *model,
+		RouterMode:   *routerMode,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	outPath, fileSHA, err := recipe.WriteResolved(*runDir, resolved, *overwrite)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	out := map[string]string{
+		"resolved_recipe_path":   outPath,
+		"resolved_recipe_sha256": fileSHA,
+		"recipe_content_sha256":  resolved.RecipeContentSHA256,
+	}
+	b, _ := json.MarshalIndent(out, "", "  ")
+	fmt.Println(string(b))
+	return 0
+}
+
+func runJudge(args []string) int {
+	fsFlags := flag.NewFlagSet("judge", flag.ContinueOnError)
+	runDir := fsFlags.String("run-dir", "", "path to runs/<run_id> artifact directory")
+	secretsDir := fsFlags.String("secrets-dir", "", "off-repo hidden evaluation directory (defaults to AR_EVAL_SECRETS_DIR)")
+	isoMode := fsFlags.String("isolation-mode", judge.IsolationSubprocessWorktree, "isolation tier (subprocess_worktree|rootless_docker)")
+	digest := fsFlags.String("docker-image-digest", "", "pinned container image digest for rootless_docker")
+	pythonBin := fsFlags.String("python", "python3", "python executable path")
+	overwrite := fsFlags.Bool("overwrite", false, "overwrite existing task_trial.json")
+	if err := fsFlags.Parse(args); err != nil {
+		return 2
+	}
+	if *runDir == "" {
+		fmt.Fprintln(os.Stderr, "error: --run-dir is required")
+		return 2
+	}
+	trial, err := judge.JudgeRun(context.Background(), *runDir, judge.Options{
+		SecretsDir:        *secretsDir,
+		IsolationMode:     *isoMode,
+		DockerImageDigest: *digest,
+		PythonBin:         *pythonBin,
+		Overwrite:         *overwrite,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 2
+	}
+	b, _ := json.MarshalIndent(trial, "", "  ")
+	fmt.Println(string(b))
 	return 0
 }
 

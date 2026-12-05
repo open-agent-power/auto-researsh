@@ -1,0 +1,13 @@
+# Public task metadata.
+tasks:
+  - task_id: more_itertools_exactly_n_negative
+    domain: software-engineering
+    language: python
+    split: smoke
+    group_id: more_itertools
+    repo_url: https://github.com/more-itertools/more-itertools
+    base_commit: 9c5c8676c4a16238af48c494cf66a6a4e4fc5286
+    upstream_version: 10.8.0
+    upstream_source_sha256: f638ddf8a1a0d134181275fb5d58b086ead7c6a72429ad725c67503f13ba30bd
+    public_test_cmd: python -m unittest discover -s tests -q
+    prepare_script: scripts/prepare_first_repair.py

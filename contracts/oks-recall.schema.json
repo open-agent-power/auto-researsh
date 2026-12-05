@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:v0.4:oks-recall",
+  "title": "OKS Recall",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "auto-research.oks-recall/v0.4"
+    },
+    "run_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "stage": {
+      "type": "string",
+      "minLength": 1
+    },
+    "oks_snapshot_ref": {
+      "type": "string",
+      "pattern": "^(git:[a-f0-9]{40}|dir_sha256:[a-f0-9]{64})$"
+    },
+    "allow_private": {
+      "type": "boolean"
+    },
+    "recalled_items": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "explain_score_breakdown": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kb_private_snapshot_ref": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^(git:[a-f0-9]{40}|dir_sha256:[a-f0-9]{64})$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "run_id",
+    "stage",
+    "oks_snapshot_ref",
+    "allow_private",
+    "recalled_items"
+  ]
+}

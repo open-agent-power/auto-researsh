@@ -1,0 +1,759 @@
+// Package judge implements the physically isolated Tier-1 independent blind evaluator.
+// It verifies all 5 cross-file SHA-256 contract invariants before running regression
+// and off-repo hidden tests in a clean detached git checkout with stripped env.
+package judge
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+)
+
+const (
+	SchemaVersionTaskTrial = "auto-research.task-trial/v0.4"
+
+	StatusPassed           = "passed"
+	StatusFailed           = "failed"
+	StatusPatchApplyFailed = "patch_apply_failed"
+	StatusStopGateBlocked  = "stop_gate_blocked"
+	StatusBudgetExceeded   = "budget_exceeded"
+	StatusInfraError       = "infra_error"
+
+	IsolationSubprocessWorktree = "subprocess_worktree"
+	IsolationRootlessDocker     = "rootless_docker"
+)
+
+var (
+	ErrHandoffVerification     = errors.New("run handoff verification failed")
+	ErrSilentDowngradeForbidden = errors.New("refusing silent isolation downgrade from rootless_docker")
+	ErrTrialExists             = errors.New("task_trial.json already exists")
+)
+
+var validSplits = map[string]bool{
+	"smoke":          true,
+	"dev":            true,
+	"validation":     true,
+	"sealed_holdout": true,
+}
+
+// Options configures an independent JudgeRun invocation.
+type Options struct {
+	SecretsDir        string
+	IsolationMode     string
+	DockerImageDigest string
+	HiddenTestCmd     []string
+	PythonBin         string
+	Timeout           time.Duration
+	Overwrite         bool
+}
+
+// TokenUsage captures prompt and completion token totals extracted from trace events.
+type TokenUsage struct {
+	Prompt     int `json:"prompt"`
+	Completion int `json:"completion"`
+}
+
+// TaskTrial mirrors contracts/task-trial.schema.json.
+type TaskTrial struct {
+	SchemaVersion         string     `json:"schema_version"`
+	TrialID               string     `json:"trial_id"`
+	RunID                 string     `json:"run_id"`
+	TaskID                string     `json:"task_id"`
+	DatasetSplit          string     `json:"dataset_split"`
+	RecipeID              string     `json:"recipe_id"`
+	RecipeContentSHA256   string     `json:"recipe_content_sha256"`
+	Status                string     `json:"status"`
+	IsolationMode         string     `json:"isolation_mode"`
+	PatchApplied          bool       `json:"patch_applied"`
+	PatchSHA256           *string    `json:"patch_sha256"`
+	TargetTestsPassed     bool       `json:"target_tests_passed"`
+	RegressionTestsPassed bool       `json:"regression_tests_passed"`
+	Tokens                TokenUsage `json:"tokens"`
+	CostUSD               float64    `json:"cost_usd"`
+	WallClockS            float64    `json:"wall_clock_s"`
+	RepairRounds          int        `json:"repair_rounds"`
+	DockerImageDigest     *string    `json:"docker_image_digest"`
+	TargetTestsSummary    *string    `json:"target_tests_summary"`
+}
+
+type traceMetrics struct {
+	promptTokens   int
+	completionTok  int
+	costUSD        float64
+	repairRounds   int
+	terminalStatus string
+	terminalReason string
+}
+
+// JudgeRun verifies artifacts in runDir, applies solution.patch on a clean detached
+// base_commit checkout, executes public regressions and off-repo hidden tests under
+// stripped environment variables, and writes task_trial.json.
+func JudgeRun(ctx context.Context, runDir string, opts Options) (*TaskTrial, error) {
+	started := time.Now()
+	absRunDir, err := filepath.Abs(runDir)
+	if err != nil {
+		return nil, err
+	}
+
+	trialPath := filepath.Join(absRunDir, "task_trial.json")
+	if !opts.Overwrite {
+		if _, statErr := os.Stat(trialPath); statErr == nil {
+			return nil, fmt.Errorf("%w: %s", ErrTrialExists, trialPath)
+		}
+	}
+
+	isoMode := strings.TrimSpace(opts.IsolationMode)
+	if isoMode == "" {
+		isoMode = IsolationSubprocessWorktree
+	}
+	if isoMode != IsolationSubprocessWorktree && isoMode != IsolationRootlessDocker {
+		return nil, fmt.Errorf("%w: unsupported isolation_mode %q", ErrHandoffVerification, isoMode)
+	}
+
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 180 * time.Second
+	}
+	pythonBin := strings.TrimSpace(opts.PythonBin)
+	if pythonBin == "" {
+		pythonBin = "python3"
+	}
+
+	// Enforce all 5 cross-file SHA-256 contract invariants before judging.
+	report, err := contracts.VerifyRunDir(absRunDir)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrHandoffVerification, err)
+	}
+	if !report.OK {
+		var failed []string
+		for _, c := range report.Checks {
+			if !c.Passed {
+				failed = append(failed, fmt.Sprintf("%s (%s)", c.Name, c.Detail))
+			}
+		}
+		return nil, fmt.Errorf("%w: %s", ErrHandoffVerification, strings.Join(failed, "; "))
+	}
+
+	taskInput, err := readJSONObject(filepath.Join(absRunDir, "task_input.json"))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrHandoffVerification, err)
+	}
+	resolvedRecipe, err := readJSONObject(filepath.Join(absRunDir, "resolved_recipe.json"))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrHandoffVerification, err)
+	}
+
+	runID := strVal(taskInput, "run_id")
+	taskID := strVal(taskInput, "task_id")
+	datasetSplit := strVal(taskInput, "dataset_split")
+	baseCommit := strVal(taskInput, "base_commit")
+	recipeID := strVal(resolvedRecipe, "recipe_id")
+	recipeContentSHA := strVal(resolvedRecipe, "recipe_content_sha256")
+	if taskID == "" || !validSplits[datasetSplit] || recipeID == "" || len(recipeContentSHA) != 64 {
+		return nil, fmt.Errorf("%w: invalid task_input or resolved_recipe metadata", ErrHandoffVerification)
+	}
+
+	// Isolation tier policy: sealed_holdout requires rootless_docker; NEVER silently downgrade.
+	if datasetSplit == "sealed_holdout" && isoMode != IsolationRootlessDocker {
+		return nil, fmt.Errorf("%w: sealed_holdout requires isolation_mode=%s", ErrHandoffVerification, IsolationRootlessDocker)
+	}
+	var digestPtr *string
+	if isoMode == IsolationRootlessDocker {
+		d := strings.TrimSpace(opts.DockerImageDigest)
+		if d == "" {
+			return nil, fmt.Errorf("%w: rootless_docker requires non-empty DockerImageDigest", ErrHandoffVerification)
+		}
+		digestPtr = &d
+		if _, lookErr := exec.LookPath("docker"); lookErr != nil {
+			return nil, fmt.Errorf("%w: docker CLI unavailable in PATH (%v)", ErrSilentDowngradeForbidden, lookErr)
+		}
+		return nil, fmt.Errorf("%w: Tier-2 rootless_docker sandbox executor not enabled on this runner yet", ErrSilentDowngradeForbidden)
+	}
+
+	metrics, err := parseTraceMetrics(filepath.Join(absRunDir, "trace.jsonl"))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrHandoffVerification, err)
+	}
+
+	publicCmd, err := parseCommand(taskInput["public_test_cmd"])
+	if err != nil {
+		return nil, fmt.Errorf("%w: public_test_cmd: %v", ErrHandoffVerification, err)
+	}
+	ownedPaths := strSliceVal(taskInput["owned_paths"])
+
+	patchPath := filepath.Join(absRunDir, "solution.patch")
+	var patchPtr *string
+	var patchBytes []byte
+	if rawPatch, err := os.ReadFile(patchPath); err == nil {
+		patchBytes = rawPatch
+		h := contracts.SHA256Bytes(rawPatch)
+		patchPtr = &h
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	status, patchApplied, targetPassed, regPassed, summary := evaluateRun(
+		ctx,
+		absRunDir,
+		baseCommit,
+		strVal(taskInput, "repo_path"),
+		datasetSplit,
+		taskID,
+		ownedPaths,
+		publicCmd,
+		patchPath,
+		patchBytes,
+		metrics,
+		opts,
+		pythonBin,
+		timeout,
+	)
+
+	wallClock := math.Round(time.Since(started).Seconds()*1000) / 1000
+	var summaryPtr *string
+	if summary != "" {
+		summaryPtr = &summary
+	}
+
+	trial := &TaskTrial{
+		SchemaVersion:         SchemaVersionTaskTrial,
+		TrialID:               "trial-" + runID,
+		RunID:                 runID,
+		TaskID:                taskID,
+		DatasetSplit:          datasetSplit,
+		RecipeID:              recipeID,
+		RecipeContentSHA256:   recipeContentSHA,
+		Status:                status,
+		IsolationMode:         isoMode,
+		PatchApplied:          patchApplied,
+		PatchSHA256:           patchPtr,
+		TargetTestsPassed:     targetPassed,
+		RegressionTestsPassed: regPassed,
+		Tokens: TokenUsage{
+			Prompt:     metrics.promptTokens,
+			Completion: metrics.completionTok,
+		},
+		CostUSD:            math.Round(metrics.costUSD*1_000_000) / 1_000_000,
+		WallClockS:         wallClock,
+		RepairRounds:       metrics.repairRounds,
+		DockerImageDigest:  digestPtr,
+		TargetTestsSummary: summaryPtr,
+	}
+
+	if err := writeJSONDeterministic(trialPath, trial, opts.Overwrite); err != nil {
+		return nil, err
+	}
+	return trial, nil
+}
+
+func evaluateRun(
+	ctx context.Context,
+	absRunDir string,
+	baseCommit string,
+	repoPath string,
+	datasetSplit string,
+	taskID string,
+	ownedPaths []string,
+	publicCmd []string,
+	patchPath string,
+	patchBytes []byte,
+	metrics traceMetrics,
+	opts Options,
+	pythonBin string,
+	timeout time.Duration,
+) (status string, patchApplied bool, targetPassed bool, regPassed bool, summary string) {
+	if patchBytes == nil {
+		if metrics.terminalStatus != "" {
+			return metrics.terminalStatus, false, false, false, metrics.terminalReason
+		}
+		return StatusPatchApplyFailed, false, false, false, "solution.patch not found"
+	}
+	patchText := string(bytes.TrimPrefix(patchBytes, []byte{0xef, 0xbb, 0xbf}))
+	if strings.TrimSpace(patchText) == "" {
+		return StatusPatchApplyFailed, false, false, false, "solution.patch is empty"
+	}
+
+	touched := extractPatchPaths(patchText)
+	if len(ownedPaths) > 0 {
+		if unowned := findUnownedPaths(touched, ownedPaths); len(unowned) > 0 {
+			return StatusStopGateBlocked, false, false, false, "patch modifies unowned paths: " + strings.Join(unowned, ", ")
+		}
+	}
+
+	secretsRoot := strings.TrimSpace(opts.SecretsDir)
+	if secretsRoot == "" {
+		secretsRoot = strings.TrimSpace(os.Getenv("AR_EVAL_SECRETS_DIR"))
+	}
+	if secretsRoot == "" {
+		return StatusInfraError, false, false, false, "AR_EVAL_SECRETS_DIR / SecretsDir not configured"
+	}
+	hiddenDir := filepath.Join(secretsRoot, datasetSplit, taskID)
+	hiddenInfo, err := os.Stat(hiddenDir)
+	if err != nil || !hiddenInfo.IsDir() {
+		return StatusInfraError, false, false, false, fmt.Sprintf("hidden eval directory not found: %s", hiddenDir)
+	}
+
+	if strings.TrimSpace(repoPath) == "" {
+		return StatusInfraError, false, false, false, "task_input.repo_path is required"
+	}
+	sourceRepo := repoPath
+	if !filepath.IsAbs(sourceRepo) {
+		sourceRepo = filepath.Join(absRunDir, sourceRepo)
+	}
+	absRepo, err := filepath.Abs(sourceRepo)
+	if err != nil {
+		return StatusInfraError, false, false, false, fmt.Sprintf("resolve source repo: %v", err)
+	}
+	if st, statErr := os.Stat(absRepo); statErr != nil || !st.IsDir() {
+		return StatusInfraError, false, false, false, fmt.Sprintf("source repo not found: %s", absRepo)
+	}
+
+	tempRoot, err := os.MkdirTemp("", "ar-judge-*")
+	if err != nil {
+		return StatusInfraError, false, false, false, fmt.Sprintf("create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tempRoot)
+
+	workRepo := filepath.Join(tempRoot, "checkout")
+	env := strippedEnv(tempRoot)
+
+	if code, out, runErr := runSubprocess(ctx, tempRoot, env, timeout,
+		"git", "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null",
+		"clone", "--no-local", "--no-checkout", "--", absRepo, workRepo,
+	); runErr != nil || code != 0 {
+		return StatusInfraError, false, false, false, fmt.Sprintf("git clone failed: %s (%v)", trimTail(out, 400), runErr)
+	}
+	if code, out, runErr := runSubprocess(ctx, workRepo, env, timeout,
+		"git", "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null",
+		"checkout", "--detach", baseCommit,
+	); runErr != nil || code != 0 {
+		return StatusInfraError, false, false, false, fmt.Sprintf("git checkout %s failed: %s", baseCommit, trimTail(out, 400))
+	}
+
+	if code, out, runErr := runSubprocess(ctx, workRepo, env, timeout,
+		"git", "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null",
+		"apply", "--whitespace=nowarn", patchPath,
+	); runErr != nil || code != 0 {
+		return StatusPatchApplyFailed, false, false, false, trimTail(out, 400)
+	}
+	patchApplied = true
+
+	hiddenFiles, err := copyHiddenTests(hiddenDir, filepath.Join(workRepo, "_ar_hidden_eval"))
+	if err != nil {
+		return StatusInfraError, patchApplied, false, false, fmt.Sprintf("stage hidden tests: %v", err)
+	}
+	if len(hiddenFiles) == 0 && len(opts.HiddenTestCmd) == 0 {
+		return StatusInfraError, patchApplied, false, false, fmt.Sprintf("no hidden test files found in %s", hiddenDir)
+	}
+
+	var regOut string
+	var regInfra bool
+	if len(publicCmd) > 0 {
+		resolvedPub := resolvePythonToken(publicCmd, pythonBin)
+		code, out, runErr := runSubprocess(ctx, workRepo, env, timeout, resolvedPub[0], resolvedPub[1:]...)
+		regOut = trimTail(out, 400)
+		if runErr != nil {
+			regInfra = true
+			regOut = fmt.Sprintf("infra_error: %v", runErr)
+		} else {
+			regPassed = code == 0
+		}
+	} else {
+		regPassed = true
+		regOut = "no public regression command configured"
+	}
+
+	hiddenCmd := opts.HiddenTestCmd
+	if len(hiddenCmd) == 0 {
+		hiddenCmd = []string{pythonBin, "-m", "unittest", "discover", "-s", "_ar_hidden_eval", "-p", "*.py", "-q"}
+	} else {
+		hiddenCmd = resolvePythonToken(hiddenCmd, pythonBin)
+	}
+	code, out, runErr := runSubprocess(ctx, workRepo, env, timeout, hiddenCmd[0], hiddenCmd[1:]...)
+	tgtOut := trimTail(out, 400)
+	tgtInfra := false
+	if runErr != nil {
+		tgtInfra = true
+		tgtOut = fmt.Sprintf("infra_error: %v", runErr)
+	} else {
+		targetPassed = code == 0
+	}
+
+	summary = fmt.Sprintf("target: %s | regression: %s", tgtOut, regOut)
+	switch {
+	case regInfra || tgtInfra:
+		return StatusInfraError, patchApplied, targetPassed, regPassed, summary
+	case targetPassed && regPassed:
+		return StatusPassed, patchApplied, targetPassed, regPassed, summary
+	default:
+		return StatusFailed, patchApplied, targetPassed, regPassed, summary
+	}
+}
+
+func strippedEnv(homeDir string) []string {
+	env := []string{
+		"PATH=" + os.Getenv("PATH"),
+		"HOME=" + homeDir,
+		"TMPDIR=" + homeDir,
+		"TEMP=" + homeDir,
+		"TMP=" + homeDir,
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_CONFIG_GLOBAL=/dev/null",
+		"PYTHONDONTWRITEBYTECODE=1",
+	}
+	return env
+}
+
+func runSubprocess(ctx context.Context, dir string, env []string, timeout time.Duration, bin string, args ...string) (int, string, error) {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(runCtx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		return -1, string(out), fmt.Errorf("timed out after %s", timeout)
+	}
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.ExitCode(), string(out), nil
+		}
+		return -1, string(out), err
+	}
+	return 0, string(out), nil
+}
+
+func copyHiddenTests(srcDir, dstDir string) ([]string, error) {
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		return nil, err
+	}
+	var copied []string
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".py") {
+			continue
+		}
+		src := filepath.Join(srcDir, entry.Name())
+		dst := filepath.Join(dstDir, entry.Name())
+		if err := copyFile(src, dst); err != nil {
+			return nil, err
+		}
+		copied = append(copied, dst)
+	}
+	return copied, nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func extractPatchPaths(patchText string) []string {
+	seen := make(map[string]bool)
+	var paths []string
+	for _, line := range strings.Split(strings.ReplaceAll(patchText, "\r\n", "\n"), "\n") {
+		var p string
+		switch {
+		case strings.HasPrefix(line, "+++ b/"):
+			p = strings.TrimSpace(strings.TrimPrefix(line, "+++ b/"))
+		case strings.HasPrefix(line, "--- a/"):
+			p = strings.TrimSpace(strings.TrimPrefix(line, "--- a/"))
+		default:
+			continue
+		}
+		if p == "" || p == "/dev/null" {
+			continue
+		}
+		clean := filepath.ToSlash(filepath.Clean(p))
+		if !seen[clean] {
+			seen[clean] = true
+			paths = append(paths, clean)
+		}
+	}
+	return paths
+}
+
+func findUnownedPaths(touched, owned []string) []string {
+	var unowned []string
+	for _, t := range touched {
+		ok := false
+		for _, raw := range owned {
+			o := strings.TrimSuffix(filepath.ToSlash(filepath.Clean(raw)), "/")
+			if o == "." || o == "" || t == o || strings.HasPrefix(t, o+"/") {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			unowned = append(unowned, t)
+		}
+	}
+	return unowned
+}
+
+func parseTraceMetrics(tracePath string) (traceMetrics, error) {
+	f, err := os.Open(tracePath)
+	if errors.Is(err, os.ErrNotExist) {
+		return traceMetrics{}, nil
+	}
+	if err != nil {
+		return traceMetrics{}, err
+	}
+	defer f.Close()
+
+	var m traceMetrics
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	first := true
+	for scanner.Scan() {
+		raw := scanner.Bytes()
+		if first {
+			raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
+			first = false
+		}
+		line := strings.TrimSpace(string(raw))
+		if line == "" {
+			continue
+		}
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			return traceMetrics{}, fmt.Errorf("invalid trace.jsonl line: %w", err)
+		}
+
+		kind := strings.ToLower(firstString(ev, "event", "type"))
+		payload, _ := ev["payload"].(map[string]any)
+		usage, _ := ev["usage"].(map[string]any)
+		if usage == nil && payload != nil {
+			usage, _ = payload["usage"].(map[string]any)
+		}
+		if usage == nil {
+			if payload != nil && (payload["prompt_tokens"] != nil || payload["completion_tokens"] != nil) {
+				usage = payload
+			} else {
+				usage = ev
+			}
+		}
+
+		if pt, ok := intVal(usage["prompt_tokens"]); ok && pt > 0 {
+			m.promptTokens += pt
+		}
+		if ct, ok := intVal(usage["completion_tokens"]); ok && ct > 0 {
+			m.completionTok += ct
+		}
+
+		if cost, ok := floatVal(ev["cost_usd"]); ok && cost > 0 && (kind == "model_reply" || kind != "agent_exit") {
+			m.costUSD += cost
+		} else if payload != nil {
+			if cost, ok := floatVal(payload["cost_usd"]); ok && cost > 0 {
+				m.costUSD += cost
+			}
+		}
+
+		if kind == "repair_round" || kind == "verify_repair_retry" {
+			m.repairRounds++
+		}
+
+		hint := strings.ToLower(firstString(ev, "terminal_status", "status"))
+		if hint == "" && payload != nil {
+			hint = strings.ToLower(firstString(payload, "terminal_status", "status"))
+		}
+		if hint == "" {
+			hint = kind
+		}
+		if hint == StatusStopGateBlocked || hint == StatusBudgetExceeded || hint == StatusInfraError {
+			m.terminalStatus = hint
+			reason := firstString(ev, "reason", "message")
+			if reason == "" && payload != nil {
+				reason = firstString(payload, "reason", "message")
+			}
+			if reason == "" {
+				reason = hint
+			}
+			m.terminalReason = reason
+		}
+	}
+	return m, scanner.Err()
+}
+
+func readJSONObject(path string) (map[string]any, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &out); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
+	}
+	if out == nil {
+		return nil, fmt.Errorf("%s: expected JSON object", filepath.Base(path))
+	}
+	return out, nil
+}
+
+func writeJSONDeterministic(path string, v any, overwrite bool) error {
+	compact, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(compact))
+	dec.UseNumber()
+	var asMap map[string]any
+	if err := dec.Decode(&asMap); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(asMap); err != nil {
+		return err
+	}
+	flags := os.O_CREATE | os.O_WRONLY
+	if overwrite {
+		flags |= os.O_TRUNC
+	} else {
+		flags |= os.O_EXCL
+	}
+	f, err := os.OpenFile(path, flags, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(buf.Bytes()); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+func parseCommand(raw any) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	switch v := raw.(type) {
+	case string:
+		fields := strings.Fields(v)
+		if len(fields) == 0 {
+			return nil, fmt.Errorf("empty command string")
+		}
+		return fields, nil
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			s, ok := item.(string)
+			if !ok || strings.TrimSpace(s) == "" {
+				return nil, fmt.Errorf("command items must be non-empty strings")
+			}
+			out = append(out, s)
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("unsupported command type %T", raw)
+	}
+}
+
+func resolvePythonToken(cmd []string, pythonBin string) []string {
+	out := make([]string, len(cmd))
+	for i, part := range cmd {
+		if part == "{python}" {
+			out[i] = pythonBin
+		} else {
+			out[i] = part
+		}
+	}
+	return out
+}
+
+func strSliceVal(raw any) []string {
+	items, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, it := range items {
+		if s, ok := it.(string); ok && strings.TrimSpace(s) != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func strVal(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return s
+}
+
+func firstString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok && s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func intVal(v any) (int, bool) {
+	switch x := v.(type) {
+	case float64:
+		return int(x), true
+	case int:
+		return x, true
+	case int64:
+		return int(x), true
+	case json.Number:
+		if iv, err := x.Int64(); err == nil {
+			return int(iv), true
+		}
+	}
+	return 0, false
+}
+
+func floatVal(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case int:
+		return float64(x), true
+	case json.Number:
+		if fv, err := x.Float64(); err == nil {
+			return fv, true
+		}
+	}
+	return 0, false
+}
+
+func trimTail(s string, maxLen int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxLen {
+		return s
+	}
+	return s[len(s)-maxLen:]
+}
