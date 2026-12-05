@@ -1,11 +1,36 @@
 package contracts
 
 import (
+	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
+
+type stubExecutor struct{ root string }
+
+func (s stubExecutor) WorkspaceRoot() string                                     { return s.root }
+func (s stubExecutor) ReadFile(context.Context, string) ([]byte, error)          { return nil, nil }
+func (s stubExecutor) WriteFile(context.Context, string, []byte, fs.FileMode) error { return nil }
+func (s stubExecutor) ListFiles(context.Context, string) ([]string, error)       { return nil, nil }
+func (s stubExecutor) Exec(context.Context, ExecRequest) (ExecResult, error) {
+	return ExecResult{Argv: []string{"true"}}, nil
+}
+
+func TestWorkspaceExecutorContract(t *testing.T) {
+	var ex WorkspaceExecutor = stubExecutor{root: t.TempDir()}
+	res, err := ex.Exec(context.Background(), ExecRequest{
+		Argv:          []string{"go", "test"},
+		BuildCacheDir: "/tmp/node-1-cache",
+		Timeout:       5 * time.Second,
+	})
+	if err != nil || len(res.Argv) == 0 || ex.WorkspaceRoot() == "" {
+		t.Fatalf("unexpected executor stub result: res=%+v err=%v", res, err)
+	}
+}
 
 func TestCanonicalJSONDeterministic(t *testing.T) {
 	a := map[string]any{"b": 2, "a": "x<y>", "nested": map[string]any{"z": true, "m": 1}}
@@ -163,6 +188,13 @@ func TestAbsorbedContractsSchemasParse(t *testing.T) {
 		}
 		if _, ok := doc["properties"].(map[string]any); !ok {
 			t.Fatalf("%s missing properties object", path)
+		}
+		base := filepath.Base(path)
+		if base == "recipe.schema.json" || base == "resolved-recipe.schema.json" {
+			props := doc["properties"].(map[string]any)
+			if _, ok := props["experimental_params"]; !ok {
+				t.Fatalf("%s missing experimental_params extension slot", base)
+			}
 		}
 	}
 }

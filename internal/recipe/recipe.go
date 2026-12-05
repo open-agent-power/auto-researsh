@@ -90,9 +90,10 @@ type SourceRecipe struct {
 	TunableParams    TunableParams       `json:"tunable_params"`
 	StageSkills      map[string][]string `json:"stage_skills"`
 	FeedbackBranches []FeedbackBranch    `json:"feedback_branches"`
-	Maturity         *Maturity           `json:"maturity,omitempty"`
-	MethodReferences []AssetRef          `json:"method_references,omitempty"`
-	Raw              map[string]any      `json:"-"`
+	Maturity           *Maturity           `json:"maturity,omitempty"`
+	MethodReferences   []AssetRef          `json:"method_references,omitempty"`
+	ExperimentalParams map[string]any      `json:"experimental_params,omitempty"`
+	Raw                map[string]any      `json:"-"`
 }
 
 // ResolvedRecipe is the deterministic, content-addressed freeze of a recipe bound to models and overrides.
@@ -108,6 +109,7 @@ type ResolvedRecipe struct {
 	StageSkills           map[string][]string `json:"stage_skills"`
 	RouterRuleIDs         []string            `json:"router_rule_ids,omitempty"`
 	CapabilityProfileRefs []AssetRef          `json:"capability_profile_refs,omitempty"`
+	ExperimentalParams    map[string]any      `json:"experimental_params,omitempty"`
 }
 
 // ResolveOptions parameterizes deterministic freezing of a SourceRecipe.
@@ -116,6 +118,7 @@ type ResolveOptions struct {
 	DefaultModel          string
 	RouterMode            string
 	ParamOverrides        map[string]any
+	ExperimentalOverrides map[string]any
 	RouterRuleIDs         []string
 	CapabilityProfileRefs []AssetRef
 }
@@ -151,12 +154,13 @@ type ModelRouterControls struct {
 
 // HarnessControls aggregates all 6 runtime control primitives compiled from a frozen ResolvedRecipe.
 type HarnessControls struct {
-	ContextCompiler ContextCompilerControls `json:"context_compiler"`
-	ToolPolicy      aci.Policy              `json:"tool_policy"`
-	MemoryHook      MemoryHookControls      `json:"memory_hook"`
-	LoopControl     LoopControlParams       `json:"loop_control"`
-	StopGates       stopgates.Config        `json:"stop_gates"`
-	ModelRouter     ModelRouterControls     `json:"model_router"`
+	ContextCompiler    ContextCompilerControls `json:"context_compiler"`
+	ToolPolicy         aci.Policy              `json:"tool_policy"`
+	MemoryHook         MemoryHookControls      `json:"memory_hook"`
+	LoopControl        LoopControlParams       `json:"loop_control"`
+	StopGates          stopgates.Config        `json:"stop_gates"`
+	ModelRouter        ModelRouterControls     `json:"model_router"`
+	ExperimentalParams map[string]any          `json:"experimental_params,omitempty"`
 }
 
 func stripUTF8BOM(data []byte) []byte {
@@ -394,6 +398,16 @@ func Resolve(src *SourceRecipe, opts ResolveOptions) (*ResolvedRecipe, error) {
 		stageSkills[st] = cp
 	}
 
+	expParams := cloneAnyMap(src.ExperimentalParams)
+	if len(opts.ExperimentalOverrides) > 0 {
+		if expParams == nil {
+			expParams = make(map[string]any, len(opts.ExperimentalOverrides))
+		}
+		for k, v := range opts.ExperimentalOverrides {
+			expParams[k] = v
+		}
+	}
+
 	resolved := &ResolvedRecipe{
 		SchemaVersion:         SchemaVersionResolvedRecipe,
 		RecipeID:              src.RecipeID,
@@ -406,8 +420,20 @@ func Resolve(src *SourceRecipe, opts ResolveOptions) (*ResolvedRecipe, error) {
 		StageSkills:           stageSkills,
 		RouterRuleIDs:         append([]string(nil), opts.RouterRuleIDs...),
 		CapabilityProfileRefs: append([]AssetRef(nil), opts.CapabilityProfileRefs...),
+		ExperimentalParams:    expParams,
 	}
 	return resolved, nil
+}
+
+func cloneAnyMap(m map[string]any) map[string]any {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }
 
 func toInt(v any) (int, bool) {
@@ -567,5 +593,6 @@ func CompileHarnessControls(resolved *ResolvedRecipe, stage, workspaceRoot, runI
 			Model:      model,
 			RouterMode: resolved.RouterMode,
 		},
+		ExperimentalParams: cloneAnyMap(resolved.ExperimentalParams),
 	}, nil
 }

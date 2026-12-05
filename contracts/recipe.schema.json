@@ -302,6 +302,16 @@
         }
       ]
     },
+    "experimental_params": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "promotion_thresholds": false
   },
   "required": [

@@ -12,13 +12,13 @@
 | :--- | :--- | :--- | :--- | :--- |
 | **纯 Go 原子存储** | [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite) | BSD-3-Clause（SQLite 本体 Public Domain） | Go 依赖引入，封装于 `internal/store` | 零 CGO 纯 Go 编译，单二进制跨 Linux/Windows/macOS，彻底告别 `fcntl` 与 C 工具链依赖 |
 | **Go JSON Schema 校验** | [`santhosh-tekuri/jsonschema`](https://github.com/santhosh-tekuri/jsonschema) | Apache-2.0 | Go 依赖引入，封装于 `internal/contracts` | 完整支持 JSON Schema Draft 2020-12，与 Python `jsonschema` 口径一致 |
-| **Go MCP 协议层** | [`mark3labs/mcp-go`](https://github.com/mark3labs/mcp-go) | MIT | Go 依赖引入，暴露 `internal/aci` 工具网关 | 用标准 MCP 暴露 Go 路径锁、LSP 诊断和受控工具，Python/Go Agent 均可即插即用 |
-| **Go Agent 编排参考/可选底座** | [`cloudwego/eino`](https://github.com/cloudwego/eino) / [`google/adk-go`](https://github.com/google/adk-go) | Apache-2.0 | 按需引入组件（`ChatModel` / `Tool` / Session） | 未来把内环循环或蜂群编排完全收归 Go 时直接借用成熟抽象，不必手写 Provider 协议 |
-| **Tier 2 容器内核隔离** | [`google/gvisor`](https://github.com/google/gvisor)（`runsc`）+ Rootless Docker | Apache-2.0 | 宿主机运行时配置，`internal/sandbox` 调度 | 用户态内核拦截系统调用，不需要裸金属 KVM，普通 Linux 云机即可跑高安全隔离 |
-| **容器沙盒 MCP 集成参考** | [`dagger/container-use`](https://github.com/dagger/container-use) | Apache-2.0 | 直接集成或复用其容器检查点/MCP 协议模式 | 专为 Coding Agent 设计的隔离 OCI 容器与状态检查点工具 |
-| **代码静态理解与诊断** | `Tree-sitter` + `gopls` / `pyright` / `tsc --noEmit` | MIT / BSD / Apache-2.0 | 挂入 Go `internal/aci` 编辑后自动诊断钩子 | 0.5 秒内提供符号表与类型报错，大幅降低纯 `grep` 盲改幻觉 |
-| **本地/Colab 模型推理** | [`vllm-project/vllm`](https://github.com/vllm-project/vllm) | Apache-2.0 | 部署于 Google Ultra / Colab A100+ | 原生 OpenAI 兼容端点 + Automatic Prefix Caching，高并发吞吐拉满 |
-| **RFT LoRA / GRPO 训练** | [`huggingface/trl`](https://github.com/huggingface/trl) + [`unslothai/unsloth`](https://github.com/unslothai/unsloth)（仅核心库） | Apache-2.0（注意：仅用 Unsloth 核心 Apache-2.0 包，不引入 AGPL-3.0 的可选 UI） | 封装于 `workers/python/train_rft_lora.py` | 单卡 A100 40GB 直接跑 Qwen2.5-Coder-7B/14B LoRA 与 7B GRPO，显存优化成熟 |
+| **Go MCP 协议层（可选）** | [`mark3labs/mcp-go`](https://github.com/mark3labs/mcp-go) | MIT | 如需对外暴露工具给外部 Agent 时再引入；`agentloop` 内置直连 Go `aci` | `agentloop` 收归 Go 后内部直调，仅对外暴露生态时需 MCP |
+| **Go Agent 编排参考/可选底座** | [`cloudwego/eino`](https://github.com/cloudwego/eino) / [`google/adk-go`](https://github.com/google/adk-go) | Apache-2.0 | **直接参考/引入于 `internal/agentloop`**（`ChatModel` / OpenAI HTTP / Tool Call 解析） | 内环执行循环已收归 Go，直接借用成熟协议封装，避免手写流式工具调用轮子 |
+| **Tier 2 容器隔离（前 4 周 / P2）** | **标准强化 Docker**（`--network=none --read-only --user`）；**P2**：[`google/gvisor`](https://github.com/google/gvisor)（`runsc`） | Apache-2.0 | `internal/sandbox` 实现 `contracts.WorkspaceExecutor`，前 4 周用标准强化 Docker，P2 升级 gVisor | 先用零兼容坑的标准 Docker 跑通物理隔离盲审，不被宿主机内核权限卡死 |
+| **容器沙盒状态参考** | [`dagger/container-use`](https://github.com/dagger/container-use) | Apache-2.0 | 参考其 OCI 容器检查点与命令封装模式 | 指导 `WorkspaceExecutor` 的容器后端实现 |
+| **代码静态理解与诊断** | **前 4 周：无状态 CLI**（`go vet` / `pyright --outputjson` / `tsc --noEmit`）；**P2**：`Tree-sitter` + `gopls` 常驻 LSP | MIT / BSD / Apache-2.0 | `internal/aci` 编辑后调用无状态 CLI 检查，P2 再评估常驻 LSP | 报错信息几乎等价，省去多 Worktree 下 90% 僵尸进程与索引延迟 |
+| **本地/Colab 模型推理** | [`vllm-project/vllm`](https://github.com/vllm-project/vllm) | Apache-2.0 | 部署于 Google Ultra / Colab A100+ | Go `internal/agentloop` 直连 OpenAI 兼容端点 + Automatic Prefix Caching |
+| **RFT LoRA / GRPO 训练（P2）** | [`huggingface/trl`](https://github.com/huggingface/trl) + [`unslothai/unsloth`](https://github.com/unslothai/unsloth)（仅核心库） | Apache-2.0（注意：仅用 Unsloth 核心 Apache-2.0 包，不引入 AGPL-3.0 的可选 UI） | **P2** 封装于 `workers/python/train_rft_lora.py` | 待攒够 **100+ 盲审 `passed` 轨迹** 后用 H100/G4 或高配 GPU 运行，避免小样本过拟合与 40G OOM |
 | **提示词与帕累托优化** | [`stanfordnlp/dspy`](https://github.com/stanfordnlp/dspy)（含 GEPA 范式） | MIT | 封装于 `workers/python/reflect_gepa_sim.py` | 20–100 条样本即可做反思式帕累托优化，省去昂贵网格搜索 |
 | **Web E2E 裁判（垂类 2）** | `Playwright` + 现有 `frontend/`（AntV X6） | Apache-2.0 / MIT | 垂类 2 裁判脚本与 TS 工作台复用 | 无头浏览器断言 + 截图证据，现成可用 |
 

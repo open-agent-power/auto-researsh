@@ -160,6 +160,16 @@
           "type": "null"
         }
       ]
+    },
+    "experimental_params": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [

@@ -163,7 +163,7 @@ func runJudge(args []string) int {
 }
 
 // runCheckBoundaries enforces the one-way dependency firewall:
-// execution packages (aci, stopgates, scheduler) must NEVER import evaluation packages (judge, gate).
+// execution packages (agentloop, aci, stopgates, scheduler, harness) must NEVER import evaluation packages (judge, gate).
 func runCheckBoundaries(args []string) int {
 	flags := flag.NewFlagSet("check-boundaries", flag.ContinueOnError)
 	root := flags.String("root", ".", "repository root")
@@ -186,7 +186,7 @@ func runCheckBoundaries(args []string) int {
 		}
 		rel, _ := filepath.Rel(internalDir, path)
 		pkg := strings.Split(filepath.ToSlash(rel), "/")[0]
-		if pkg != "aci" && pkg != "stopgates" && pkg != "scheduler" && pkg != "harness" {
+		if pkg != "agentloop" && pkg != "aci" && pkg != "stopgates" && pkg != "scheduler" && pkg != "harness" {
 			return nil
 		}
 		fileAST, parseErr := parser.ParseFile(fset, path, nil, parser.ImportsOnly)

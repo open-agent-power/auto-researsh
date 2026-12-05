@@ -158,3 +158,58 @@ func TestCompileHarnessControlsStagePolicies(t *testing.T) {
 		t.Fatalf("expected max unverified lines 150, got %d", vrCtrl.StopGates.MaxUnverifiedLines)
 	}
 }
+
+func TestExperimentalParamsHashedAndPropagated(t *testing.T) {
+	baseSrc, err := LoadRecipe(sampleRecipePath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseSHA, err := RecipeContentSHA256(baseSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const expectedBaseSHA = "40a5f8d02541e1fe4a0f9f2064ebe051f2d978cca1b4357d94a0fcd03956ef3c"
+	if baseSHA != expectedBaseSHA {
+		t.Fatalf("existing recipe SHA-256 changed: got %s want %s", baseSHA, expectedBaseSHA)
+	}
+
+	raw, err := os.ReadFile(sampleRecipePath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc["experimental_params"] = map[string]any{
+		"tree_branch_factor": 3,
+		"critic_weight":      0.35,
+	}
+	withExpBytes, _ := json.Marshal(doc)
+	expSrc, err := ParseRecipe(withExpBytes)
+	if err != nil {
+		t.Fatalf("ParseRecipe with experimental_params failed: %v", err)
+	}
+	expSHA, err := RecipeContentSHA256(expSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if expSHA == baseSHA {
+		t.Fatalf("expected experimental_params to alter RecipeContentSHA256")
+	}
+
+	resolved, err := Resolve(expSrc, ResolveOptions{
+		DefaultModel:          "qwen2.5-coder",
+		ExperimentalOverrides: map[string]any{"custom_prompt_mode": "concise"},
+	})
+	if err != nil {
+		t.Fatalf("Resolve with ExperimentalOverrides failed: %v", err)
+	}
+	ctrl, err := CompileHarnessControls(resolved, "build", t.TempDir(), "run-exp", []string{"src/"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ctrl.ExperimentalParams["custom_prompt_mode"] != "concise" || ctrl.ExperimentalParams["critic_weight"] != 0.35 {
+		t.Fatalf("expected experimental_params propagated to HarnessControls, got %+v", ctrl.ExperimentalParams)
+	}
+}
