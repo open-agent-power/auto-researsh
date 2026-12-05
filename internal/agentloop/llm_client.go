@@ -9,11 +9,15 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/store"
 )
+
+var retryDelayRe = regexp.MustCompile(`"retryDelay"\s*:\s*"(\d+)s"`)
 
 // CompletionRequest describes a single OpenAI-compatible chat completion turn.
 type CompletionRequest struct {
@@ -105,36 +109,53 @@ func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionReq
 
 	timeout := c.Endpoint.Timeout
 	if timeout <= 0 {
-		timeout = 45 * time.Second
+		timeout = 90 * time.Second
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return CompletionResponse{}, err
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if c.Endpoint.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+c.Endpoint.APIKey)
-	}
-
 	hc := c.HTTPClient
 	if hc == nil {
 		hc = http.DefaultClient
 	}
-	resp, err := hc.Do(httpReq)
-	if err != nil {
-		return CompletionResponse{}, fmt.Errorf("endpoint %s transport error: %w", c.Endpoint.ID, err)
-	}
-	defer resp.Body.Close()
 
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
-	if err != nil {
-		return CompletionResponse{}, fmt.Errorf("endpoint %s read error: %w", c.Endpoint.ID, err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return CompletionResponse{}, fmt.Errorf("endpoint %s HTTP %d: %s", c.Endpoint.ID, resp.StatusCode, strings.TrimSpace(string(respBody)))
+	const maxRateLimitRetries = 3
+	var respBody []byte
+	for attempt := 0; attempt <= maxRateLimitRetries; attempt++ {
+		reqCtx, cancel := context.WithTimeout(ctx, timeout)
+		httpReq, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
+		if reqErr != nil {
+			cancel()
+			return CompletionResponse{}, reqErr
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		if c.Endpoint.APIKey != "" {
+			httpReq.Header.Set("Authorization", "Bearer "+c.Endpoint.APIKey)
+		}
+
+		resp, doErr := hc.Do(httpReq)
+		if doErr != nil {
+			cancel()
+			return CompletionResponse{}, fmt.Errorf("endpoint %s transport error: %w", c.Endpoint.ID, doErr)
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+		resp.Body.Close()
+		cancel()
+		if readErr != nil {
+			return CompletionResponse{}, fmt.Errorf("endpoint %s read error: %w", c.Endpoint.ID, readErr)
+		}
+
+		if resp.StatusCode == http.StatusTooManyRequests && attempt < maxRateLimitRetries {
+			wait := parseRetryAfter(resp.Header.Get("Retry-After"), body, attempt)
+			select {
+			case <-ctx.Done():
+				return CompletionResponse{}, ctx.Err()
+			case <-time.After(wait):
+				continue
+			}
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return CompletionResponse{}, fmt.Errorf("endpoint %s HTTP %d: %s", c.Endpoint.ID, resp.StatusCode, strings.TrimSpace(string(body)))
+		}
+		respBody = body
+		break
 	}
 
 	var parsed openAIChatResponse
@@ -251,4 +272,18 @@ func (f *FailoverCompleter) Complete(ctx context.Context, req CompletionRequest)
 		return resp, nil
 	}
 	return CompletionResponse{}, fmt.Errorf("all LLM endpoints failed: %w", lastErr)
+}
+
+func parseRetryAfter(headerVal string, body []byte, attempt int) time.Duration {
+	if s := strings.TrimSpace(headerVal); s != "" {
+		if secs, err := strconv.Atoi(s); err == nil && secs > 0 {
+			return time.Duration(secs+1) * time.Second
+		}
+	}
+	if m := retryDelayRe.FindSubmatch(body); len(m) == 2 {
+		if secs, err := strconv.Atoi(string(m[1])); err == nil && secs > 0 {
+			return time.Duration(secs+2) * time.Second
+		}
+	}
+	return time.Duration(12*(attempt+1)) * time.Second
 }

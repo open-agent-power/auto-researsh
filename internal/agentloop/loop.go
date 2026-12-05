@@ -157,24 +157,26 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		return res, specErr
 	}
 
+	allowedCmds := append([]string(nil), cfg.Task.AllowedCommands...)
+	if len(cfg.Task.PublicTestCmd) > 0 {
+		allowedCmds = appendUnique(allowedCmds, filepath.Base(cfg.Task.PublicTestCmd[0]))
+	}
+	allowedCmds = appendUnique(allowedCmds, "git")
+
 	// 3. Compile Prefix-Cache invariant static messages[0:2].
 	prefixCompiler, err := NewPrefixCacheCompiler(PrefixConfig{
 		TaskID:               cfg.Task.TaskID,
 		ProblemStatement:     cfg.Task.ProblemStatement,
 		ResolvedRecipeSHA256: resolvedSHA,
 		OwnedPaths:           cfg.Task.OwnedPaths,
+		PublicTestCmd:        cfg.Task.PublicTestCmd,
+		AllowedCommands:      allowedCmds,
 		OKSGudanceItems:      cfg.Task.OKSGudanceItems,
 	})
 	if err != nil {
 		return nil, err
 	}
 	res.StaticPrefixSHA256 = prefixCompiler.StaticPrefixSHA256()
-
-	allowedCmds := append([]string(nil), cfg.Task.AllowedCommands...)
-	if len(cfg.Task.PublicTestCmd) > 0 {
-		allowedCmds = appendUnique(allowedCmds, filepath.Base(cfg.Task.PublicTestCmd[0]))
-	}
-	allowedCmds = appendUnique(allowedCmds, "git")
 
 	planControls, err := recipe.CompileHarnessControls(cfg.ResolvedRecipe, "plan", wsRoot, runID, cfg.Task.OwnedPaths, allowedCmds)
 	if err != nil {
@@ -216,7 +218,7 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 			ResetCount:          resetTracker.TotalResets,
 			DistilledResetNotes: resetTracker.FailureHistory,
 			TurnMessages:        turnHistory,
-			MaxHistoryMessages:  16,
+			MaxHistoryMessages:  64,
 		})
 		prefixBytes, _ := contracts.CanonicalJSON(msgs[:2])
 		res.ObservedPrefixHashes = append(res.ObservedPrefixHashes, contracts.SHA256Bytes(prefixBytes))
@@ -286,7 +288,18 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 			continue
 		}
 
+		calledFinish := false
 		for _, tc := range toolCalls {
+			if tc.Function.Name == ToolFinishTask {
+				calledFinish = true
+				turnHistory = append(turnHistory, ChatMessage{
+					Role:       "tool",
+					ToolCallID: tc.ID,
+					Name:       tc.Function.Name,
+					Content:    `{"status":"running_final_verification"}`,
+				})
+				continue
+			}
 			toolOut, sgReason, didReset := executeACIToolCall(ctx, gw, wsRoot, cfg, controls.StopGates, resetTracker, tc)
 			if sgReason != "" {
 				lastViolationReason = sgReason
@@ -295,6 +308,7 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 				turnHistory = nil
 				res.HardResets = resetTracker.TotalResets
 				activeStage = "build"
+				calledFinish = false
 				break
 			}
 			turnHistory = append(turnHistory, ChatMessage{
@@ -303,6 +317,30 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 				Name:       tc.Function.Name,
 				Content:    toolOut,
 			})
+		}
+
+		if calledFinish {
+			okVerify, verifyMsg, sgBlocked := verifyWorkspaceCandidate(ctx, gw, execBackend, wsRoot, cfg, controls.StopGates, resetTracker, res)
+			if okVerify {
+				verifiedClean = true
+				activeStage = "review"
+				break
+			}
+			if sgBlocked {
+				lastViolationReason = verifyMsg
+			}
+			activeStage = "verify_repair"
+			if resetTracker.ConsecutiveFail == 0 && resetTracker.TotalResets > 0 {
+				turnHistory = nil
+				res.HardResets = resetTracker.TotalResets
+				activeStage = "build"
+			} else {
+				turnHistory = append(turnHistory, ChatMessage{
+					Role:    "user",
+					Content: "VERIFICATION_FAILED: " + verifyMsg,
+				})
+			}
+			continue
 		}
 
 		if activeStage == "plan" {

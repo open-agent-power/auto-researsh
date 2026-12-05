@@ -17,4 +17,5 @@
 
 ## 当前活跃试验
 
-- **[EXP-001 · A+B 全链路确定性闭环联调](20261205-e2e-deterministic-pipeline.md)**（2026-12-05 · `SQLiteStore` + `agentloop` + `judge` 全绿，待接真实 32B 模型跑 EXP-002）
+- **[EXP-001 · A+B 全链路确定性闭环联调](20261205-e2e-deterministic-pipeline.md)**（2026-12-05 · `SQLiteStore` + `agentloop` + `judge` 确定性替身联调全绿）
+- **[EXP-002 · 真实 LLM 三语言黄金烟测端到端实跑与工具手感纠偏](20261205-live-3lang-golden-canary.md)**（2026-12-05 · `gemini-3.5-flash-lite` 实跑 Python/Go/JS 3/3 盲审 `passed`，累计 `$0.0136`）

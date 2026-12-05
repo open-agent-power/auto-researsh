@@ -45,7 +45,7 @@ func filterToolSchemas(allowed map[string]bool) []map[string]any {
 	for _, item := range FrozenACIToolDefinitions() {
 		fn, _ := item["function"].(map[string]any)
 		name, _ := fn["name"].(string)
-		if allowed[name] {
+		if allowed[name] || (name == ToolFinishTask && allowed[aci.ToolApplyEdit]) {
 			out = append(out, item)
 		}
 	}

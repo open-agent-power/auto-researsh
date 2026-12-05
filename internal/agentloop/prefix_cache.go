@@ -3,6 +3,7 @@
 package agentloop
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -18,10 +19,12 @@ type ToolFunctionCall struct {
 }
 
 // ToolCall represents an OpenAI-compatible assistant tool call.
+// ExtraContent preserves provider-specific metadata (e.g. Gemini 2.5/3 thought_signature) across turns.
 type ToolCall struct {
-	ID       string           `json:"id"`
-	Type     string           `json:"type"`
-	Function ToolFunctionCall `json:"function"`
+	ID           string           `json:"id"`
+	Type         string           `json:"type"`
+	Function     ToolFunctionCall `json:"function"`
+	ExtraContent json.RawMessage  `json:"extra_content,omitempty"`
 }
 
 // ChatMessage represents a single message in an OpenAI-compatible chat completion sequence.
@@ -39,6 +42,8 @@ type PrefixConfig struct {
 	ProblemStatement     string
 	ResolvedRecipeSHA256 string
 	OwnedPaths           []string
+	PublicTestCmd        []string
+	AllowedCommands      []string
 	OKSGudanceItems      []string // Non-parametric AWM/ExpeL/SIM distilled guidance (no raw code diffs)
 	RepoMapSummary       string
 }
@@ -60,6 +65,8 @@ type PrefixCacheCompiler struct {
 	prefixSHA256   string
 }
 
+const ToolFinishTask = "finish_task"
+
 // NewPrefixCacheCompiler freezes messages[0] (system contract + ACI tool schemas) and messages[1]
 // (task problem + frozen recipe digest + non-parametric OKS/SIM snapshot).
 func NewPrefixCacheCompiler(cfg PrefixConfig) (*PrefixCacheCompiler, error) {
@@ -71,13 +78,15 @@ func NewPrefixCacheCompiler(cfg PrefixConfig) (*PrefixCacheCompiler, error) {
 		"You are the Auto-Research SWE Execution Loop operating inside a bounded WorkspaceExecutor.",
 		"Hard rules:",
 		"1. Modify ONLY files inside owned_paths; never weaken, skip, or delete test assertions.",
-		"2. Keep unverified diffs minimal and run allowlisted verification commands before finishing.",
-		"3. Respond either with an OpenAI tool_call or with `{\"done\": true, \"summary\": \"...\"}` once verified.",
+		"2. In stage 'plan' (read-only), read the target file in 1 turn; stage 'build' unlocks apply_edit and run_shell.",
+		"3. Keep diffs minimal, run public_test_cmd via run_shell to verify, and immediately call finish_task (or reply `{\"done\": true, \"summary\": \"...\"}`) once tests pass.",
 		"Frozen ACI Tool Schemas: " + string(toolDefs),
 	}, "\n")
 
 	owned := append([]string(nil), cfg.OwnedPaths...)
 	sort.Strings(owned)
+	allowedCmds := append([]string(nil), cfg.AllowedCommands...)
+	sort.Strings(allowedCmds)
 	guidance := append([]string(nil), cfg.OKSGudanceItems...)
 	sort.Strings(guidance)
 
@@ -86,6 +95,8 @@ func NewPrefixCacheCompiler(cfg PrefixConfig) (*PrefixCacheCompiler, error) {
 		"problem_statement":      strings.TrimSpace(cfg.ProblemStatement),
 		"resolved_recipe_sha256": cfg.ResolvedRecipeSHA256,
 		"owned_paths":            owned,
+		"public_test_cmd":        cfg.PublicTestCmd,
+		"allowed_commands":       allowedCmds,
 		"oks_sim_guidance":       guidance,
 		"repo_map_summary":       strings.TrimSpace(cfg.RepoMapSummary),
 	}
@@ -132,7 +143,12 @@ func (c *PrefixCacheCompiler) Compile(dyn DynamicState) []ChatMessage {
 	history := dyn.TurnMessages
 	maxHist := dyn.MaxHistoryMessages
 	if maxHist > 0 && len(history) > maxHist {
-		history = history[len(history)-maxHist:]
+		start := len(history) - maxHist
+		// Never orphan a leading `role == "tool"` message from its preceding `assistant` tool_calls turn.
+		for start < len(history) && history[start].Role == "tool" {
+			start++
+		}
+		history = history[start:]
 	}
 
 	out := make([]ChatMessage, 0, 3+len(history))
@@ -210,6 +226,20 @@ func FrozenACIToolDefinitions() []map[string]any {
 						},
 					},
 					"required": []string{"argv"},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        ToolFinishTask,
+				"description": "Declare that the bug fix in owned_paths is complete and ready for final verification.",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"summary": map[string]any{"type": "string"},
+					},
+					"required": []string{"summary"},
 				},
 			},
 		},
