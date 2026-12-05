@@ -4,7 +4,8 @@
 
 | 想了解什么 | 入口 |
 |---|---|
-| 产品目标、系统组成和当前边界 | [产品与系统架构](architecture.md) |
+| **下一代目标架构（Go 硬底座 + Python 软智能 + TS 工作台）** | [核心架构收敛书 v1.0](architecture-go-v1.md)（Proposed）、[计划纲领与工程指导书](execution-guide-v1.md)、[开源复用与参考清单](reuse-and-references-v1.md) |
+| 产品目标、系统组成和当前边界（现有 Python 平台） | [产品与系统架构](architecture.md) |
 | Master Execution Pack v2 云端执行与接续 | [当前接续](project/current.md)、[阶段任务与验收](execution/README.md) |
 | 可信本地协作与跨任务实验 | [G2任务协调](execution/g2-local/contract.md)、[G3迁移结果](execution/g3-local/results.md)、[G5 CPU结果](execution/g5-local/results.md) |
 | 当前进度、未完成事项 | [当前进度](current-progress.md)（完整 ICT 工作区本机文件） |

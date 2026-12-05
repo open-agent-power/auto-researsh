@@ -33,6 +33,7 @@ references/
 runs/
 dist/
 build/
+/bin/
 frontend/node_modules/
 *.sqlite*
 *.log
