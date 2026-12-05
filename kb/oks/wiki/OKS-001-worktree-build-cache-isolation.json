@@ -1,0 +1,15 @@
+{
+  "applicability_scope": {
+    "domains": ["software-engineering"],
+    "stages": ["verify_repair", "scheduler"]
+  },
+  "candidate_id": "OKS-001-worktree-build-cache-isolation",
+  "draft_path": "drafts/OKS-001-worktree-build-cache-isolation.json",
+  "evidence_run_ids": ["arch-v1.2-review"],
+  "failure_pattern": "SWE-Search 并行多 Git Worktree 共享宿主机默认构建目录（GOCACHE / TMPDIR / node_modules / __pycache__），导致分支回溯或并发编译互相污染测试结果",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "为每个并行树搜索节点绑定独立的临时 GOCACHE / TMPDIR / PYTHONPYCACHEPREFIX（通过 WorkspaceExecutor ExecRequest.BuildCacheDir 传入），并在触发 HARD_RESET 时执行 git clean -fdx（保留只读依赖缓存）。",
+  "reviewer_signoff": "v1.2-baseline-seed",
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": ["worktree", "cache", "scheduler", "hard_reset", "gocache", "tmpdir"]
+}

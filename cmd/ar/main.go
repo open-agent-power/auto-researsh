@@ -16,6 +16,7 @@ import (
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
 	"github.com/open-agent-power/auto-research-agentarts/internal/gate"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
+	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
 )
 
@@ -44,6 +45,8 @@ func main() {
 		os.Exit(runJudge(os.Args[2:]))
 	case "gate":
 		os.Exit(runGate(os.Args[2:]))
+	case "oks":
+		os.Exit(runOKS(os.Args[2:]))
 	case "check-boundaries":
 		os.Exit(runCheckBoundaries(os.Args[2:]))
 	case "-h", "--help", "help":
@@ -67,6 +70,8 @@ Usage:
                                       Run isolated blind judge and emit task_trial.json
   ar gate --baseline-dir <dir> --candidate-dir <dir> [--governance eval_packs/governance.yaml] [--batch-id <id>] [--split <split>] [--eval-stats workers/python/eval_stats.py] [--out <path>] [--overwrite]
                                       Evaluate 4D Pareto batch verdict across baseline vs candidate TaskTrials
+  ar oks <snapshot|recall|promote> ...
+                                      Manage local OKS knowledge cards (kb/oks) without repo bloat
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -236,6 +241,83 @@ func runGate(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func runOKS(args []string) int {
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: ar oks <snapshot|recall|promote> [flags]")
+		return 2
+	}
+	switch args[0] {
+	case "snapshot":
+		fsFlags := flag.NewFlagSet("oks snapshot", flag.ContinueOnError)
+		kbDir := fsFlags.String("kb", filepath.Join("kb", "oks"), "path to OKS knowledge base root")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		ref, err := oks.SnapshotDir(filepath.Join(*kbDir, "wiki"))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		b, _ := json.MarshalIndent(map[string]string{
+			"kb":               *kbDir,
+			"oks_snapshot_ref": ref,
+		}, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	case "recall":
+		fsFlags := flag.NewFlagSet("oks recall", flag.ContinueOnError)
+		kbDir := fsFlags.String("kb", filepath.Join("kb", "oks"), "path to OKS knowledge base root")
+		query := fsFlags.String("query", "", "search query")
+		topK := fsFlags.Int("top-k", 3, "maximum items to return")
+		runID := fsFlags.String("run-id", "cli-recall", "run identifier")
+		stage := fsFlags.String("stage", "plan", "recipe stage")
+		allowPrivate := fsFlags.Bool("allow-private", false, "include private KB cards")
+		privateKB := fsFlags.String("private-kb", "", "path to optional private OKS root")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		if strings.TrimSpace(*query) == "" {
+			fmt.Fprintln(os.Stderr, "error: --query is required")
+			return 2
+		}
+		res, err := oks.Recall(*kbDir, *runID, *stage, *query, *topK, *allowPrivate, *privateKB)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		b, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	case "promote":
+		fsFlags := flag.NewFlagSet("oks promote", flag.ContinueOnError)
+		kbDir := fsFlags.String("kb", filepath.Join("kb", "oks"), "path to OKS knowledge base root")
+		candID := fsFlags.String("candidate-id", "", "candidate draft ID")
+		signoff := fsFlags.String("signoff", "", "human reviewer signoff")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		if strings.TrimSpace(*candID) == "" || strings.TrimSpace(*signoff) == "" {
+			fmt.Fprintln(os.Stderr, "error: --candidate-id and --signoff are required")
+			return 2
+		}
+		wikiPath, err := oks.PromoteDraft(*kbDir, *candID, *signoff)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		b, _ := json.MarshalIndent(map[string]string{
+			"candidate_id": *candID,
+			"wiki_path":    wikiPath,
+			"signoff":      *signoff,
+		}, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "unknown oks subcommand %q (expected snapshot|recall|promote)\n", args[0])
+		return 2
+	}
 }
 
 // runCheckBoundaries enforces the one-way dependency firewall:

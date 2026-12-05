@@ -1,0 +1,15 @@
+{
+  "applicability_scope": {
+    "domains": ["software-engineering", "autonomous-research"],
+    "stages": ["plan", "build", "verify_repair"]
+  },
+  "candidate_id": "OKS-002-prefix-cache-static-prefix",
+  "draft_path": "drafts/OKS-002-prefix-cache-static-prefix.json",
+  "evidence_run_ids": ["arch-v1.2-review"],
+  "failure_pattern": "将动态报错、随机时间戳或每轮变化的召回记忆插在 System Prompt 与 Tool Schema 之前，导致 vLLM Automatic Prefix Caching 与 Gemini Context Cache 每轮失效",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "严格固定前序静态块顺序（系统契约 + 工具 Schema + 冻结 Recipe + 冻结 OKS Snapshot SHA），把工具输出、编译报错和每步观测全部追加在消息尾部。",
+  "reviewer_signoff": "v1.2-baseline-seed",
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": ["prefix_cache", "vllm", "context_compiler", "agentloop", "cost"]
+}
