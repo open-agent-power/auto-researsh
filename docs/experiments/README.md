@@ -17,4 +17,4 @@
 
 ## 当前活跃试验
 
-- *暂无进行中的试验记录；准备接入 `Qwen/Qwen2.5-Coder-32B-Instruct-AWQ`（环境变量注入）跑首轮 CP0 / 3 题黄金烟测。*
+- **[EXP-001 · A+B 全链路确定性闭环联调](20261205-e2e-deterministic-pipeline.md)**（2026-12-05 · `SQLiteStore` + `agentloop` + `judge` 全绿，待接真实 32B 模型跑 EXP-002）

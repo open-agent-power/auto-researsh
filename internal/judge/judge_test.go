@@ -9,9 +9,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
 )
+
+type spyDockerRunner struct {
+	invocations [][]string
+}
+
+func (s *spyDockerRunner) Run(_ context.Context, _ string, args []string, _ time.Duration) (int, string, string, bool, int64, error) {
+	s.invocations = append(s.invocations, append([]string(nil), args...))
+	return 0, "ok\n", "", false, 15, nil
+}
 
 type fixtureEnv struct {
 	repoDir       string
@@ -284,5 +294,51 @@ func TestJudgeRejectsTamperedArtifactsAndNoSilentDowngrade(t *testing.T) {
 	}
 	if _, err := JudgeRun(ctx, runHoldout, Options{SecretsDir: f.secretsDir, IsolationMode: IsolationRootlessDocker, DockerImageDigest: "sha256:deadbeef"}); !errors.Is(err, ErrSilentDowngradeForbidden) {
 		t.Fatalf("expected ErrSilentDowngradeForbidden when docker runtime missing/disabled, got %v", err)
+	}
+}
+
+func TestJudgeTier2DockerIsolationPassed(t *testing.T) {
+	f := setupFixture(t)
+	ctx := context.Background()
+
+	// Add a sealed_holdout hidden test matching setupFixture's task_id.
+	holdoutDir := filepath.Join(f.secretsDir, "sealed_holdout", "calc_strict_positive")
+	if err := os.MkdirAll(holdoutDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(holdoutDir, "test_hidden.py"), []byte("import unittest\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	runHoldout := makeRunDir(t, f, "run-tier2-ok", "sealed_holdout", f.goodPatch, nil)
+	runner := &spyDockerRunner{}
+	const digest = "ghcr.io/open-agent-power/ar-py312@sha256:0123456789abcdef"
+
+	trial, err := JudgeRun(ctx, runHoldout, Options{
+		SecretsDir:        f.secretsDir,
+		IsolationMode:     IsolationRootlessDocker,
+		DockerImageDigest: digest,
+		DockerRunner:      runner,
+		PythonBin:         "python3",
+	})
+	if err != nil {
+		t.Fatalf("JudgeRun(Tier-2) failed: %v", err)
+	}
+	if trial.Status != StatusPassed || trial.IsolationMode != IsolationRootlessDocker {
+		t.Fatalf("expected passed Tier-2 trial, got %+v", trial)
+	}
+	if trial.DockerImageDigest == nil || *trial.DockerImageDigest != digest {
+		t.Fatalf("expected DockerImageDigest %q recorded, got %v", digest, trial.DockerImageDigest)
+	}
+	if len(runner.invocations) != 2 {
+		t.Fatalf("expected 2 docker invocations (public regression + hidden tests), got %d", len(runner.invocations))
+	}
+	for i, args := range runner.invocations {
+		joined := strings.Join(args, " ")
+		for _, want := range []string{"--network=none", "--read-only", "--cap-drop=ALL", "--user 65532:65532", digest} {
+			if !strings.Contains(joined, want) {
+				t.Fatalf("invocation %d missing hardened flag %q: %s", i, want, joined)
+			}
+		}
 	}
 }

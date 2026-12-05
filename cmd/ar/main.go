@@ -14,13 +14,14 @@ import (
 	"strings"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/evalpack"
 	"github.com/open-agent-power/auto-research-agentarts/internal/gate"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
 	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
 )
 
-const version = "0.3.0-m3-track-b"
+const version = "0.4.0-main"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -47,6 +48,8 @@ func main() {
 		os.Exit(runGate(os.Args[2:]))
 	case "oks":
 		os.Exit(runOKS(os.Args[2:]))
+	case "eval-pack":
+		os.Exit(runEvalPack(os.Args[2:]))
 	case "check-boundaries":
 		os.Exit(runCheckBoundaries(os.Args[2:]))
 	case "-h", "--help", "help":
@@ -72,6 +75,7 @@ Usage:
                                       Evaluate 4D Pareto batch verdict across baseline vs candidate TaskTrials
   ar oks <snapshot|recall|promote> ...
                                       Manage local OKS knowledge cards (kb/oks) without repo bloat
+  ar eval-pack <check|list> ...       Validate catalog.yaml Group Splits or list benchmark tasks
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -316,6 +320,67 @@ func runOKS(args []string) int {
 		return 0
 	default:
 		fmt.Fprintf(os.Stderr, "unknown oks subcommand %q (expected snapshot|recall|promote)\n", args[0])
+		return 2
+	}
+}
+
+func runEvalPack(args []string) int {
+	if len(args) < 1 {
+		fmt.Fprintln(os.Stderr, "usage: ar eval-pack <check|list> [flags]")
+		return 2
+	}
+	switch args[0] {
+	case "check":
+		fsFlags := flag.NewFlagSet("eval-pack check", flag.ContinueOnError)
+		catPath := fsFlags.String("catalog", filepath.Join("eval_packs", "catalog.yaml"), "path to catalog.yaml")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		specs, err := evalpack.LoadCatalog(*catPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		bySplit := make(map[string]int)
+		groups := make(map[string]bool)
+		for _, s := range specs {
+			bySplit[s.Split]++
+			groups[s.GroupID] = true
+		}
+		out := map[string]any{
+			"ok":          true,
+			"catalog":     *catPath,
+			"total_tasks": len(specs),
+			"group_count": len(groups),
+			"by_split":    bySplit,
+		}
+		b, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	case "list":
+		fsFlags := flag.NewFlagSet("eval-pack list", flag.ContinueOnError)
+		catPath := fsFlags.String("catalog", filepath.Join("eval_packs", "catalog.yaml"), "path to catalog.yaml")
+		split := fsFlags.String("split", "", "optional split filter (smoke|dev|validation|sealed_holdout)")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		specs, err := evalpack.LoadCatalog(*catPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		if *split != "" {
+			specs, err = evalpack.FilterBySplit(specs, *split)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "error: %v\n", err)
+				return 2
+			}
+		}
+		b, _ := json.MarshalIndent(specs, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "unknown eval-pack subcommand %q (expected check|list)\n", args[0])
 		return 2
 	}
 }

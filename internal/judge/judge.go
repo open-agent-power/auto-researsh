@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/sandbox"
 )
 
 const (
@@ -54,6 +55,7 @@ type Options struct {
 	SecretsDir        string
 	IsolationMode     string
 	DockerImageDigest string
+	DockerRunner      sandbox.CommandRunner
 	HiddenTestCmd     []string
 	PythonBin         string
 	Timeout           time.Duration
@@ -177,10 +179,11 @@ func JudgeRun(ctx context.Context, runDir string, opts Options) (*TaskTrial, err
 			return nil, fmt.Errorf("%w: rootless_docker requires non-empty DockerImageDigest", ErrHandoffVerification)
 		}
 		digestPtr = &d
-		if _, lookErr := exec.LookPath("docker"); lookErr != nil {
-			return nil, fmt.Errorf("%w: docker CLI unavailable in PATH (%v)", ErrSilentDowngradeForbidden, lookErr)
+		if opts.DockerRunner == nil {
+			if _, lookErr := exec.LookPath("docker"); lookErr != nil {
+				return nil, fmt.Errorf("%w: docker CLI unavailable in PATH (%v)", ErrSilentDowngradeForbidden, lookErr)
+			}
 		}
-		return nil, fmt.Errorf("%w: Tier-2 rootless_docker sandbox executor not enabled on this runner yet", ErrSilentDowngradeForbidden)
 	}
 
 	metrics, err := parseTraceMetrics(filepath.Join(absRunDir, "trace.jsonl"))
@@ -222,6 +225,7 @@ func JudgeRun(ctx context.Context, runDir string, opts Options) (*TaskTrial, err
 		patchPath,
 		patchBytes,
 		metrics,
+		isoMode,
 		opts,
 		pythonBin,
 		timeout,
@@ -277,6 +281,7 @@ func evaluateRun(
 	patchPath string,
 	patchBytes []byte,
 	metrics traceMetrics,
+	isoMode string,
 	opts Options,
 	pythonBin string,
 	timeout time.Duration,
@@ -357,13 +362,44 @@ func evaluateRun(
 	}
 	patchApplied = true
 
+	var dockerExec *sandbox.DockerWorkspaceExecutor
+	if isoMode == IsolationRootlessDocker {
+		var dockErr error
+		dockerExec, dockErr = sandbox.NewDockerWorkspaceExecutor(sandbox.DockerConfig{
+			WorkspaceRoot: workRepo,
+			BuildCacheDir: filepath.Join(tempRoot, "docker-cache"),
+			ImageDigest:   opts.DockerImageDigest,
+			Runner:        opts.DockerRunner,
+		})
+		if dockErr != nil {
+			return StatusInfraError, patchApplied, false, false, fmt.Sprintf("init docker sandbox: %v", dockErr)
+		}
+	}
+
+	execEvalCmd := func(argv []string) (int, string, error) {
+		if dockerExec != nil {
+			res, execErr := dockerExec.Exec(ctx, contracts.ExecRequest{
+				Argv:    argv,
+				Timeout: timeout,
+			})
+			if execErr != nil {
+				return -1, res.Stdout + "\n" + res.Stderr, execErr
+			}
+			if res.TimedOut {
+				return -1, res.Stdout + "\n" + res.Stderr, fmt.Errorf("container timed out after %s", timeout)
+			}
+			return res.ExitCode, res.Stdout + "\n" + res.Stderr, nil
+		}
+		return runSubprocess(ctx, workRepo, env, timeout, argv[0], argv[1:]...)
+	}
+
 	// Run public regression suite BEFORE staging hidden tests so e.g. `go test ./...`
 	// never runs injected hidden assertions during the public regression check.
 	var regOut string
 	var regInfra bool
 	if len(publicCmd) > 0 {
 		resolvedPub := resolvePythonToken(publicCmd, pythonBin)
-		code, out, runErr := runSubprocess(ctx, workRepo, env, timeout, resolvedPub[0], resolvedPub[1:]...)
+		code, out, runErr := execEvalCmd(resolvedPub)
 		regOut = trimTail(out, 400)
 		if runErr != nil {
 			regInfra = true
@@ -400,7 +436,7 @@ func evaluateRun(
 	} else {
 		hiddenCmd = resolvePythonToken(hiddenCmd, pythonBin)
 	}
-	code, out, runErr := runSubprocess(ctx, workRepo, env, timeout, hiddenCmd[0], hiddenCmd[1:]...)
+	code, out, runErr := execEvalCmd(hiddenCmd)
 	tgtOut := trimTail(out, 400)
 	tgtInfra := false
 	if runErr != nil {
