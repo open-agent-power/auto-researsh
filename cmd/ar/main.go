@@ -14,11 +14,12 @@ import (
 	"strings"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/gate"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
 )
 
-const version = "0.2.0-m2-track-b"
+const version = "0.3.0-m3-track-b"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -41,6 +42,8 @@ func main() {
 		os.Exit(runFreeze(os.Args[2:]))
 	case "judge":
 		os.Exit(runJudge(os.Args[2:]))
+	case "gate":
+		os.Exit(runGate(os.Args[2:]))
 	case "check-boundaries":
 		os.Exit(runCheckBoundaries(os.Args[2:]))
 	case "-h", "--help", "help":
@@ -53,7 +56,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println(`ar — Auto Research Go Control Plane CLI (M2 Track B)
+	fmt.Println(`ar — Auto Research Go Control Plane CLI (M3 Track B)
 
 Usage:
   ar version                          Print binary and runtime metadata
@@ -62,6 +65,8 @@ Usage:
                                       Deterministically freeze a v0.4 Recipe into resolved_recipe.json
   ar judge --run-dir <dir> [--secrets-dir <dir>] [--isolation-mode <mode>] [--docker-image-digest <d>] [--overwrite]
                                       Run isolated blind judge and emit task_trial.json
+  ar gate --baseline-dir <dir> --candidate-dir <dir> [--governance eval_packs/governance.yaml] [--batch-id <id>] [--split <split>] [--eval-stats workers/python/eval_stats.py] [--out <path>] [--overwrite]
+                                      Evaluate 4D Pareto batch verdict across baseline vs candidate TaskTrials
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -159,6 +164,77 @@ func runJudge(args []string) int {
 	}
 	b, _ := json.MarshalIndent(trial, "", "  ")
 	fmt.Println(string(b))
+	return 0
+}
+
+func runGate(args []string) int {
+	fsFlags := flag.NewFlagSet("gate", flag.ContinueOnError)
+	baseDir := fsFlags.String("baseline-dir", "", "directory containing baseline task_trial.json artifacts")
+	candDir := fsFlags.String("candidate-dir", "", "directory containing candidate task_trial.json artifacts")
+	govPath := fsFlags.String("governance", filepath.Join("eval_packs", "governance.yaml"), "path to governance.yaml")
+	batchID := fsFlags.String("batch-id", "batch-eval-01", "batch identifier")
+	split := fsFlags.String("split", "dev", "dataset split (smoke|dev|validation|sealed_holdout)")
+	evalStats := fsFlags.String("eval-stats", filepath.Join("workers", "python", "eval_stats.py"), "path to eval_stats.py (empty to skip)")
+	pythonBin := fsFlags.String("python", "python3", "python executable path")
+	outPath := fsFlags.String("out", "", "optional output path for batch_verdict.json")
+	overwrite := fsFlags.Bool("overwrite", false, "overwrite existing --out file")
+	if err := fsFlags.Parse(args); err != nil {
+		return 2
+	}
+	if *baseDir == "" || *candDir == "" {
+		fmt.Fprintln(os.Stderr, "error: --baseline-dir and --candidate-dir are required")
+		return 2
+	}
+	gov, govSHA, err := gate.LoadGovernance(*govPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 2
+	}
+	baseTrials, err := gate.LoadTrialsFromDir(*baseDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading baseline trials: %v\n", err)
+		return 2
+	}
+	candTrials, err := gate.LoadTrialsFromDir(*candDir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error loading candidate trials: %v\n", err)
+		return 2
+	}
+
+	statsScript := *evalStats
+	if statsScript != "" {
+		if _, err := os.Stat(statsScript); os.IsNotExist(err) {
+			statsScript = ""
+		}
+	}
+
+	verdict, err := gate.Evaluate(context.Background(), gate.EvaluateRequest{
+		BatchID:                *batchID,
+		DatasetSplit:           *split,
+		BaselineBatchID:        filepath.Base(filepath.Clean(*baseDir)),
+		CandidateBatchID:       filepath.Base(filepath.Clean(*candDir)),
+		Governance:             gov,
+		GovernancePolicySHA256: govSHA,
+		BaselineTrials:         baseTrials,
+		CandidateTrials:        candTrials,
+		EvalStatsScript:        statsScript,
+		PythonBin:              *pythonBin,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 2
+	}
+	if *outPath != "" {
+		if err := gate.WriteVerdict(*outPath, verdict, *overwrite); err != nil {
+			fmt.Fprintf(os.Stderr, "error writing verdict: %v\n", err)
+			return 2
+		}
+	}
+	b, _ := json.MarshalIndent(verdict, "", "  ")
+	fmt.Println(string(b))
+	if verdict.Verdict == gate.VerdictRollback {
+		return 1
+	}
 	return 0
 }
 
