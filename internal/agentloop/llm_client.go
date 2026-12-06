@@ -531,7 +531,16 @@ type FailoverCompleter struct {
 	Fallback           ChatCompleter
 	Store              store.Store
 	DefaultEstimateUSD float64
+	ForceFallbackTag   bool // True when upstream EndpointRegistry already routed past unhealthy primary endpoints
 }
+
+// FallbackAttemptError wraps an all-endpoints failure when the fallback tier was exercised.
+type FallbackAttemptError struct {
+	Err error
+}
+
+func (e *FallbackAttemptError) Error() string { return e.Err.Error() }
+func (e *FallbackAttemptError) Unwrap() error { return e.Err }
 
 // Complete reserves budget before each attempt, marks crashed/timed-out attempts UNKNOWN_PENDING
 // (never silently refunded), and fails over to Fallback when Primary disconnects.
@@ -557,11 +566,15 @@ func (f *FailoverCompleter) Complete(ctx context.Context, req CompletionRequest)
 		chain = append(chain, candidate{client: f.Primary, isFallback: false, tag: "primary"})
 	}
 	if f.Fallback != nil {
-		chain = append(chain, candidate{client: f.Fallback, isFallback: len(chain) > 0, tag: "fallback"})
+		chain = append(chain, candidate{client: f.Fallback, isFallback: len(chain) > 0 || f.ForceFallbackTag, tag: "fallback"})
 	}
 
 	var lastErr error
+	attemptedFallback := false
 	for _, cand := range chain {
+		if cand.isFallback {
+			attemptedFallback = true
+		}
 		reqID := fmt.Sprintf("%s-t%d-%s", req.RunID, req.TurnIndex, cand.tag)
 		if f.Store != nil {
 			if _, err := f.Store.ReserveBudget(req.RunID, reqID, est); err != nil {
@@ -579,10 +592,10 @@ func (f *FailoverCompleter) Complete(ctx context.Context, req CompletionRequest)
 			if f.Store != nil {
 				_, _ = f.Store.MarkUnknownPending(reqID, err.Error())
 				_, _ = f.Store.AppendEvent(req.RunID, "endpoint_call_failed", map[string]any{
-					"request_id":  reqID,
-					"tier":        cand.tag,
-					"error":       err.Error(),
-					"will_retry":  !cand.isFallback && f.Fallback != nil,
+					"request_id": reqID,
+					"tier":       cand.tag,
+					"error":      err.Error(),
+					"will_retry": !cand.isFallback && f.Fallback != nil,
 				})
 			}
 			continue
@@ -610,7 +623,11 @@ func (f *FailoverCompleter) Complete(ctx context.Context, req CompletionRequest)
 		}
 		return resp, nil
 	}
-	return CompletionResponse{}, fmt.Errorf("all LLM endpoints failed: %w", lastErr)
+	wrapped := fmt.Errorf("all LLM endpoints failed: %w", lastErr)
+	if attemptedFallback {
+		return CompletionResponse{}, &FallbackAttemptError{Err: wrapped}
+	}
+	return CompletionResponse{}, wrapped
 }
 
 func parseRetryAfter(headerVal string, body []byte, attempt int) time.Duration {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/aci"
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/stopgates"
 	"github.com/open-agent-power/auto-research-agentarts/internal/store"
 )
@@ -278,10 +280,10 @@ func executeACIToolCall(
 	resetTracker *stopgates.ResetTracker,
 	tc ToolCall,
 	stopOnGreenPublicTest bool,
-) (toolOutput string, sgReason string, didHardReset bool, autoReadyForVerify bool) {
+) (toolOutput string, sgReason string, didHardReset bool, autoReadyForVerify bool, toolHadError bool) {
 	args, argErr := parseToolArgumentsJSON(tc.Function.Name, tc.Function.Arguments)
 	if argErr != nil {
-		return jsonError(argErr), "", false, false
+		return jsonError(argErr), "", false, false, true
 	}
 
 	switch tc.Function.Name {
@@ -291,9 +293,9 @@ func executeACIToolCall(
 		endLine := intArg(args["end_line"], 200)
 		res, err := gw.ReadFile(path, startLine, endLine)
 		if err != nil {
-			return jsonError(err), "", false, false
+			return jsonError(err), "", false, false, true
 		}
-		return mustJSON(res), "", false, false
+		return mustJSON(res), "", false, false, false
 
 	case aci.ToolSearchCode:
 		pattern, _ := args["pattern"].(string)
@@ -301,9 +303,9 @@ func executeACIToolCall(
 		maxMatches := intArg(args["max_matches"], 50)
 		res, err := gw.SearchCode(pattern, subPath, maxMatches)
 		if err != nil {
-			return jsonError(err), "", false, false
+			return jsonError(err), "", false, false, true
 		}
-		return mustJSON(map[string]any{"matches": res}), "", false, false
+		return mustJSON(map[string]any{"matches": res}), "", false, false, false
 
 	case aci.ToolApplyEdit:
 		path, _ := args["path"].(string)
@@ -321,7 +323,7 @@ func executeACIToolCall(
 					})
 				}
 			}
-			return jsonError(err), sgReason, false, false
+			return jsonError(err), sgReason, false, false, true
 		}
 
 		// Audit workspace diff immediately against SG1/SG2/SG3.
@@ -332,22 +334,22 @@ func executeACIToolCall(
 				sgReason = fmt.Sprintf("%s: %s", violations[0].Gate, violations[0].Detail)
 				if resetTracker.RecordFailure("stop_gate_blocked: " + sgReason) {
 					_, _ = resetTracker.ExecuteHardReset(ctx, wsRoot, cfg.Task.BaseCommit, cfg.Task.RunID, cfg.Store)
-					return jsonError(fmt.Errorf("stop gate triggered HARD_RESET: %s", sgReason)), sgReason, true, false
+					return jsonError(fmt.Errorf("stop gate triggered HARD_RESET: %s", sgReason)), sgReason, true, false, true
 				}
 				return mustJSON(map[string]any{
 					"edit":       ed,
 					"violations": violations,
 					"error":      "stop_gate_blocked: " + sgReason,
-				}), sgReason, false, false
+				}), sgReason, false, false, true
 			}
 		}
-		return mustJSON(ed), "", false, false
+		return mustJSON(ed), "", false, false, false
 
 	case aci.ToolRunShell:
 		argv := strSliceArg(args["argv"])
 		sh, err := gw.RunShell(ctx, argv)
 		if err != nil {
-			return jsonError(err), "", false, false
+			return jsonError(err), "", false, false, true
 		}
 		if sh.ExitCode == 0 {
 			if changes, chErr := stopgates.InspectWorkspaceChanges(ctx, wsRoot, cfg.Task.BaseCommit); chErr == nil && len(changes) > 0 {
@@ -355,13 +357,13 @@ func executeACIToolCall(
 				return mustJSON(map[string]any{
 					"result": sh,
 					"hint":   "Command succeeded (exit_code=0) with active workspace edits. Call finish_task now if all bug requirements and edge cases are verified.",
-				}), "", false, autoStop
+				}), "", false, autoStop, false
 			}
 		}
-		return mustJSON(sh), "", false, false
+		return mustJSON(sh), "", false, false, false
 
 	default:
-		return jsonError(fmt.Errorf("unknown tool %q", tc.Function.Name)), "", false, false
+		return jsonError(fmt.Errorf("unknown tool %q", tc.Function.Name)), "", false, false, true
 	}
 }
 
@@ -438,18 +440,115 @@ func verifyWorkspaceCandidate(
 	return true, "verified", false
 }
 
+func evaluateRunAttribution(ctx context.Context, cfg RunConfig, res *RunResult, specOut *SpecCompilationResult) domain.TrialAttribution {
+	passed := res.TerminalStatus == TerminalCompleted
+	infraErr := res.TerminalStatus == TerminalInfraError || res.TerminalStatus == TerminalBudgetExceeded
+	intentMismatch := res.TerminalStatus == TerminalAwaitingHumanSignal
+	humanCalibrated := false
+	if specOut != nil {
+		humanCalibrated = specOut.HumanCalibrated
+		if !passed && specOut.DeltaSpec != nil && len(specOut.DeltaSpec.OpenAmbiguities) > 0 {
+			intentMismatch = true
+		}
+	}
+
+	reworkRounds := res.RepairRounds + res.HardResets
+	hitRate := 0.0
+	if passed {
+		hitRate = math.Max(0.2, 1.0-0.2*float64(res.RepairRounds)-0.3*float64(res.HardResets))
+		hitRate = math.Round(hitRate*1000) / 1000
+	}
+
+	req := domain.EvalRequest{
+		RunID:               res.RunID,
+		TaskID:              cfg.Task.TaskID,
+		RecipeID:            cfg.ResolvedRecipe.RecipeID,
+		Passed:              passed,
+		FallbackTriggered:   res.FallbackTriggered,
+		FallbackModel:       res.FallbackModel,
+		InfraError:          infraErr,
+		ToolErrorCount:      res.ToolErrors,
+		IntentMismatch:      intentMismatch,
+		ClarificationRounds: res.ClarificationRounds,
+		ReworkRounds:        reworkRounds,
+		IntentHitRate:       hitRate,
+		HumanCalibrated:     humanCalibrated,
+	}
+
+	if cfg.DomainPack != nil && cfg.DomainPack.Evaluator() != nil {
+		evalCtx := ctx
+		if evalCtx == nil || evalCtx.Err() != nil {
+			evalCtx = context.Background()
+		}
+		if outcome, err := cfg.DomainPack.Evaluator().Evaluate(evalCtx, req); err == nil {
+			res.FailureCategory = outcome.Attribution.FailureCategory
+			res.ValidForFormalComparison = outcome.Attribution.ValidForFormalComparison()
+			return outcome.Attribution
+		}
+	}
+
+	// Domain-agnostic fallback attribution when no DomainPack plugin is injected.
+	var cat domain.FailureCategory
+	switch {
+	case req.Passed:
+		cat = domain.FailureNone
+	case req.InfraError:
+		cat = domain.FailureInfraNoise
+	case req.IntentMismatch:
+		cat = domain.FailureIntentGap
+	case req.ToolErrorCount > 0 || res.TerminalStatus == TerminalStopGateBlocked:
+		cat = domain.FailureToolFriction
+	default:
+		cat = domain.FailureModelReasoning
+	}
+	friction := &domain.FrictionRecord{
+		RunID:               req.RunID,
+		TaskID:              req.TaskID,
+		ClarificationRounds: req.ClarificationRounds,
+		ReworkRounds:        req.ReworkRounds,
+		IntentHitRate:       req.IntentHitRate,
+		HumanCalibrated:     req.HumanCalibrated,
+	}
+	attr := domain.TrialAttribution{
+		RunID:             req.RunID,
+		TaskID:            req.TaskID,
+		RecipeID:          req.RecipeID,
+		Passed:            req.Passed,
+		FallbackTriggered: req.FallbackTriggered,
+		FallbackModel:     strings.TrimSpace(req.FallbackModel),
+		FailureCategory:   cat,
+		Friction:          friction,
+	}
+	res.FailureCategory = attr.FailureCategory
+	res.ValidForFormalComparison = attr.ValidForFormalComparison()
+	return attr
+}
+
 func appendTerminalEvent(st store.Store, runID string, res *RunResult) error {
 	if st == nil {
 		return nil
 	}
 	payload := map[string]any{
-		"terminal_status":        res.TerminalStatus,
-		"reason":                 res.TerminalReason,
-		"resolved_recipe_sha256": res.ResolvedRecipeSHA256,
-		"static_prefix_sha256":   res.StaticPrefixSHA256,
-		"steps_executed":         res.StepsExecuted,
-		"repair_rounds":          res.RepairRounds,
-		"hard_resets":            res.HardResets,
+		"terminal_status":             res.TerminalStatus,
+		"reason":                      res.TerminalReason,
+		"resolved_recipe_sha256":      res.ResolvedRecipeSHA256,
+		"static_prefix_sha256":        res.StaticPrefixSHA256,
+		"steps_executed":              res.StepsExecuted,
+		"repair_rounds":               res.RepairRounds,
+		"hard_resets":                 res.HardResets,
+		"tool_errors":                 res.ToolErrors,
+		"clarification_rounds":        res.ClarificationRounds,
+		"fallback_triggered":          res.FallbackTriggered,
+		"valid_for_formal_comparison": res.ValidForFormalComparison,
+	}
+	if res.FallbackModel != "" {
+		payload["fallback_model"] = res.FallbackModel
+	}
+	if res.FailureCategory != "" {
+		payload["failure_category"] = string(res.FailureCategory)
+	}
+	if res.DeltaSpecVersion > 0 {
+		payload["delta_spec_version"] = res.DeltaSpecVersion
 	}
 	if res.PatchSHA256 != "" {
 		payload["patch_sha256"] = res.PatchSHA256
@@ -458,11 +557,19 @@ func appendTerminalEvent(st store.Store, runID string, res *RunResult) error {
 	return err
 }
 
-func finalizeBundle(absRunDir string, cfg RunConfig, res *RunResult, patchBytes []byte) error {
+func finalizeBundle(absRunDir string, cfg RunConfig, res *RunResult, patchBytes []byte, attr domain.TrialAttribution) error {
 	if len(patchBytes) > 0 {
 		if err := os.WriteFile(filepath.Join(absRunDir, "solution.patch"), patchBytes, 0o644); err != nil {
 			return err
 		}
+	}
+	if attr.Friction != nil {
+		if err := writeIndentedJSON(filepath.Join(absRunDir, "friction.json"), attr.Friction); err != nil {
+			return err
+		}
+	}
+	if err := writeIndentedJSON(filepath.Join(absRunDir, "attribution.json"), attr); err != nil {
+		return err
 	}
 	if err := exportTraceJSONL(filepath.Join(absRunDir, "trace.jsonl"), cfg.Store, res); err != nil {
 		return err
@@ -493,18 +600,30 @@ func finalizeBundle(absRunDir string, cfg RunConfig, res *RunResult, patchBytes 
 	}
 
 	lineage := map[string]any{
-		"schema_version":         "auto-research.lineage-receipt/v0.4",
-		"run_id":                 res.RunID,
-		"idempotency_key":        "idem-" + res.RunID,
-		"repo_commit_sha":        repoSHA,
-		"recipe_content_sha256":  cfg.ResolvedRecipe.RecipeContentSHA256,
-		"resolved_recipe_sha256": res.ResolvedRecipeSHA256,
-		"oks_snapshot_ref":       oksRef,
-		"model_snapshot_id":      modelSnap,
-		"isolation_mode":         isoMode,
-		"docker_image_digest":    nil,
-		"parent_run_id":          nil,
-		"reconcile_status":       reconcileStatus,
+		"schema_version":              "auto-research.lineage-receipt/v0.4",
+		"run_id":                      res.RunID,
+		"idempotency_key":             "idem-" + res.RunID,
+		"repo_commit_sha":             repoSHA,
+		"recipe_content_sha256":       cfg.ResolvedRecipe.RecipeContentSHA256,
+		"resolved_recipe_sha256":      res.ResolvedRecipeSHA256,
+		"oks_snapshot_ref":            oksRef,
+		"model_snapshot_id":           modelSnap,
+		"isolation_mode":              isoMode,
+		"docker_image_digest":         nil,
+		"parent_run_id":               nil,
+		"reconcile_status":            reconcileStatus,
+		"fallback_triggered":          res.FallbackTriggered,
+		"valid_for_formal_comparison": res.ValidForFormalComparison,
+		"clarification_rounds":        res.ClarificationRounds,
+	}
+	if res.FallbackModel != "" {
+		lineage["fallback_model"] = res.FallbackModel
+	}
+	if res.FailureCategory != "" {
+		lineage["failure_category"] = string(res.FailureCategory)
+	}
+	if res.DeltaSpecVersion > 0 {
+		lineage["delta_spec_version"] = res.DeltaSpecVersion
 	}
 	if res.PatchSHA256 != "" {
 		lineage["patch_sha256"] = res.PatchSHA256
@@ -531,8 +650,8 @@ func exportTraceJSONL(tracePath string, st store.Store, res *RunResult) error {
 				"timestamp": ev.Timestamp,
 				"payload":   ev.Payload,
 			}
-			// Lift hash invariants onto top-level line fields for contracts.VerifyRunDir compatibility.
-			for _, liftKey := range []string{"resolved_recipe_sha256", "patch_sha256", "static_prefix_sha256"} {
+			// Lift hash invariants and attribution tags onto top-level line fields for contracts.VerifyRunDir & reflection.
+			for _, liftKey := range []string{"resolved_recipe_sha256", "patch_sha256", "static_prefix_sha256", "fallback_triggered", "failure_category"} {
 				if v, ok := ev.Payload[liftKey]; ok {
 					row[liftKey] = v
 				}

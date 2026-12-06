@@ -9,22 +9,27 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/aci"
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
 	"github.com/open-agent-power/auto-research-agentarts/internal/store"
 )
 
 func findPythonBin(t *testing.T) string {
 	t.Helper()
-	venvWin := filepath.Join("..", "..", ".venv", "Scripts", "python.exe")
-	if abs, err := filepath.Abs(venvWin); err == nil {
-		if _, statErr := os.Stat(abs); statErr == nil {
-			return abs
+	if runtime.GOOS == "windows" {
+		venvWin := filepath.Join("..", "..", ".venv", "Scripts", "python.exe")
+		if abs, err := filepath.Abs(venvWin); err == nil {
+			if _, statErr := os.Stat(abs); statErr == nil {
+				return abs
+			}
 		}
 	}
 	for _, c := range []string{"python3", "python"} {
@@ -777,5 +782,465 @@ func TestStopImmediatelyAfterGreenPublicTestSavesExtraTurn(t *testing.T) {
 	}
 	if res.TerminalStatus != TerminalCompleted || res.StepsExecuted != 2 {
 		t.Fatalf("expected TerminalCompleted in exactly 2 steps, got %+v", res)
+	}
+}
+
+func TestDomainPackCounterExampleHaltAndIncrementalDeltaSpecResume(t *testing.T) {
+	pyBin := findPythonBin(t)
+	tmp := t.TempDir()
+	originRepo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(originRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseSHA := initFixtureRepo(t, originRepo)
+
+	worktreeDir := filepath.Join(tmp, "wt")
+	wtCmd := exec.Command("git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", worktreeDir, baseSHA)
+	wtCmd.Dir = originRepo
+	if out, err := wtCmd.CombinedOutput(); err != nil {
+		t.Fatalf("git worktree add: %v (%s)", err, string(out))
+	}
+
+	src, err := recipe.LoadRecipe(filepath.Join("..", "..", "recipes", "swe", "R-SWE-03-INTENT-DELTA-SPEC.json"))
+	if err != nil {
+		t.Fatalf("load R-SWE-03 recipe: %v", err)
+	}
+	resolved, err := recipe.Resolve(src, recipe.ResolveOptions{DefaultModel: "qwen2.5-coder-32b-instruct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	swePack := domain.NewSWEPack()
+	pubCmd := []string{pyBin, "-m", "unittest", "discover", "-s", "tests", "-q"}
+
+	// Phase 1: Underspecified prompt under intent_clarify_mode="enforce" with no responder -> must halt with 1-3 counter-examples!
+	haltRunDir := filepath.Join(tmp, "runs", "run-clarify-halt")
+	st1, err := store.OpenSQLiteStore(filepath.Join(tmp, "ledger1.sqlite"), 1.0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st1.Close()
+
+	noopComp := &scriptedCompleter{fn: func(turn int32, _ CompletionRequest) (CompletionResponse, error) {
+		t.Fatalf("LLM must not be called when S1 counter-example gate halts at turn %d", turn)
+		return CompletionResponse{}, nil
+	}}
+
+	haltRes, haltErr := Execute(context.Background(), RunConfig{
+		RunDir:       haltRunDir,
+		WorkspaceDir: worktreeDir,
+		Task: TaskInput{
+			TaskID:           "calc_ambiguous_01",
+			RepoPath:         originRepo,
+			BaseCommit:       baseSHA,
+			ProblemStatement: "Fix clamp_non_negative so negative inputs are handled properly.",
+			OwnedPaths:       []string{"calc.py"},
+			PublicTestCmd:    pubCmd,
+		},
+		ResolvedRecipe: resolved,
+		DomainPack:     swePack,
+		Completer:      noopComp,
+		Store:          st1,
+		RepoCommitSHA:  "1111111111111111111111111111111111111111",
+	})
+	if !errors.Is(haltErr, ErrAwaitingHumanSignal) {
+		t.Fatalf("expected ErrAwaitingHumanSignal, got %v", haltErr)
+	}
+	if haltRes == nil || haltRes.TerminalStatus != TerminalAwaitingHumanSignal || haltRes.FailureCategory != domain.FailureIntentGap {
+		t.Fatalf("expected TerminalAwaitingHumanSignal + FailureIntentGap, got %+v", haltRes)
+	}
+	if rep, vErr := contracts.VerifyRunDir(haltRunDir); vErr != nil || !rep.OK {
+		t.Fatalf("VerifyRunDir failed on halted clarification bundle: err=%v rep=%+v", vErr, rep)
+	}
+
+	rawQuestions, err := os.ReadFile(filepath.Join(haltRunDir, "clarification_questions.json"))
+	if err != nil {
+		t.Fatalf("missing clarification_questions.json: %v", err)
+	}
+	var qArt ClarificationArtifact
+	if err := json.Unmarshal(rawQuestions, &qArt); err != nil {
+		t.Fatal(err)
+	}
+	if qArt.Resolved || len(qArt.Questions) == 0 || len(qArt.Questions[0].CounterExamples) < 1 || len(qArt.Questions[0].CounterExamples) > 3 {
+		t.Fatalf("expected 1..3 counter-examples on unresolved artifact, got %+v", qArt)
+	}
+
+	rawDeltaV1, err := os.ReadFile(filepath.Join(haltRunDir, "delta_spec.json"))
+	if err != nil {
+		t.Fatalf("missing delta_spec.json: %v", err)
+	}
+	var deltaV1 domain.DeltaSpec
+	if err := json.Unmarshal(rawDeltaV1, &deltaV1); err != nil {
+		t.Fatal(err)
+	}
+	if deltaV1.Version != 1 || len(deltaV1.OpenAmbiguities) == 0 {
+		t.Fatalf("expected DeltaSpec v1 with open ambiguities, got %+v", deltaV1)
+	}
+
+	// Phase 2: Resume with PriorDeltaSpec (v1) + human ClarificationAnswer -> upgrades to DeltaSpec v2, freezes into messages[1], and completes!
+	resumeRunDir := filepath.Join(tmp, "runs", "run-clarify-resumed")
+	pubCmdJSON, _ := json.Marshal(map[string]any{"argv": pubCmd})
+	var observedFrozenContext string
+	solveComp := &scriptedCompleter{fn: func(turn int32, req CompletionRequest) (CompletionResponse, error) {
+		if turn == 1 && len(req.Messages) >= 2 {
+			observedFrozenContext = req.Messages[1].Content
+		}
+		switch turn {
+		case 1:
+			return CompletionResponse{Message: ChatMessage{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID: "c1", Type: "function",
+					Function: ToolFunctionCall{Name: aci.ToolReadFile, Arguments: `{"path":"calc.py"}`},
+				}},
+			}}, nil
+		default:
+			return CompletionResponse{Message: ChatMessage{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{
+						ID: "c2", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolApplyEdit, Arguments: `{"path":"calc.py","target":"    return x","replacement":"    return max(0, x)"}`},
+					},
+					{
+						ID: "c3", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolRunShell, Arguments: string(pubCmdJSON)},
+					},
+				},
+			}}, nil
+		}
+	}}
+
+	resumeRes, err := Execute(context.Background(), RunConfig{
+		RunDir:       resumeRunDir,
+		WorkspaceDir: worktreeDir,
+		Task: TaskInput{
+			TaskID:           "calc_ambiguous_01",
+			RepoPath:         originRepo,
+			BaseCommit:       baseSHA,
+			ProblemStatement: "Fix clamp_non_negative so negative inputs are handled properly.",
+			OwnedPaths:       []string{"calc.py"},
+			PublicTestCmd:    pubCmd,
+			PriorDeltaSpec:   &deltaV1,
+			ClarificationAnswers: []domain.ClarificationAnswer{{
+				QuestionID:     qArt.Questions[0].ID,
+				ChosenBehavior: "Clamp any negative integer to 0; preserve zero/positive values and existing signature.",
+				Notes:          "clamp_non_negative(-3) == 0 and clamp_non_negative(0) == 0",
+				Source:         "human",
+			}},
+		},
+		ResolvedRecipe: resolved,
+		DomainPack:     swePack,
+		Completer:      solveComp,
+		Store:          st1,
+		RepoCommitSHA:  "1111111111111111111111111111111111111111",
+	})
+	if err != nil {
+		t.Fatalf("resumed Execute failed: %v", err)
+	}
+	if resumeRes.TerminalStatus != TerminalCompleted || resumeRes.DeltaSpecVersion != 2 || resumeRes.ClarificationRounds != 1 {
+		t.Fatalf("expected completed run with DeltaSpec v2 and 1 clarification round, got %+v", resumeRes)
+	}
+	if !strings.Contains(observedFrozenContext, `"delta_spec"`) || !strings.Contains(observedFrozenContext, "Clamp any negative integer to 0") {
+		t.Fatalf("expected clarified DeltaSpec frozen inside messages[1], got: %s", observedFrozenContext)
+	}
+	for _, h := range resumeRes.ObservedPrefixHashes {
+		if h != resumeRes.StaticPrefixSHA256 {
+			t.Fatalf("prefix cache invariance broken across turns: %s != %s", h, resumeRes.StaticPrefixSHA256)
+		}
+	}
+	if rep, vErr := contracts.VerifyRunDir(resumeRunDir); vErr != nil || !rep.OK {
+		t.Fatalf("VerifyRunDir failed on resumed bundle: err=%v rep=%+v", vErr, rep)
+	}
+
+	rawFriction, err := os.ReadFile(filepath.Join(resumeRunDir, "friction.json"))
+	if err != nil {
+		t.Fatalf("missing friction.json: %v", err)
+	}
+	var fr domain.FrictionRecord
+	if err := json.Unmarshal(rawFriction, &fr); err != nil {
+		t.Fatal(err)
+	}
+	if !fr.HumanCalibrated || fr.ClarificationRounds != 1 || fr.IntentHitRate != 1.0 {
+		t.Fatalf("unexpected FrictionRecord: %+v", fr)
+	}
+}
+
+func TestDomainPackUserSimulatorAndCrutchToCageOffBypass(t *testing.T) {
+	pyBin := findPythonBin(t)
+	tmp := t.TempDir()
+	originRepo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(originRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseSHA := initFixtureRepo(t, originRepo)
+
+	pubCmd := []string{pyBin, "-m", "unittest", "discover", "-s", "tests", "-q"}
+	pubCmdJSON, _ := json.Marshal(map[string]any{"argv": pubCmd})
+	makeSolver := func() *scriptedCompleter {
+		return &scriptedCompleter{fn: func(turn int32, _ CompletionRequest) (CompletionResponse, error) {
+			if turn == 1 {
+				return CompletionResponse{Message: ChatMessage{
+					Role: "assistant",
+					ToolCalls: []ToolCall{{
+						ID: "c1", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolReadFile, Arguments: `{"path":"calc.py"}`},
+					}},
+				}}, nil
+			}
+			return CompletionResponse{Message: ChatMessage{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{
+						ID: "c2", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolApplyEdit, Arguments: `{"path":"calc.py","target":"    return x","replacement":"    return max(0, x)"}`},
+					},
+					{
+						ID: "c3", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolRunShell, Arguments: string(pubCmdJSON)},
+					},
+				},
+			}}, nil
+		}}
+	}
+
+	src, err := recipe.LoadRecipe(filepath.Join("..", "..", "recipes", "swe", "R-SWE-03-INTENT-DELTA-SPEC.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	swePack := domain.NewSWEPack()
+
+	// 1. Closed-loop UserSimulator answers counter-examples automatically without exposing HiddenGroundTruthSpec to agentloop.
+	wtSim := filepath.Join(tmp, "wt-sim")
+	cmd1 := exec.Command("git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", wtSim, baseSHA)
+	cmd1.Dir = originRepo
+	if out, err := cmd1.CombinedOutput(); err != nil {
+		t.Fatalf("worktree add sim: %v (%s)", err, string(out))
+	}
+	resolvedEnforce, err := recipe.Resolve(src, recipe.ResolveOptions{DefaultModel: "qwen2.5-coder-32b-instruct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	truth := domain.HiddenGroundTruthSpec{
+		TaskID: "calc_sim_01",
+		HiddenRules: map[string]string{
+			"boundary-empty":  "Zero returns 0; negative values clamp to 0",
+			"error-handling":  "Pure int arithmetic without raising on negative numbers",
+			"backward-compat": "Keep clamp_non_negative(x: int) -> int signature unchanged",
+		},
+	}
+	sim := &domain.RuleBasedUserSimulator{}
+	simRes, err := Execute(context.Background(), RunConfig{
+		RunDir:       filepath.Join(tmp, "runs", "run-sim"),
+		WorkspaceDir: wtSim,
+		Task: TaskInput{
+			TaskID:           "calc_sim_01",
+			RepoPath:         originRepo,
+			BaseCommit:       baseSHA,
+			ProblemStatement: "Fix clamp_non_negative edge cases.",
+			OwnedPaths:       []string{"calc.py"},
+			PublicTestCmd:    pubCmd,
+		},
+		ResolvedRecipe: resolvedEnforce,
+		DomainPack:     swePack,
+		ClarificationResponder: func(ctx context.Context, q domain.ClarificationQuestion) ([]domain.ClarificationAnswer, error) {
+			ans, aErr := sim.Answer(ctx, truth, q)
+			if aErr != nil {
+				return nil, aErr
+			}
+			return []domain.ClarificationAnswer{ans}, nil
+		},
+		Completer:     makeSolver(),
+		RepoCommitSHA: "1111111111111111111111111111111111111111",
+	})
+	if err != nil {
+		t.Fatalf("simulator Execute failed: %v", err)
+	}
+	if simRes.TerminalStatus != TerminalCompleted || simRes.DeltaSpecVersion != 2 || simRes.ClarificationRounds != 1 {
+		t.Fatalf("expected simulator run to complete at DeltaSpec v2 in 1 round, got %+v", simRes)
+	}
+
+	// 2. Crutch-to-Cage dynamic relaxation: ExperimentalOverrides{"intent_clarify_mode": "off"} bypasses clarifier completely!
+	wtOff := filepath.Join(tmp, "wt-off")
+	cmd2 := exec.Command("git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", wtOff, baseSHA)
+	cmd2.Dir = originRepo
+	if out, err := cmd2.CombinedOutput(); err != nil {
+		t.Fatalf("worktree add off: %v (%s)", err, string(out))
+	}
+	resolvedOff, err := recipe.Resolve(src, recipe.ResolveOptions{
+		DefaultModel:          "gemini-3-flash-preview",
+		ExperimentalOverrides: map[string]any{"intent_clarify_mode": "off"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offRunDir := filepath.Join(tmp, "runs", "run-off")
+	offRes, err := Execute(context.Background(), RunConfig{
+		RunDir:       offRunDir,
+		WorkspaceDir: wtOff,
+		Task: TaskInput{
+			TaskID:           "calc_off_01",
+			RepoPath:         originRepo,
+			BaseCommit:       baseSHA,
+			ProblemStatement: "Fix clamp_non_negative edge cases.",
+			OwnedPaths:       []string{"calc.py"},
+			PublicTestCmd:    pubCmd,
+		},
+		ResolvedRecipe: resolvedOff,
+		DomainPack:     swePack,
+		Completer:      makeSolver(),
+		RepoCommitSHA:  "1111111111111111111111111111111111111111",
+	})
+	if err != nil {
+		t.Fatalf("off-mode Execute failed: %v", err)
+	}
+	if offRes.TerminalStatus != TerminalCompleted || offRes.ClarificationRounds != 0 || offRes.DeltaSpecVersion != 0 {
+		t.Fatalf("expected zero clarification overhead when intent_clarify_mode=off, got %+v", offRes)
+	}
+	if _, statErr := os.Stat(filepath.Join(offRunDir, "clarification_questions.json")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected no clarification_questions.json when intent_clarify_mode=off")
+	}
+}
+
+func TestFallbackTriggeredAttributionAndFormalTrialFiltering(t *testing.T) {
+	pyBin := findPythonBin(t)
+	tmp := t.TempDir()
+	originRepo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(originRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseSHA := initFixtureRepo(t, originRepo)
+
+	wt := filepath.Join(tmp, "wt-fb")
+	cmd := exec.Command("git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", wt, baseSHA)
+	cmd.Dir = originRepo
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("worktree add: %v (%s)", err, string(out))
+	}
+
+	src, err := recipe.LoadRecipe(filepath.Join("..", "..", "recipes", "swe", "R-SWE-02-DEFECT-REPAIR-v1.1-gepa.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := recipe.Resolve(src, recipe.ResolveOptions{DefaultModel: "qwen2.5-coder-32b-instruct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.OpenSQLiteStore(filepath.Join(tmp, "fb.sqlite"), 2.0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	pubCmd := []string{pyBin, "-m", "unittest", "discover", "-s", "tests", "-q"}
+	pubCmdJSON, _ := json.Marshal(map[string]any{"argv": pubCmd})
+
+	deadPrimary := &scriptedCompleter{fn: func(_ int32, _ CompletionRequest) (CompletionResponse, error) {
+		return CompletionResponse{}, errors.New("colab vllm tunnel disconnected")
+	}}
+	geminiFallback := &scriptedCompleter{fn: func(turn int32, _ CompletionRequest) (CompletionResponse, error) {
+		if turn == 1 {
+			return CompletionResponse{
+				Model: "gemini-2.5-flash",
+				Message: ChatMessage{
+					Role: "assistant",
+					ToolCalls: []ToolCall{{
+						ID: "c1", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolReadFile, Arguments: `{"path":"calc.py"}`},
+					}},
+				},
+			}, nil
+		}
+		return CompletionResponse{
+			Model: "gemini-2.5-flash",
+			Message: ChatMessage{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{
+						ID: "c2", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolApplyEdit, Arguments: `{"path":"calc.py","target":"    return x","replacement":"    return max(0, x)"}`},
+					},
+					{
+						ID: "c3", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolRunShell, Arguments: string(pubCmdJSON)},
+					},
+				},
+			},
+		}, nil
+	}}
+
+	fbRunDir := filepath.Join(tmp, "runs", "run-fallback-01")
+	res, err := Execute(context.Background(), RunConfig{
+		RunDir:       fbRunDir,
+		WorkspaceDir: wt,
+		Task: TaskInput{
+			TaskID:           "calc_fb_01",
+			RepoPath:         originRepo,
+			BaseCommit:       baseSHA,
+			ProblemStatement: "clamp negative values to 0",
+			OwnedPaths:       []string{"calc.py"},
+			PublicTestCmd:    pubCmd,
+		},
+		ResolvedRecipe: resolved,
+		DomainPack:     domain.NewSWEPack(),
+		Completer: &FailoverCompleter{
+			Primary:            deadPrimary,
+			Fallback:           geminiFallback,
+			Store:              st,
+			DefaultEstimateUSD: 0.02,
+		},
+		Store:         st,
+		RepoCommitSHA: "1111111111111111111111111111111111111111",
+	})
+	if err != nil {
+		t.Fatalf("Execute with fallback failed: %v", err)
+	}
+	if !res.FallbackTriggered || res.FallbackModel != "gemini-2.5-flash" || res.ValidForFormalComparison {
+		t.Fatalf("expected FallbackTriggered=true, FallbackModel=gemini-2.5-flash, ValidForFormalComparison=false; got %+v", res)
+	}
+	if rep, vErr := contracts.VerifyRunDir(fbRunDir); vErr != nil || !rep.OK {
+		t.Fatalf("VerifyRunDir failed: err=%v rep=%+v", vErr, rep)
+	}
+
+	rawAttr, err := os.ReadFile(filepath.Join(fbRunDir, "attribution.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fbAttr domain.TrialAttribution
+	if err := json.Unmarshal(rawAttr, &fbAttr); err != nil {
+		t.Fatal(err)
+	}
+	cleanAttr := domain.TrialAttribution{
+		RunID:    "run-clean-01",
+		TaskID:   "calc_fb_01",
+		RecipeID: resolved.RecipeID,
+		Passed:   true,
+	}
+	included, excluded := domain.FilterFormalTrials([]domain.TrialAttribution{cleanAttr, fbAttr})
+	if len(included) != 1 || included[0].RunID != "run-clean-01" || len(excluded) != 1 || excluded[0].RunID != "run-fallback-01" {
+		t.Fatalf("FilterFormalTrials failed to strip fallback-contaminated run: included=%+v excluded=%+v", included, excluded)
+	}
+}
+
+func TestNoConcreteSWEPackInExecutionChassis(t *testing.T) {
+	for _, pkgDir := range []string{".", filepath.Join("..", "scheduler")} {
+		entries, err := os.ReadDir(pkgDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(pkgDir, e.Name()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := string(raw)
+			if strings.Contains(src, "NewSWEPack") || strings.Contains(src, "SWEPack") {
+				t.Fatalf("%s/%s must depend only on domain.DomainPack interfaces, found concrete SWEPack reference", pkgDir, e.Name())
+			}
+		}
 	}
 }

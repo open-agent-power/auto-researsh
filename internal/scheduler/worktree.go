@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 var (
@@ -111,7 +112,9 @@ func ValidateDisjointOwnedPaths(assignments []RoleAssignment) error {
 }
 
 // WorktreePool manages isolated detached Git worktrees and per-node build caches rooted under poolDir.
+// mu serializes git worktree metadata mutations (.git/worktrees/*) on baseRepo while slot execution runs concurrently.
 type WorktreePool struct {
+	mu       sync.Mutex
 	baseRepo string
 	poolDir  string
 }
@@ -142,6 +145,9 @@ func sanitizeNodeID(id string) string {
 // AcquireNode creates a clean detached Git worktree at baseCommit PLUS a dedicated per-node
 // BuildCacheDir (`GOCACHE`, `TMPDIR`, `PYTHONPYCACHEPREFIX`) so concurrent branches never pollute each other.
 func (wp *WorktreePool) AcquireNode(ctx context.Context, id, baseCommit string) (NodeWorkspace, error) {
+	wp.mu.Lock()
+	defer wp.mu.Unlock()
+
 	if baseCommit == "" {
 		baseCommit = "HEAD"
 	}
@@ -188,6 +194,9 @@ func (wp *WorktreePool) Release(ctx context.Context, worktreePath string) error 
 	if strings.TrimSpace(worktreePath) == "" {
 		return nil
 	}
+	wp.mu.Lock()
+	defer wp.mu.Unlock()
+
 	rmCmd := exec.CommandContext(ctx, "git", "worktree", "remove", "--force", worktreePath)
 	rmCmd.Dir = wp.baseRepo
 	_ = rmCmd.Run()

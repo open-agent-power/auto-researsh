@@ -5,8 +5,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -17,6 +19,7 @@ import (
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/agentloop"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
 	"github.com/open-agent-power/auto-research-agentarts/internal/scheduler"
@@ -62,6 +65,11 @@ func main() {
 		compRate       = flag.Float64("completion-usd-per-1k", 0.0004, "completion token rate in USD per 1K tokens")
 		timeoutSec     = flag.Int("timeout-sec", 90, "per-turn HTTP timeout in seconds")
 		streamSSE      = flag.Bool("stream", false, "enable OpenAI SSE streaming (keeps Colab vLLM tunnels alive across long generations)")
+		clarifyMode    = flag.String("clarify-mode", "", "override recipe experimental_params.intent_clarify_mode (off|auto|enforce)")
+		maxCounterEx   = flag.Int("max-counter-examples", 0, "override recipe experimental_params.max_counter_examples (1..3)")
+		priorDeltaPath = flag.String("prior-delta-spec", "", "optional path to prior delta_spec.json for incremental DeltaSpec refinement")
+		clarifyAnswers = flag.String("clarify-answers", "", "optional JSON file path or inline JSON of ClarificationAnswer(s)")
+		simTruthPath   = flag.String("sim-ground-truth", "", "optional JSON file path of HiddenGroundTruthSpec for Mode-1 local UserSimulator responder")
 	)
 	flag.Parse()
 
@@ -101,12 +109,28 @@ func main() {
 	if err != nil {
 		fatalf("load recipe: %v", err)
 	}
+	expOverrides := buildClarifyOverrides(*clarifyMode, *maxCounterEx)
 	resolved, err := recipe.Resolve(srcRecipe, recipe.ResolveOptions{
-		DefaultModel: *model,
+		DefaultModel:          *model,
+		ExperimentalOverrides: expOverrides,
 	})
 	if err != nil {
 		fatalf("resolve recipe: %v", err)
 	}
+
+	priorDelta, err := loadOptionalDeltaSpec(*priorDeltaPath)
+	if err != nil {
+		fatalf("load prior-delta-spec: %v", err)
+	}
+	parsedAnswers, err := loadOptionalClarificationAnswers(*clarifyAnswers)
+	if err != nil {
+		fatalf("load clarify-answers: %v", err)
+	}
+	simResponder, err := loadOptionalSimulatorResponder(*simTruthPath)
+	if err != nil {
+		fatalf("load sim-ground-truth: %v", err)
+	}
+	swePack := domain.NewSWEPack()
 
 	effBranchesK := *branchesK
 	if effBranchesK <= 0 {
@@ -145,24 +169,40 @@ func main() {
 			WorkspaceDir:  *worktreeDir,
 			BuildCacheDir: *buildCacheDir,
 			Task: agentloop.TaskInput{
-				TaskID:           *taskID,
-				DatasetSplit:     *split,
-				RepoPath:         *repoPath,
-				BaseCommit:       *baseCommit,
-				ProblemStatement: *problem,
-				OwnedPaths:       owned,
-				PublicTestCmd:    testCmd,
-				AllowedCommands:  extraAllowed,
-				OKSGudanceItems:  baseGuidance,
+				TaskID:               *taskID,
+				DatasetSplit:         *split,
+				RepoPath:             *repoPath,
+				BaseCommit:           *baseCommit,
+				ProblemStatement:     *problem,
+				OwnedPaths:           owned,
+				PublicTestCmd:        testCmd,
+				AllowedCommands:      extraAllowed,
+				PriorDeltaSpec:       priorDelta,
+				ClarificationAnswers: parsedAnswers,
+				OKSGudanceItems:      baseGuidance,
 			},
-			ResolvedRecipe:  resolved,
-			Completer:       makeCompleter(),
-			Store:           st,
-			RepoCommitSHA:   repoCommit,
-			OKSSnapshotRef:  oksRef,
-			ModelSnapshotID: *model,
+			ResolvedRecipe:         resolved,
+			DomainPack:             swePack,
+			ClarificationResponder: simResponder,
+			Completer:              makeCompleter(),
+			Store:                  st,
+			RepoCommitSHA:          repoCommit,
+			OKSSnapshotRef:         oksRef,
+			ModelSnapshotID:        *model,
 		})
 		if execErr != nil {
+			if errors.Is(execErr, agentloop.ErrAwaitingHumanSignal) && res != nil {
+				emitJSONAndExit(map[string]any{
+					"mode":                   "single",
+					"awaiting_clarification": true,
+					"questions_file":         filepath.Join(absRunDir, "clarification_questions.json"),
+					"delta_spec_file":        filepath.Join(absRunDir, "delta_spec.json"),
+					"result":                 res,
+					"budget_summary":         st.BudgetSummary(),
+					"sqlite_ledger":          dbFile,
+				}, false)
+				return
+			}
 			fatalf("agentloop execute: %v", execErr)
 		}
 		emitJSONAndExit(map[string]any{
@@ -224,24 +264,28 @@ func main() {
 			WorkspaceDir:  wtDir,
 			BuildCacheDir: nodeCache,
 			Task: agentloop.TaskInput{
-				RunID:            bRunID,
-				TaskID:           *taskID,
-				DatasetSplit:     *split,
-				RepoPath:         *repoPath,
-				BaseCommit:       *baseCommit,
-				ProblemStatement: *problem,
-				OwnedPaths:       owned,
-				PublicTestCmd:    testCmd,
-				AllowedCommands:  extraAllowed,
-				OKSGudanceItems:  guidance,
+				RunID:                bRunID,
+				TaskID:               *taskID,
+				DatasetSplit:         *split,
+				RepoPath:             *repoPath,
+				BaseCommit:           *baseCommit,
+				ProblemStatement:     *problem,
+				OwnedPaths:           owned,
+				PublicTestCmd:        testCmd,
+				AllowedCommands:      extraAllowed,
+				PriorDeltaSpec:       priorDelta,
+				ClarificationAnswers: parsedAnswers,
+				OKSGudanceItems:      guidance,
 			},
-			ResolvedRecipe:  resolved,
-			Completer:       makeCompleter(),
-			Store:           st,
-			RepoCommitSHA:   repoCommit,
-			OKSSnapshotRef:  oksRef,
-			ModelSnapshotID: *model,
-			Temperature:     temp,
+			ResolvedRecipe:         resolved,
+			DomainPack:             swePack,
+			ClarificationResponder: simResponder,
+			Completer:              makeCompleter(),
+			Store:                  st,
+			RepoCommitSHA:          repoCommit,
+			OKSSnapshotRef:         oksRef,
+			ModelSnapshotID:        *model,
+			Temperature:            temp,
 		})
 		branchResults[bIdx] = res
 		if runErr != nil {
@@ -417,4 +461,90 @@ func detectCurrentRepoCommit() string {
 func fatalf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, "error: "+format+"\n", args...)
 	os.Exit(1)
+}
+
+func buildClarifyOverrides(clarifyMode string, maxCounterExamples int) map[string]any {
+	out := map[string]any{}
+	if m := strings.ToLower(strings.TrimSpace(clarifyMode)); m != "" {
+		out["intent_clarify_mode"] = m
+	}
+	if maxCounterExamples > 0 {
+		out["max_counter_examples"] = maxCounterExamples
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func loadOptionalDeltaSpec(path string) (*domain.DeltaSpec, error) {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	var spec domain.DeltaSpec
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &spec); err != nil {
+		return nil, err
+	}
+	cloned := spec.Clone()
+	return &cloned, nil
+}
+
+func loadOptionalClarificationAnswers(input string) ([]domain.ClarificationAnswer, error) {
+	s := strings.TrimSpace(input)
+	if s == "" {
+		return nil, nil
+	}
+	var raw []byte
+	if !strings.HasPrefix(s, "[") && !strings.HasPrefix(s, "{") {
+		fileBytes, err := os.ReadFile(s)
+		if err != nil {
+			return nil, err
+		}
+		raw = bytes.TrimSpace(bytes.TrimPrefix(fileBytes, []byte{0xef, 0xbb, 0xbf}))
+	} else {
+		raw = []byte(s)
+	}
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	if raw[0] == '[' {
+		var list []domain.ClarificationAnswer
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, err
+		}
+		return list, nil
+	}
+	var single domain.ClarificationAnswer
+	if err := json.Unmarshal(raw, &single); err != nil {
+		return nil, err
+	}
+	return []domain.ClarificationAnswer{single}, nil
+}
+
+func loadOptionalSimulatorResponder(truthPath string) (agentloop.ClarificationResponder, error) {
+	p := strings.TrimSpace(truthPath)
+	if p == "" {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	var truth domain.HiddenGroundTruthSpec
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &truth); err != nil {
+		return nil, err
+	}
+	sim := &domain.RuleBasedUserSimulator{}
+	return func(ctx context.Context, q domain.ClarificationQuestion) ([]domain.ClarificationAnswer, error) {
+		ans, ansErr := sim.Answer(ctx, truth, q)
+		if ansErr != nil {
+			return nil, ansErr
+		}
+		return []domain.ClarificationAnswer{ans}, nil
+	}, nil
 }

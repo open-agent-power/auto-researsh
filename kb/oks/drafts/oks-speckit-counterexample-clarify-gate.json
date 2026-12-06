@@ -1,0 +1,28 @@
+{
+  "applicability_scope": {
+    "cross_language": true,
+    "deprecated": false,
+    "domain": "software-engineering",
+    "kind": "external-design-reference",
+    "model_tier": "32b+",
+    "stages": [
+      "plan"
+    ]
+  },
+  "candidate_id": "oks-speckit-counterexample-clarify-gate",
+  "draft_path": "drafts/oks-speckit-counterexample-clarify-gate.json",
+  "evidence_run_ids": [
+    "repo:github/spec-kit@be0c8d6"
+  ],
+  "failure_pattern": "Catch-all deferral ('defer details to planning') lets coding agents skip underspecified boundary inputs, error contracts, and compatibility rules before editing code.",
+  "overfit_check_passed": false,
+  "proposed_anti_pattern": "Spec-Kit Clarify Stage Gate: Before code modification on underspecified prompts, ask 1-3 concrete boundary counter-example questions (deferring only internal implementation method) and encode chosen behaviors directly into DeltaSpec invariants, gated dynamically by Recipe.ExperimentalParams to avoid Crutch-to-Cage overhead.",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "spec-kit",
+    "counter_example",
+    "clarify_gate",
+    "provenance"
+  ]
+}

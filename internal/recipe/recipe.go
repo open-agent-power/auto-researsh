@@ -123,7 +123,7 @@ type ResolveOptions struct {
 	CapabilityProfileRefs []AssetRef
 }
 
-// ContextCompilerControls governs context window construction and prefix caching.
+// ContextCompilerControls governs context window construction, intent clarification tightness, and prefix caching.
 type ContextCompilerControls struct {
 	TaskGranularity         string `json:"task_granularity"`
 	MaxReadLines            int    `json:"max_read_lines"`
@@ -131,6 +131,10 @@ type ContextCompilerControls struct {
 	EnableStaticRepoMap     bool   `json:"enable_static_repo_map"`
 	PrefixCacheStaticPrefix bool   `json:"prefix_cache_static_prefix"`
 	IncludeResetSummary     bool   `json:"include_reset_summary"`
+	IntentClarifyMode       string `json:"intent_clarify_mode"`
+	MaxCounterExamples      int    `json:"max_counter_examples"`
+	MaxClarifyRounds        int    `json:"max_clarify_rounds"`
+	ClarifyHaltSeverity     string `json:"clarify_halt_severity"`
 }
 
 // MemoryHookControls governs OKS/SIM recall per stage.
@@ -526,6 +530,21 @@ func (r *ResolvedRecipe) ExpFloat(key string, def float64) float64 {
 	return def
 }
 
+// ExpString reads a string parameter from ResolvedRecipe.ExperimentalParams with a safe fallback default.
+func (r *ResolvedRecipe) ExpString(key, def string) string {
+	if r == nil || len(r.ExperimentalParams) == 0 {
+		return def
+	}
+	v, exists := r.ExperimentalParams[key]
+	if !exists {
+		return def
+	}
+	if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+		return strings.TrimSpace(s)
+	}
+	return def
+}
+
 // WriteResolved deterministically serializes resolved_recipe.json (sorted keys, 2-space indent, LF)
 // inside runDir and returns (path, rawFileSHA256, error). Refuses overwrite unless overwrite=true.
 func WriteResolved(runDir string, resolved *ResolvedRecipe, overwrite bool) (string, string, error) {
@@ -640,6 +659,31 @@ func CompileHarnessControls(resolved *ResolvedRecipe, stage, workspaceRoot, runI
 		tempStep = 0.2
 	}
 
+	clarifyMode := strings.ToLower(resolved.ExpString("intent_clarify_mode", "auto"))
+	switch clarifyMode {
+	case "off", "auto", "enforce":
+	default:
+		clarifyMode = "auto"
+	}
+	maxCE := resolved.ExpInt("max_counter_examples", 3)
+	if maxCE < 1 {
+		maxCE = 1
+	} else if maxCE > 3 {
+		maxCE = 3
+	}
+	maxClarifyRounds := resolved.ExpInt("max_clarify_rounds", 1)
+	if maxClarifyRounds < 0 {
+		maxClarifyRounds = 0
+	} else if maxClarifyRounds > 5 {
+		maxClarifyRounds = 5
+	}
+	haltSeverity := strings.ToLower(resolved.ExpString("clarify_halt_severity", "high"))
+	switch haltSeverity {
+	case "high", "medium", "low", "none":
+	default:
+		haltSeverity = "high"
+	}
+
 	return HarnessControls{
 		ContextCompiler: ContextCompilerControls{
 			TaskGranularity:         resolved.ResolvedParams.TaskGranularity,
@@ -648,6 +692,10 @@ func CompileHarnessControls(resolved *ResolvedRecipe, stage, workspaceRoot, runI
 			EnableStaticRepoMap:     resolved.ExpBool("enable_static_repo_map", true),
 			PrefixCacheStaticPrefix: true,
 			IncludeResetSummary:     true,
+			IntentClarifyMode:       clarifyMode,
+			MaxCounterExamples:      maxCE,
+			MaxClarifyRounds:        maxClarifyRounds,
+			ClarifyHaltSeverity:     haltSeverity,
 		},
 		ToolPolicy: aci.Policy{
 			WorkspaceRoot:   workspaceRoot,

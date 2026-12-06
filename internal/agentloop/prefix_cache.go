@@ -10,6 +10,7 @@ import (
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/aci"
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 )
 
 // ToolFunctionCall encodes a single OpenAI-compatible function call name and JSON arguments string.
@@ -46,6 +47,7 @@ type PrefixConfig struct {
 	AllowedCommands      []string
 	OKSGudanceItems      []string // Non-parametric AWM/ExpeL/SIM distilled guidance (no raw code diffs)
 	RepoMapSummary       string
+	DeltaSpec            *domain.DeltaSpec // Optional living DeltaSpec frozen into messages[1] after S1 clarification
 }
 
 // DynamicState carries mutable stage, reset summary, and turn history appended strictly after messages[0:2].
@@ -99,6 +101,16 @@ func NewPrefixCacheCompiler(cfg PrefixConfig) (*PrefixCacheCompiler, error) {
 		"allowed_commands":       allowedCmds,
 		"oks_sim_guidance":       guidance,
 		"repo_map_summary":       strings.TrimSpace(cfg.RepoMapSummary),
+	}
+	if cfg.DeltaSpec != nil {
+		taskPayload["delta_spec"] = map[string]any{
+			"version":             cfg.DeltaSpec.Version,
+			"goal":                strings.TrimSpace(cfg.DeltaSpec.Goal),
+			"invariants":          cfg.DeltaSpec.Invariants,
+			"non_goals":           cfg.DeltaSpec.NonGoals,
+			"acceptance_criteria": cfg.DeltaSpec.AcceptanceCriteria,
+			"open_ambiguities":    cfg.DeltaSpec.OpenAmbiguities,
+		}
 	}
 	taskBytes, err := contracts.CanonicalJSON(taskPayload)
 	if err != nil {

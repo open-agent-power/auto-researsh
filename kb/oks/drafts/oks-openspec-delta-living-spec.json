@@ -1,0 +1,29 @@
+{
+  "applicability_scope": {
+    "cross_language": true,
+    "deprecated": false,
+    "domain": "software-engineering",
+    "kind": "external-design-reference",
+    "model_tier": "all",
+    "stages": [
+      "plan",
+      "build"
+    ]
+  },
+  "candidate_id": "oks-openspec-delta-living-spec",
+  "draft_path": "drafts/oks-openspec-delta-living-spec.json",
+  "evidence_run_ids": [
+    "repo:Fission-AI/OpenSpec@7413e41"
+  ],
+  "failure_pattern": "Static one-shot specifications drift from brownfield codebases or bury behavioral invariants inside verbose implementation plans, causing intent mismatch across iterative changes.",
+  "overfit_check_passed": false,
+  "proposed_anti_pattern": "OpenSpec Delta Pattern: Maintain a behavior-only living DeltaSpec (Goal, Invariants, NonGoals, AcceptanceCriteria) separate from implementation plans, applying each clarification or change via immutable SpecDelta increments that append invariants and resolve OpenAmbiguities.",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "openspec",
+    "delta_spec",
+    "intent_alignment",
+    "provenance"
+  ]
+}

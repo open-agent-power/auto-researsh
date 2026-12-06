@@ -11,6 +11,7 @@ import (
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/aci"
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
 	"github.com/open-agent-power/auto-research-agentarts/internal/stopgates"
 	"github.com/open-agent-power/auto-research-agentarts/internal/store"
@@ -27,51 +28,63 @@ const (
 
 // TaskInput mirrors `runs/<run_id>/task_input.json` consumed by contracts.VerifyRunDir and judge.JudgeRun.
 type TaskInput struct {
-	SchemaVersion    string          `json:"schema_version"`
-	RunID            string          `json:"run_id"`
-	TaskID           string          `json:"task_id"`
-	DatasetSplit     string          `json:"dataset_split"`
-	RepoPath         string          `json:"repo_path"`
-	BaseCommit       string          `json:"base_commit"`
-	ProblemStatement string          `json:"problem_statement"`
-	OwnedPaths       []string        `json:"owned_paths"`
-	PublicTestCmd    []string        `json:"public_test_cmd,omitempty"`
-	AllowedCommands  []string        `json:"allowed_commands,omitempty"`
-	Ambiguities      []AmbiguityItem `json:"ambiguities,omitempty"`
-	HumanResolution  string          `json:"human_resolution,omitempty"`
-	OKSGudanceItems  []string        `json:"oks_guidance_items,omitempty"`
+	SchemaVersion        string                       `json:"schema_version"`
+	RunID                string                       `json:"run_id"`
+	TaskID               string                       `json:"task_id"`
+	DatasetSplit         string                       `json:"dataset_split"`
+	RepoPath             string                       `json:"repo_path"`
+	BaseCommit           string                       `json:"base_commit"`
+	ProblemStatement     string                       `json:"problem_statement"`
+	OwnedPaths           []string                     `json:"owned_paths"`
+	PublicTestCmd        []string                     `json:"public_test_cmd,omitempty"`
+	AllowedCommands      []string                     `json:"allowed_commands,omitempty"`
+	Ambiguities          []AmbiguityItem              `json:"ambiguities,omitempty"`
+	HumanResolution      string                       `json:"human_resolution,omitempty"`
+	PriorDeltaSpec       *domain.DeltaSpec            `json:"prior_delta_spec,omitempty"`
+	ClarificationAnswers []domain.ClarificationAnswer `json:"clarification_answers,omitempty"`
+	OKSGudanceItems      []string                     `json:"oks_guidance_items,omitempty"`
 }
 
 // RunConfig configures one pure-Go execution run inside an isolated workspace or worktree.
+// DomainPack and ClarificationResponder are injected strictly as interfaces from cmd/ entrypoints.
 type RunConfig struct {
-	RunDir          string
-	WorkspaceDir    string
-	BuildCacheDir   string
-	Executor        contracts.WorkspaceExecutor
-	Task            TaskInput
-	ResolvedRecipe  *recipe.ResolvedRecipe
-	Completer       ChatCompleter
-	Store           store.Store
-	RepoCommitSHA   string
-	OKSSnapshotRef  string
-	ModelSnapshotID string
-	IsolationMode   string
-	Temperature     float64
+	RunDir                 string
+	WorkspaceDir           string
+	BuildCacheDir          string
+	Executor               contracts.WorkspaceExecutor
+	Task                   TaskInput
+	ResolvedRecipe         *recipe.ResolvedRecipe
+	DomainPack             domain.DomainPack
+	ClarificationResponder ClarificationResponder
+	Completer              ChatCompleter
+	Store                  store.Store
+	RepoCommitSHA          string
+	OKSSnapshotRef         string
+	ModelSnapshotID        string
+	IsolationMode          string
+	Temperature            float64
 }
 
-// RunResult summarizes execution outcomes and handoff hashes written to `runs/<run_id>/`.
+// RunResult summarizes execution outcomes, attribution, and handoff hashes written to `runs/<run_id>/`.
 type RunResult struct {
-	RunID                string   `json:"run_id"`
-	RunDir               string   `json:"run_dir"`
-	TerminalStatus       string   `json:"terminal_status"`
-	TerminalReason       string   `json:"terminal_reason,omitempty"`
-	StaticPrefixSHA256   string   `json:"static_prefix_sha256"`
-	ResolvedRecipeSHA256 string   `json:"resolved_recipe_sha256"`
-	PatchSHA256          string   `json:"patch_sha256,omitempty"`
-	StepsExecuted        int      `json:"steps_executed"`
-	RepairRounds         int      `json:"repair_rounds"`
-	HardResets           int      `json:"hard_resets"`
-	ObservedPrefixHashes []string `json:"observed_prefix_hashes"`
+	RunID                    string                 `json:"run_id"`
+	RunDir                   string                 `json:"run_dir"`
+	TerminalStatus           string                 `json:"terminal_status"`
+	TerminalReason           string                 `json:"terminal_reason,omitempty"`
+	StaticPrefixSHA256       string                 `json:"static_prefix_sha256"`
+	ResolvedRecipeSHA256     string                 `json:"resolved_recipe_sha256"`
+	PatchSHA256              string                 `json:"patch_sha256,omitempty"`
+	StepsExecuted            int                    `json:"steps_executed"`
+	RepairRounds             int                    `json:"repair_rounds"`
+	HardResets               int                    `json:"hard_resets"`
+	ToolErrors               int                    `json:"tool_errors"`
+	ClarificationRounds      int                    `json:"clarification_rounds"`
+	DeltaSpecVersion         int                    `json:"delta_spec_version,omitempty"`
+	FallbackTriggered        bool                   `json:"fallback_triggered"`
+	FallbackModel            string                 `json:"fallback_model,omitempty"`
+	FailureCategory          domain.FailureCategory `json:"failure_category,omitempty"`
+	ValidForFormalComparison bool                   `json:"valid_for_formal_comparison"`
+	ObservedPrefixHashes     []string               `json:"observed_prefix_hashes"`
 }
 
 // Execute runs the full pure-Go inner loop (`SpecCompile -> plan -> build -> verify_repair -> review`),
@@ -141,23 +154,6 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		ResolvedRecipeSHA256: resolvedSHA,
 	}
 
-	// 2. S1 Spec Compiler gate: stop immediately if any high-severity ambiguity is unresolved.
-	_, specErr := CompileSpec(SpecInput{
-		RunID:            runID,
-		TaskID:           cfg.Task.TaskID,
-		ProblemStatement: cfg.Task.ProblemStatement,
-		OwnedPaths:       cfg.Task.OwnedPaths,
-		PublicTestCmd:    cfg.Task.PublicTestCmd,
-		Ambiguities:      cfg.Task.Ambiguities,
-		HumanResolution:  cfg.Task.HumanResolution,
-	}, absRunDir, cfg.Store)
-	if specErr != nil {
-		res.TerminalStatus = TerminalAwaitingHumanSignal
-		res.TerminalReason = specErr.Error()
-		_ = finalizeBundle(absRunDir, cfg, res, nil)
-		return res, specErr
-	}
-
 	allowedCmds := append([]string(nil), cfg.Task.AllowedCommands...)
 	if len(cfg.Task.PublicTestCmd) > 0 {
 		allowedCmds = appendUnique(allowedCmds, filepath.Base(cfg.Task.PublicTestCmd[0]))
@@ -170,10 +166,53 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 	}
 	planControls.ToolPolicy.BuildCacheDir = cfg.BuildCacheDir
 
-	// 3. Compile Prefix-Cache invariant static messages[0:2] (with deterministic RepoMapSummary when enabled).
+	// 2. S1 Spec Compiler + DomainPack Counter-Example Clarifier gate (governed by Recipe.ExperimentalParams).
+	specOut, specErr := CompileSpecWithContext(ctx, SpecInput{
+		RunID:                runID,
+		TaskID:               cfg.Task.TaskID,
+		ProblemStatement:     cfg.Task.ProblemStatement,
+		OwnedPaths:           cfg.Task.OwnedPaths,
+		PublicTestCmd:        cfg.Task.PublicTestCmd,
+		Ambiguities:          cfg.Task.Ambiguities,
+		HumanResolution:      cfg.Task.HumanResolution,
+		DomainPack:           cfg.DomainPack,
+		PriorDeltaSpec:       cfg.Task.PriorDeltaSpec,
+		ClarificationAnswers: cfg.Task.ClarificationAnswers,
+		Responder:            cfg.ClarificationResponder,
+		Controls: ClarifyControls{
+			Mode:               planControls.ContextCompiler.IntentClarifyMode,
+			MaxCounterExamples: planControls.ContextCompiler.MaxCounterExamples,
+			MaxClarifyRounds:   planControls.ContextCompiler.MaxClarifyRounds,
+			HaltSeverity:       planControls.ContextCompiler.ClarifyHaltSeverity,
+		},
+	}, absRunDir, cfg.Store)
+	if specOut != nil {
+		res.ClarificationRounds = specOut.ClarificationRounds
+		if specOut.DeltaSpec != nil {
+			res.DeltaSpecVersion = specOut.DeltaSpec.Version
+		}
+	}
+	if specErr != nil {
+		if errors.Is(specErr, ErrAwaitingHumanSignal) {
+			res.TerminalStatus = TerminalAwaitingHumanSignal
+		} else {
+			res.TerminalStatus = TerminalFailed
+		}
+		res.TerminalReason = specErr.Error()
+		attr := evaluateRunAttribution(ctx, cfg, res, specOut)
+		_ = appendTerminalEvent(cfg.Store, runID, res)
+		_ = finalizeBundle(absRunDir, cfg, res, nil, attr)
+		return res, specErr
+	}
+
+	// 3. Compile Prefix-Cache invariant static messages[0:2] (with deterministic RepoMapSummary and clarified DeltaSpec).
 	repoMap := ""
 	if planControls.ContextCompiler.EnableStaticRepoMap {
 		repoMap = BuildRepoMapSummary(ctx, execBackend, cfg.Task.OwnedPaths)
+	}
+	var frozenDelta *domain.DeltaSpec
+	if specOut != nil {
+		frozenDelta = specOut.DeltaSpec
 	}
 	prefixCompiler, err := NewPrefixCacheCompiler(PrefixConfig{
 		TaskID:               cfg.Task.TaskID,
@@ -184,6 +223,7 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		AllowedCommands:      allowedCmds,
 		OKSGudanceItems:      cfg.Task.OKSGudanceItems,
 		RepoMapSummary:       repoMap,
+		DeltaSpec:            frozenDelta,
 	})
 	if err != nil {
 		return nil, err
@@ -242,18 +282,30 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 			Messages:    msgs,
 			Tools:       filterToolSchemas(controls.ToolPolicy.AllowedTools),
 		})
+		if compResp.UsedFallback {
+			res.FallbackTriggered = true
+			if m := strings.TrimSpace(compResp.Model); m != "" {
+				res.FallbackModel = m
+			}
+		}
 		if compErr != nil {
+			var fbErr *FallbackAttemptError
+			if errors.As(compErr, &fbErr) {
+				res.FallbackTriggered = true
+			}
 			if errors.Is(compErr, store.ErrBudgetExceeded) {
 				res.TerminalStatus = TerminalBudgetExceeded
 				res.TerminalReason = compErr.Error()
+				attr := evaluateRunAttribution(ctx, cfg, res, specOut)
 				_ = appendTerminalEvent(cfg.Store, runID, res)
-				_ = finalizeBundle(absRunDir, cfg, res, nil)
+				_ = finalizeBundle(absRunDir, cfg, res, nil, attr)
 				return res, nil
 			}
 			res.TerminalStatus = TerminalInfraError
 			res.TerminalReason = compErr.Error()
+			attr := evaluateRunAttribution(ctx, cfg, res, specOut)
 			_ = appendTerminalEvent(cfg.Store, runID, res)
-			_ = finalizeBundle(absRunDir, cfg, res, nil)
+			_ = finalizeBundle(absRunDir, cfg, res, nil, attr)
 			return res, nil
 		}
 
@@ -309,10 +361,13 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 				})
 				continue
 			}
-			toolOut, sgReason, didReset, autoFinish := executeACIToolCall(
+			toolOut, sgReason, didReset, autoFinish, toolErr := executeACIToolCall(
 				ctx, gw, wsRoot, cfg, controls.StopGates, resetTracker, tc,
 				controls.LoopControl.StopImmediatelyAfterGreenTest,
 			)
+			if toolErr {
+				res.ToolErrors++
+			}
 			if sgReason != "" {
 				lastViolationReason = sgReason
 			}
@@ -385,8 +440,9 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 				res.TerminalStatus = TerminalFailed
 				res.TerminalReason = verifyMsg
 			}
+			attr := evaluateRunAttribution(ctx, cfg, res, specOut)
 			_ = appendTerminalEvent(cfg.Store, runID, res)
-			_ = finalizeBundle(absRunDir, cfg, res, nil)
+			_ = finalizeBundle(absRunDir, cfg, res, nil, attr)
 			return res, nil
 		}
 	}
@@ -399,23 +455,26 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 	if err != nil || patchRes.ExitCode != 0 {
 		res.TerminalStatus = TerminalInfraError
 		res.TerminalReason = fmt.Sprintf("export patch failed: %v (%s)", err, patchRes.Stderr)
+		attr := evaluateRunAttribution(ctx, cfg, res, specOut)
 		_ = appendTerminalEvent(cfg.Store, runID, res)
-		_ = finalizeBundle(absRunDir, cfg, res, nil)
+		_ = finalizeBundle(absRunDir, cfg, res, nil, attr)
 		return res, nil
 	}
 	patchBytes := []byte(patchRes.Stdout)
 	if strings.TrimSpace(string(patchBytes)) == "" {
 		res.TerminalStatus = TerminalFailed
 		res.TerminalReason = "empty candidate patch"
+		attr := evaluateRunAttribution(ctx, cfg, res, specOut)
 		_ = appendTerminalEvent(cfg.Store, runID, res)
-		_ = finalizeBundle(absRunDir, cfg, res, nil)
+		_ = finalizeBundle(absRunDir, cfg, res, nil, attr)
 		return res, nil
 	}
 
 	res.PatchSHA256 = contracts.SHA256Bytes(patchBytes)
 	res.TerminalStatus = TerminalCompleted
+	attr := evaluateRunAttribution(ctx, cfg, res, specOut)
 	_ = appendTerminalEvent(cfg.Store, runID, res)
-	if err := finalizeBundle(absRunDir, cfg, res, patchBytes); err != nil {
+	if err := finalizeBundle(absRunDir, cfg, res, patchBytes, attr); err != nil {
 		return res, err
 	}
 	return res, nil

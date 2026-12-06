@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/agentloop"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/evalpack"
 	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
@@ -25,14 +26,17 @@ import (
 
 // BatchTaskEntry describes one task inside a batch manifest JSON file.
 type BatchTaskEntry struct {
-	TaskID           string   `json:"task_id"`
-	Split            string   `json:"split,omitempty"`
-	RepoPath         string   `json:"repo_path"`
-	BaseCommit       string   `json:"base_commit,omitempty"`
-	ProblemStatement string   `json:"problem_statement"`
-	OwnedPaths       []string `json:"owned_paths,omitempty"`
-	PublicTestCmd    []string `json:"public_test_cmd,omitempty"`
-	AllowedCommands  []string `json:"allowed_commands,omitempty"`
+	TaskID               string                       `json:"task_id"`
+	Split                string                       `json:"split,omitempty"`
+	RepoPath             string                       `json:"repo_path"`
+	BaseCommit           string                       `json:"base_commit,omitempty"`
+	ProblemStatement     string                       `json:"problem_statement"`
+	OwnedPaths           []string                     `json:"owned_paths,omitempty"`
+	PublicTestCmd        []string                     `json:"public_test_cmd,omitempty"`
+	AllowedCommands      []string                     `json:"allowed_commands,omitempty"`
+	PriorDeltaSpecPath   string                       `json:"prior_delta_spec_path,omitempty"`
+	ClarificationAnswers []domain.ClarificationAnswer `json:"clarification_answers,omitempty"`
+	SimGroundTruthPath   string                       `json:"sim_ground_truth_path,omitempty"`
 }
 
 type batchManifestEnvelope struct {
@@ -69,8 +73,12 @@ func (rc *RegistryBackedCompleter) Complete(ctx context.Context, req agentloop.C
 	}
 	var primary agentloop.ChatCompleter
 	var activeColabID string
+	registryUsedFallback := false
 	if rc.Registry != nil {
-		if ep, usedFallback, err := rc.Registry.Resolve(req.RunID); err == nil && !usedFallback {
+		ep, usedFallback, err := rc.Registry.Resolve(req.RunID)
+		if err != nil || usedFallback {
+			registryUsedFallback = true
+		} else {
 			activeColabID = ep.ID
 			primary = &reportingCompleter{
 				inner: &agentloop.OpenAICompatibleClient{
@@ -97,6 +105,7 @@ func (rc *RegistryBackedCompleter) Complete(ctx context.Context, req agentloop.C
 		Fallback:           rc.FallbackClient,
 		Store:              rc.Store,
 		DefaultEstimateUSD: rc.DefaultEstimateUSD,
+		ForceFallbackTag:   registryUsedFallback,
 	}
 	return fc.Complete(ctx, req)
 }
@@ -139,6 +148,8 @@ func runBatchSubcommand(args []string) int {
 		compRate       = fs.Float64("completion-usd-per-1k", 0.0004, "completion token rate in USD per 1K tokens")
 		timeoutSec     = fs.Int("timeout-sec", 90, "per-turn HTTP timeout in seconds")
 		streamSSE      = fs.Bool("stream", false, "enable OpenAI SSE streaming")
+		clarifyMode    = fs.String("clarify-mode", "", "override recipe experimental_params.intent_clarify_mode (off|auto|enforce)")
+		maxCounterEx   = fs.Int("max-counter-examples", 0, "override recipe experimental_params.max_counter_examples (1..3)")
 	)
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -171,7 +182,8 @@ func runBatchSubcommand(args []string) int {
 		taskMap[t.TaskID] = t
 	}
 
-	configs, err := loadBatchConfigs(splitCSV(*recipesCSV), *model)
+	expOverrides := buildClarifyOverrides(*clarifyMode, *maxCounterEx)
+	configs, err := loadBatchConfigs(splitCSV(*recipesCSV), *model, expOverrides)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: load recipes: %v\n", err)
 		return 1
@@ -236,6 +248,7 @@ func runBatchSubcommand(args []string) int {
 	}
 
 	repoCommit := detectCurrentRepoCommit()
+	swePack := domain.NewSWEPack()
 	var executedThisCall atomic.Int32
 
 	runErr := sched.RunPendingLimit(context.Background(), *maxSlots, func(slotCtx context.Context, slot scheduler.SlotState, wtDir string) (string, error) {
@@ -251,6 +264,15 @@ func runBatchSubcommand(args []string) int {
 		slotRunDir := filepath.Join(absBatchDir, cEntry.ConfigID, slot.SlotID)
 		// Clean partial slot directory if retrying an interrupted/failed slot; COMPLETED slots never reach runner.
 		_ = os.RemoveAll(slotRunDir)
+
+		priorDelta, dErr := loadOptionalDeltaSpec(tEntry.PriorDeltaSpecPath)
+		if dErr != nil {
+			return "", fmt.Errorf("load prior_delta_spec_path: %w", dErr)
+		}
+		simResponder, sErr := loadOptionalSimulatorResponder(tEntry.SimGroundTruthPath)
+		if sErr != nil {
+			return "", fmt.Errorf("load sim_ground_truth_path: %w", sErr)
+		}
 
 		topK := cEntry.Resolved.ResolvedParams.OKSRecallTopK
 		var guidance []string
@@ -278,23 +300,27 @@ func runBatchSubcommand(args []string) int {
 				WorkspaceDir:  wtDir,
 				BuildCacheDir: nodeCache,
 				Task: agentloop.TaskInput{
-					RunID:            slot.SlotID,
-					TaskID:           tEntry.TaskID,
-					DatasetSplit:     tEntry.Split,
-					RepoPath:         tEntry.RepoPath,
-					BaseCommit:       tEntry.BaseCommit,
-					ProblemStatement: tEntry.ProblemStatement,
-					OwnedPaths:       tEntry.OwnedPaths,
-					PublicTestCmd:    tEntry.PublicTestCmd,
-					AllowedCommands:  tEntry.AllowedCommands,
-					OKSGudanceItems:  guidance,
+					RunID:                slot.SlotID,
+					TaskID:               tEntry.TaskID,
+					DatasetSplit:         tEntry.Split,
+					RepoPath:             tEntry.RepoPath,
+					BaseCommit:           tEntry.BaseCommit,
+					ProblemStatement:     tEntry.ProblemStatement,
+					OwnedPaths:           tEntry.OwnedPaths,
+					PublicTestCmd:        tEntry.PublicTestCmd,
+					AllowedCommands:      tEntry.AllowedCommands,
+					PriorDeltaSpec:       priorDelta,
+					ClarificationAnswers: tEntry.ClarificationAnswers,
+					OKSGudanceItems:      guidance,
 				},
-				ResolvedRecipe:  cEntry.Resolved,
-				Completer:       makeCompleter(),
-				Store:           st,
-				RepoCommitSHA:   repoCommit,
-				OKSSnapshotRef:  oksRef,
-				ModelSnapshotID: *model,
+				ResolvedRecipe:         cEntry.Resolved,
+				DomainPack:             swePack,
+				ClarificationResponder: simResponder,
+				Completer:              makeCompleter(),
+				Store:                  st,
+				RepoCommitSHA:          repoCommit,
+				OKSSnapshotRef:         oksRef,
+				ModelSnapshotID:        *model,
 			})
 			executedThisCall.Add(1)
 			if execErr != nil {
@@ -312,11 +338,14 @@ func runBatchSubcommand(args []string) int {
 		// K-branch SWE-Search inside this slot!
 		tempStep := cEntry.Resolved.ExpFloat("branch_temperature_step", 0.2)
 		winRes, searchErr := executeSWESearchBranches(
-			slotCtx, slot.SlotID, slotRunDir, tEntry, cEntry.Resolved, guidance, oksRef,
-			repoCommit, *model, effK, *maxConcurrency, tempStep, makeCompleter, st,
+			slotCtx, slot.SlotID, slotRunDir, tEntry, cEntry.Resolved, swePack, priorDelta, simResponder,
+			guidance, oksRef, repoCommit, *model, effK, *maxConcurrency, tempStep, makeCompleter, st,
 		)
 		executedThisCall.Add(1)
 		if searchErr != nil {
+			if errors.Is(searchErr, agentloop.ErrAwaitingHumanSignal) {
+				_ = sched.ParkAwaitingSignal(slot.SlotID, searchErr.Error())
+			}
 			return "", searchErr
 		}
 		return winRes.PatchSHA256, nil
@@ -327,6 +356,7 @@ func runBatchSubcommand(args []string) int {
 	for _, s := range snap {
 		counts[string(s.Status)]++
 	}
+	formalSummary := summarizeBatchFormalTrials(absBatchDir, snap)
 	summary := map[string]any{
 		"mode":               "batch",
 		"batch_dir":          absBatchDir,
@@ -334,6 +364,7 @@ func runBatchSubcommand(args []string) int {
 		"requeued_failed":    requeuedCount,
 		"executed_this_call": int(executedThisCall.Load()),
 		"status_counts":      counts,
+		"formal_comparison":  formalSummary,
 		"slots":              snap,
 		"budget_summary":     st.BudgetSummary(),
 		"sqlite_ledger":      dbFile,
@@ -413,7 +444,7 @@ func loadBatchTasks(manifestPath, catalogPath string) ([]BatchTaskEntry, error) 
 	return tasks, nil
 }
 
-func loadBatchConfigs(recipePaths []string, defaultModel string) ([]loadedConfigSpec, error) {
+func loadBatchConfigs(recipePaths []string, defaultModel string, expOverrides map[string]any) ([]loadedConfigSpec, error) {
 	if len(recipePaths) == 0 {
 		return nil, fmt.Errorf("at least one recipe path is required")
 	}
@@ -424,7 +455,10 @@ func loadBatchConfigs(recipePaths []string, defaultModel string) ([]loadedConfig
 		if err != nil {
 			return nil, err
 		}
-		res, err := recipe.Resolve(src, recipe.ResolveOptions{DefaultModel: defaultModel})
+		res, err := recipe.Resolve(src, recipe.ResolveOptions{
+			DefaultModel:          defaultModel,
+			ExperimentalOverrides: expOverrides,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -538,6 +572,9 @@ func executeSWESearchBranches(
 	runID, absRunDir string,
 	tEntry BatchTaskEntry,
 	resolved *recipe.ResolvedRecipe,
+	swePack domain.DomainPack,
+	priorDelta *domain.DeltaSpec,
+	simResponder agentloop.ClarificationResponder,
 	baseGuidance []string,
 	oksRef, repoCommit, model string,
 	branchesK, maxConcurrency int,
@@ -592,24 +629,28 @@ func executeSWESearchBranches(
 			WorkspaceDir:  wtDir,
 			BuildCacheDir: nodeCache,
 			Task: agentloop.TaskInput{
-				RunID:            bRunID,
-				TaskID:           tEntry.TaskID,
-				DatasetSplit:     tEntry.Split,
-				RepoPath:         tEntry.RepoPath,
-				BaseCommit:       tEntry.BaseCommit,
-				ProblemStatement: tEntry.ProblemStatement,
-				OwnedPaths:       tEntry.OwnedPaths,
-				PublicTestCmd:    tEntry.PublicTestCmd,
-				AllowedCommands:  tEntry.AllowedCommands,
-				OKSGudanceItems:  guidance,
+				RunID:                bRunID,
+				TaskID:               tEntry.TaskID,
+				DatasetSplit:         tEntry.Split,
+				RepoPath:             tEntry.RepoPath,
+				BaseCommit:           tEntry.BaseCommit,
+				ProblemStatement:     tEntry.ProblemStatement,
+				OwnedPaths:           tEntry.OwnedPaths,
+				PublicTestCmd:        tEntry.PublicTestCmd,
+				AllowedCommands:      tEntry.AllowedCommands,
+				PriorDeltaSpec:       priorDelta,
+				ClarificationAnswers: tEntry.ClarificationAnswers,
+				OKSGudanceItems:      guidance,
 			},
-			ResolvedRecipe:  resolved,
-			Completer:       makeCompleter(),
-			Store:           st,
-			RepoCommitSHA:   repoCommit,
-			OKSSnapshotRef:  oksRef,
-			ModelSnapshotID: model,
-			Temperature:     temp,
+			ResolvedRecipe:         resolved,
+			DomainPack:             swePack,
+			ClarificationResponder: simResponder,
+			Completer:              makeCompleter(),
+			Store:                  st,
+			RepoCommitSHA:          repoCommit,
+			OKSSnapshotRef:         oksRef,
+			ModelSnapshotID:        model,
+			Temperature:            temp,
 		})
 		branchResults[bIdx] = res
 		if runErr != nil {
@@ -639,4 +680,31 @@ func executeSWESearchBranches(
 	summaryBytes, _ := json.MarshalIndent(searchRes, "", "  ")
 	_ = os.WriteFile(filepath.Join(absRunDir, "swe_search_summary.json"), append(summaryBytes, '\n'), 0o644)
 	return winningRun, nil
+}
+
+func summarizeBatchFormalTrials(absBatchDir string, slots []scheduler.SlotState) map[string]any {
+	var all []domain.TrialAttribution
+	failureCounts := map[string]int{}
+	for _, s := range slots {
+		attrPath := filepath.Join(absBatchDir, s.Spec.ConfigID, s.SlotID, "attribution.json")
+		raw, err := os.ReadFile(attrPath)
+		if err != nil {
+			continue
+		}
+		var attr domain.TrialAttribution
+		if err := json.Unmarshal(raw, &attr); err != nil {
+			continue
+		}
+		all = append(all, attr)
+		if attr.FailureCategory != "" {
+			failureCounts[string(attr.FailureCategory)]++
+		}
+	}
+	included, excluded := domain.FilterFormalTrials(all)
+	return map[string]any{
+		"total_attributed":   len(all),
+		"included_formal":    len(included),
+		"excluded_fallback":  len(excluded),
+		"failure_categories": failureCounts,
+	}
 }
