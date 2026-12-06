@@ -57,6 +57,7 @@ func main() {
 		promptRate     = flag.Float64("prompt-usd-per-1k", 0.0001, "prompt token rate in USD per 1K tokens")
 		compRate       = flag.Float64("completion-usd-per-1k", 0.0004, "completion token rate in USD per 1K tokens")
 		timeoutSec     = flag.Int("timeout-sec", 90, "per-turn HTTP timeout in seconds")
+		streamSSE      = flag.Bool("stream", false, "enable OpenAI SSE streaming (keeps Colab vLLM tunnels alive across long generations)")
 	)
 	flag.Parse()
 
@@ -70,7 +71,7 @@ func main() {
 	}
 
 	primaryClient, fallbackClient, err := buildCompleterClients(
-		*baseURL, *apiKeyEnv, *model, *fallbackURL, *fallbackModel, *promptRate, *compRate, time.Duration(*timeoutSec)*time.Second,
+		*baseURL, *apiKeyEnv, *model, *fallbackURL, *fallbackModel, *promptRate, *compRate, time.Duration(*timeoutSec)*time.Second, *streamSSE,
 	)
 	if err != nil {
 		fatalf("%v", err)
@@ -285,6 +286,7 @@ func buildCompleterClients(
 	baseURL, apiKeyEnv, model, fallbackURL, fallbackModel string,
 	promptRate, compRate float64,
 	timeout time.Duration,
+	streamSSE bool,
 ) (agentloop.ChatCompleter, agentloop.ChatCompleter, error) {
 	effURL := strings.TrimSpace(baseURL)
 	if effURL == "" {
@@ -314,6 +316,7 @@ func buildCompleterClients(
 			PromptUSDPer1K:     promptRate,
 			CompletionUSDPer1K: compRate,
 			Timeout:            timeout,
+			Stream:             streamSSE,
 		},
 	}
 

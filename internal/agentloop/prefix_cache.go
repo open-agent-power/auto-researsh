@@ -150,6 +150,7 @@ func (c *PrefixCacheCompiler) Compile(dyn DynamicState) []ChatMessage {
 		}
 		history = history[start:]
 	}
+	history = patchDanglingToolCalls(history)
 
 	out := make([]ChatMessage, 0, 3+len(history))
 	out = append(out, c.staticMessages[0], c.staticMessages[1])
@@ -159,6 +160,71 @@ func (c *PrefixCacheCompiler) Compile(dyn DynamicState) []ChatMessage {
 	})
 	out = append(out, history...)
 	return out
+}
+
+// patchDanglingToolCalls scans dynamic turn history and injects placeholder `role: "tool"` messages
+// for any assistant `tool_calls` that lack a matching `tool_call_id` response (adapted from Apache-2.0
+// `cloudwego/eino/adk/middlewares/patchtoolcalls`). This prevents HTTP 400 errors on OpenAI/vLLM/Gemini
+// when multi-call turns are interrupted mid-batch without mutating `messages[0:2]` static prefix cache.
+func patchDanglingToolCalls(history []ChatMessage) []ChatMessage {
+	if len(history) == 0 {
+		return nil
+	}
+	answered := make(map[string]bool)
+	for _, m := range history {
+		if m.Role == "tool" && m.ToolCallID != "" {
+			answered[m.ToolCallID] = true
+		}
+	}
+
+	needsPatch := false
+	for _, m := range history {
+		if m.Role == "assistant" {
+			for _, tc := range m.ToolCalls {
+				if tc.ID != "" && !answered[tc.ID] {
+					needsPatch = true
+					break
+				}
+			}
+		}
+		if needsPatch {
+			break
+		}
+	}
+	if !needsPatch {
+		return history
+	}
+
+	patched := make([]ChatMessage, 0, len(history)+2)
+	for i := 0; i < len(history); i++ {
+		msg := history[i]
+		patched = append(patched, msg)
+		if msg.Role != "assistant" || len(msg.ToolCalls) == 0 {
+			continue
+		}
+		// Consume immediately following tool messages belonging to this assistant turn first.
+		localAnswered := make(map[string]bool, len(msg.ToolCalls))
+		for i+1 < len(history) && history[i+1].Role == "tool" {
+			i++
+			tm := history[i]
+			patched = append(patched, tm)
+			if tm.ToolCallID != "" {
+				localAnswered[tm.ToolCallID] = true
+			}
+		}
+		for _, tc := range msg.ToolCalls {
+			if tc.ID != "" && !localAnswered[tc.ID] && !answered[tc.ID] {
+				patched = append(patched, ChatMessage{
+					Role:       "tool",
+					ToolCallID: tc.ID,
+					Name:       tc.Function.Name,
+					Content:    fmt.Sprintf(`{"error":"tool call %s (%s) canceled before completion"}`, tc.Function.Name, tc.ID),
+				})
+				answered[tc.ID] = true
+			}
+		}
+	}
+	return patched
 }
 
 // FrozenACIToolDefinitions returns the canonical OpenAI function-calling schema list for the 4 ACI primitives.

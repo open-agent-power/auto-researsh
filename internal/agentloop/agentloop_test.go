@@ -558,4 +558,142 @@ func TestExtractToolCallsFallbacks(t *testing.T) {
 			t.Fatalf("expected done envelope not to be treated as tool call, got %+v", done)
 		}
 	})
+
+	t.Run("think_block_with_braces_stripped_before_json_fallback", func(t *testing.T) {
+		got := extractToolCalls(ChatMessage{
+			Role: "assistant",
+			Content: "<think>\nMaybe x = {\"debug\": 1} is broken.\n</think>\n" +
+				`{"name":"apply_edit","arguments":{"path":"calc.py","target":"return x","replacement":"return max(0, x)"}}`,
+		})
+		if len(got) != 1 || got[0].Function.Name != "apply_edit" {
+			t.Fatalf("expected apply_edit after stripping <think>, got %+v", got)
+		}
+	})
+}
+
+func TestSSEStreamingToolCallConcatThoughtSignatureAnd502Retry(t *testing.T) {
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := attempts.Add(1)
+		if n == 1 {
+			http.Error(w, "bad gateway from tunnel", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		frames := []string{
+			": keep-alive\n\n",
+			`data: {"model":"qwen2.5-coder-32b-instruct","choices":[{"delta":{"role":"assistant","content":"Checking ","tool_calls":[{"index":0,"id":"call-sse-1","type":"function","function":{"name":"apply_edit","arguments":"{\"path\":\"calc."},"extra_content":{"google":{"thought_signature":"sig-xyz"}}}]}}]}` + "\n\n",
+			`data: {"model":"qwen2.5-coder-32b-instruct","choices":[{"delta":{"content":"file...","tool_calls":[{"index":0,"function":{"arguments":"py\",\"target\":\"a\",\"replacement\":\"b\"}"}}]}}]}` + "\n\n",
+			`data: {"model":"qwen2.5-coder-32b-instruct","choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":250}}` + "\n\n",
+			"data: [DONE]\n\n",
+		}
+		for _, f := range frames {
+			_, _ = w.Write([]byte(f))
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer srv.Close()
+
+	client := &OpenAICompatibleClient{
+		Endpoint: EndpointConfig{
+			ID:                 "colab-vllm-sse",
+			BaseURL:            srv.URL,
+			PromptUSDPer1K:     0.001,
+			CompletionUSDPer1K: 0.002,
+			Timeout:            5 * time.Second,
+			Stream:             true,
+			MaxRetries:         2,
+		},
+	}
+
+	resp, err := client.Complete(context.Background(), CompletionRequest{
+		RunID:     "run-sse-01",
+		TurnIndex: 1,
+		Stage:     "build",
+		Model:     "qwen2.5-coder-32b-instruct",
+		Messages:  []ChatMessage{{Role: "user", Content: "fix bug"}},
+	})
+	if err != nil {
+		t.Fatalf("SSE Complete failed: %v", err)
+	}
+	if attempts.Load() != 2 {
+		t.Fatalf("expected 2 attempts (502 retry -> 200 SSE), got %d", attempts.Load())
+	}
+	if resp.Message.Content != "Checking file..." {
+		t.Fatalf("unexpected concatenated content: %q", resp.Message.Content)
+	}
+	if len(resp.Message.ToolCalls) != 1 {
+		t.Fatalf("expected 1 merged tool call, got %+v", resp.Message.ToolCalls)
+	}
+	tc := resp.Message.ToolCalls[0]
+	if tc.ID != "call-sse-1" || tc.Function.Name != "apply_edit" || tc.Function.Arguments != `{"path":"calc.py","target":"a","replacement":"b"}` {
+		t.Fatalf("unexpected merged tool call: %+v", tc)
+	}
+	if string(tc.ExtraContent) != `{"google":{"thought_signature":"sig-xyz"}}` {
+		t.Fatalf("expected thought_signature preserved in ExtraContent, got %s", string(tc.ExtraContent))
+	}
+	if resp.PromptTokens != 1000 || resp.CompletionTokens != 250 || resp.ActualCostUSD != 0.0015 {
+		t.Fatalf("unexpected usage/cost accounting: %+v", resp)
+	}
+}
+
+func TestPatchDanglingToolCallsAndMalformedArgFeedback(t *testing.T) {
+	compiler, err := NewPrefixCacheCompiler(PrefixConfig{
+		TaskID:               "t-patch",
+		ProblemStatement:     "fix edge case",
+		ResolvedRecipeSHA256: "deadbeef",
+		OwnedPaths:           []string{"calc.py"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	origHash := compiler.StaticPrefixSHA256()
+
+	msgs := compiler.Compile(DynamicState{
+		Stage:        "build",
+		AllowedTools: []string{"read_file", "apply_edit"},
+		TurnMessages: []ChatMessage{
+			{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{ID: "call-1", Type: "function", Function: ToolFunctionCall{Name: "read_file", Arguments: `{"path":"calc.py"}`}},
+					{ID: "call-2", Type: "function", Function: ToolFunctionCall{Name: "apply_edit", Arguments: `{"path":"calc.py"}`}},
+				},
+			},
+			{
+				Role:       "tool",
+				ToolCallID: "call-1",
+				Name:       "read_file",
+				Content:    `{"content":"1 | x"}`,
+			},
+			{
+				Role:    "user",
+				Content: "VERIFICATION_FAILED: retry",
+			},
+		},
+	})
+
+	// Static prefix messages[0:2] must remain byte-for-byte identical!
+	rawPrefix, _ := contracts.CanonicalJSON(msgs[:2])
+	if contracts.SHA256Bytes(rawPrefix) != origHash {
+		t.Fatalf("patchDanglingToolCalls mutated static prefix cache!")
+	}
+	// Expect synthetic tool response injected for dangling call-2 right after call-1's tool message.
+	if len(msgs) != 7 || msgs[5].Role != "tool" || msgs[5].ToolCallID != "call-2" {
+		t.Fatalf("expected synthetic tool response at msgs[5] for call-2, got %+v", msgs)
+	}
+
+	// Trailing comma repair succeeds cleanly.
+	args, err := parseToolArgumentsJSON("read_file", `{"path": "calc.py", "start_line": 1, }`)
+	if err != nil || args["path"] != "calc.py" {
+		t.Fatalf("expected trailing-comma repair to succeed, got args=%v err=%v", args, err)
+	}
+
+	// Broken JSON returns actionable schema error instead of silent empty map.
+	if _, err := parseToolArgumentsJSON("apply_edit", `{"path": "calc.py"`); err == nil {
+		t.Fatalf("expected error on truncated JSON tool arguments")
+	}
 }

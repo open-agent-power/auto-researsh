@@ -109,12 +109,30 @@ func collectToolCallSnippets(text string) []string {
 		return snippets
 	}
 
-	// 2. Fallback to markdown fence or raw JSON objects.
-	unwrapped := unwrapMarkdownFence(text)
+	// 2. Strip <think>...</think> blocks emitted by Qwen3/DeepSeek-R1-Distill reasoning models
+	// so braces inside chain-of-thought never shadow the actual JSON tool call payload.
+	cleaned := stripThinkBlocks(text)
+	unwrapped := unwrapMarkdownFence(cleaned)
 	if idx := strings.Index(unwrapped, "{"); idx >= 0 {
 		return []string{unwrapped[idx:]}
 	}
 	return nil
+}
+
+func stripThinkBlocks(s string) string {
+	for {
+		start := strings.Index(s, "<think>")
+		if start < 0 {
+			return strings.TrimSpace(s)
+		}
+		after := s[start+len("<think>"):]
+		end := strings.Index(after, "</think>")
+		if end < 0 {
+			// Unclosed <think>: keep text before <think> only.
+			return strings.TrimSpace(s[:start])
+		}
+		s = s[:start] + after[end+len("</think>"):]
+	}
 }
 
 func unwrapMarkdownFence(s string) string {
@@ -188,6 +206,69 @@ func normalizeRawToolArgs(raw json.RawMessage) string {
 	return trimmed
 }
 
+func parseToolArgumentsJSON(toolName, raw string) (map[string]any, error) {
+	trimmed := strings.TrimSpace(unwrapMarkdownFence(raw))
+	if trimmed == "" || trimmed == "null" {
+		return map[string]any{}, nil
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &args); err == nil {
+		if args == nil {
+			args = map[string]any{}
+		}
+		return args, nil
+	} else {
+		repaired := stripTrailingJSONCommas(trimmed)
+		if repaired != trimmed {
+			if err2 := json.Unmarshal([]byte(repaired), &args); err2 == nil {
+				if args == nil {
+					args = map[string]any{}
+				}
+				return args, nil
+			}
+		}
+		return nil, fmt.Errorf("invalid JSON arguments for tool %q (%v); emit valid RFC8259 JSON matching the tool schema", toolName, err)
+	}
+}
+
+// stripTrailingJSONCommas removes harmless trailing commas before `}` or `]` outside JSON string literals.
+func stripTrailingJSONCommas(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	inString := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if inString {
+			b.WriteByte(ch)
+			if escaped {
+				escaped = false
+			} else if ch == '\\' {
+				escaped = true
+			} else if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		if ch == '"' {
+			inString = true
+			b.WriteByte(ch)
+			continue
+		}
+		if ch == ',' {
+			j := i + 1
+			for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
+				j++
+			}
+			if j < len(s) && (s[j] == '}' || s[j] == ']') {
+				continue
+			}
+		}
+		b.WriteByte(ch)
+	}
+	return b.String()
+}
+
 func executeACIToolCall(
 	ctx context.Context,
 	gw *aci.Gateway,
@@ -197,8 +278,10 @@ func executeACIToolCall(
 	resetTracker *stopgates.ResetTracker,
 	tc ToolCall,
 ) (toolOutput string, sgReason string, didHardReset bool) {
-	var args map[string]any
-	_ = json.Unmarshal([]byte(tc.Function.Arguments), &args)
+	args, argErr := parseToolArgumentsJSON(tc.Function.Name, tc.Function.Arguments)
+	if argErr != nil {
+		return jsonError(argErr), "", false
+	}
 
 	switch tc.Function.Name {
 	case aci.ToolReadFile:

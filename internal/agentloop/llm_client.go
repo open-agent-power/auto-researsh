@@ -1,6 +1,7 @@
 package agentloop
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -8,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -21,15 +24,15 @@ var retryDelayRe = regexp.MustCompile(`"retryDelay"\s*:\s*"(\d+)s"`)
 
 // CompletionRequest describes a single OpenAI-compatible chat completion turn.
 type CompletionRequest struct {
-	RunID         string
-	TurnIndex     int
-	Stage         string
-	Model         string
-	Temperature   float64
-	MaxTokens     int
-	Messages      []ChatMessage
-	Tools         []map[string]any
-	EstimatedUSD  float64
+	RunID        string
+	TurnIndex    int
+	Stage        string
+	Model        string
+	Temperature  float64
+	MaxTokens    int
+	Messages     []ChatMessage
+	Tools        []map[string]any
+	EstimatedUSD float64
 }
 
 // CompletionResponse returns the parsed assistant message and token/cost accounting metadata.
@@ -50,27 +53,38 @@ type ChatCompleter interface {
 
 // EndpointConfig configures one OpenAI-compatible HTTP endpoint (e.g. Colab A100 vLLM or Gemini OpenAI API).
 type EndpointConfig struct {
-	ID                  string
-	BaseURL             string
-	APIKey              string
-	ModelOverride       string
-	PromptUSDPer1K      float64
-	CompletionUSDPer1K  float64
-	Timeout             time.Duration
+	ID                 string
+	BaseURL            string
+	APIKey             string
+	ModelOverride      string
+	PromptUSDPer1K     float64
+	CompletionUSDPer1K float64
+	Timeout            time.Duration
+	Stream             bool
+	MaxRetries         int
 }
 
 // OpenAICompatibleClient calls `/chat/completions` on any OpenAI-compatible HTTP server (vLLM, Gemini OpenAI API).
+// Streaming SSE tool-call assembly and retry semantics incorporate patterns adapted from Apache-2.0
+// `cloudwego/eino` (`schema/message.go:concatToolCalls`, `adk/retry_chatmodel.go`) and `google/adk-go`
+// (`internal/llminternal/stream_aggregator.go`).
 type OpenAICompatibleClient struct {
 	Endpoint   EndpointConfig
 	HTTPClient *http.Client
 }
 
+type openAIStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
 type openAIChatRequest struct {
-	Model       string           `json:"model"`
-	Messages    []ChatMessage    `json:"messages"`
-	Tools       []map[string]any `json:"tools,omitempty"`
-	Temperature float64          `json:"temperature"`
-	MaxTokens   int              `json:"max_tokens,omitempty"`
+	Model         string               `json:"model"`
+	Messages      []ChatMessage        `json:"messages"`
+	Tools         []map[string]any     `json:"tools,omitempty"`
+	Temperature   float64              `json:"temperature"`
+	MaxTokens     int                  `json:"max_tokens,omitempty"`
+	Stream        bool                 `json:"stream,omitempty"`
+	StreamOptions *openAIStreamOptions `json:"stream_options,omitempty"`
 }
 
 type openAIChatResponse struct {
@@ -84,7 +98,36 @@ type openAIChatResponse struct {
 	} `json:"usage"`
 }
 
-// Complete executes a single HTTP POST against `<BaseURL>/chat/completions`.
+type streamToolCallDelta struct {
+	Index        *int             `json:"index,omitempty"`
+	ID           string           `json:"id,omitempty"`
+	Type         string           `json:"type,omitempty"`
+	Function     ToolFunctionCall `json:"function"`
+	ExtraContent json.RawMessage  `json:"extra_content,omitempty"`
+}
+
+type openAIStreamChunk struct {
+	Model   string `json:"model"`
+	Choices []struct {
+		Delta struct {
+			Role             string                `json:"role,omitempty"`
+			Content          string                `json:"content,omitempty"`
+			ReasoningContent string                `json:"reasoning_content,omitempty"`
+			ToolCalls        []streamToolCallDelta `json:"tool_calls,omitempty"`
+		} `json:"delta"`
+		FinishReason *string `json:"finish_reason,omitempty"`
+	} `json:"choices"`
+	Usage *struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage,omitempty"`
+	Error *struct {
+		Message string `json:"message"`
+		Type    string `json:"type"`
+	} `json:"error,omitempty"`
+}
+
+// Complete executes an HTTP POST against `<BaseURL>/chat/completions` (JSON or SSE stream).
 func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionRequest) (CompletionResponse, error) {
 	base := strings.TrimRight(strings.TrimSpace(c.Endpoint.BaseURL), "/")
 	if base == "" {
@@ -101,6 +144,10 @@ func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionReq
 		Tools:       req.Tools,
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
+		Stream:      c.Endpoint.Stream,
+	}
+	if c.Endpoint.Stream {
+		payload.StreamOptions = &openAIStreamOptions{IncludeUsage: true}
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -116,9 +163,13 @@ func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionReq
 		hc = http.DefaultClient
 	}
 
-	const maxRateLimitRetries = 3
-	var respBody []byte
-	for attempt := 0; attempt <= maxRateLimitRetries; attempt++ {
+	maxRetries := c.Endpoint.MaxRetries
+	if maxRetries <= 0 {
+		maxRetries = 3
+	}
+
+	var parsed openAIChatResponse
+	for attempt := 0; attempt <= maxRetries; attempt++ {
 		reqCtx, cancel := context.WithTimeout(ctx, timeout)
 		httpReq, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 		if reqErr != nil {
@@ -126,6 +177,9 @@ func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionReq
 			return CompletionResponse{}, reqErr
 		}
 		httpReq.Header.Set("Content-Type", "application/json")
+		if c.Endpoint.Stream {
+			httpReq.Header.Set("Accept", "text/event-stream")
+		}
 		if c.Endpoint.APIKey != "" {
 			httpReq.Header.Set("Authorization", "Bearer "+c.Endpoint.APIKey)
 		}
@@ -133,40 +187,65 @@ func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionReq
 		resp, doErr := hc.Do(httpReq)
 		if doErr != nil {
 			cancel()
+			if attempt < maxRetries && ctx.Err() == nil && isRetryableTransportErr(doErr) {
+				if sleepErr := sleepWithContext(ctx, jitteredBackoff(attempt, 1500*time.Millisecond)); sleepErr != nil {
+					return CompletionResponse{}, sleepErr
+				}
+				continue
+			}
 			return CompletionResponse{}, fmt.Errorf("endpoint %s transport error: %w", c.Endpoint.ID, doErr)
 		}
+
+		contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 && (c.Endpoint.Stream || strings.Contains(contentType, "text/event-stream")) {
+			streamResp, streamErr := parseSSEChatStream(io.LimitReader(resp.Body, 8*1024*1024))
+			resp.Body.Close()
+			cancel()
+			if streamErr != nil {
+				if attempt < maxRetries && ctx.Err() == nil && isRetryableTransportErr(streamErr) {
+					if sleepErr := sleepWithContext(ctx, jitteredBackoff(attempt, 1500*time.Millisecond)); sleepErr != nil {
+						return CompletionResponse{}, sleepErr
+					}
+					continue
+				}
+				return CompletionResponse{}, fmt.Errorf("endpoint %s stream error: %w", c.Endpoint.ID, streamErr)
+			}
+			parsed = streamResp
+			break
+		}
+
 		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 		resp.Body.Close()
 		cancel()
 		if readErr != nil {
+			if attempt < maxRetries && ctx.Err() == nil && isRetryableTransportErr(readErr) {
+				if sleepErr := sleepWithContext(ctx, jitteredBackoff(attempt, 1500*time.Millisecond)); sleepErr != nil {
+					return CompletionResponse{}, sleepErr
+				}
+				continue
+			}
 			return CompletionResponse{}, fmt.Errorf("endpoint %s read error: %w", c.Endpoint.ID, readErr)
 		}
 
-		isRateLimit := resp.StatusCode == http.StatusTooManyRequests
-		isDemandSpike := resp.StatusCode == http.StatusServiceUnavailable && bytes.Contains(body, []byte(`"UNAVAILABLE"`))
-		if (isRateLimit || isDemandSpike) && attempt < maxRateLimitRetries {
-			wait := time.Duration(2*(attempt+1)) * time.Second
-			if isRateLimit {
+		if isRetryableHTTPStatus(resp.StatusCode) && attempt < maxRetries {
+			wait := jitteredBackoff(attempt, 2*time.Second)
+			if resp.StatusCode == http.StatusTooManyRequests {
 				wait = parseRetryAfter(resp.Header.Get("Retry-After"), body, attempt)
 			}
-			select {
-			case <-ctx.Done():
-				return CompletionResponse{}, ctx.Err()
-			case <-time.After(wait):
-				continue
+			if sleepErr := sleepWithContext(ctx, wait); sleepErr != nil {
+				return CompletionResponse{}, sleepErr
 			}
+			continue
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			return CompletionResponse{}, fmt.Errorf("endpoint %s HTTP %d: %s", c.Endpoint.ID, resp.StatusCode, strings.TrimSpace(string(body)))
 		}
-		respBody = body
+		if err := json.Unmarshal(body, &parsed); err != nil {
+			return CompletionResponse{}, fmt.Errorf("endpoint %s invalid JSON: %w", c.Endpoint.ID, err)
+		}
 		break
 	}
 
-	var parsed openAIChatResponse
-	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		return CompletionResponse{}, fmt.Errorf("endpoint %s invalid JSON: %w", c.Endpoint.ID, err)
-	}
 	if len(parsed.Choices) == 0 {
 		return CompletionResponse{}, fmt.Errorf("endpoint %s returned zero choices", c.Endpoint.ID)
 	}
@@ -188,6 +267,261 @@ func (c *OpenAICompatibleClient) Complete(ctx context.Context, req CompletionReq
 		CompletionTokens: ct,
 		ActualCostUSD:    cost,
 	}, nil
+}
+
+// parseSSEChatStream aggregates OpenAI/vLLM/Gemini SSE `data:` frames into a single ChatMessage,
+// concatenating indexed tool_calls chunks (`eino/schema:concatToolCalls`) and preserving Gemini
+// `extra_content` (`thought_signature`) across partial chunks (`adk-go:stream_aggregator`).
+func parseSSEChatStream(r io.Reader) (openAIChatResponse, error) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+
+	var (
+		modelName      string
+		role           string
+		contentBuilder strings.Builder
+		toolDeltas     []streamToolCallDelta
+		promptTokens   int
+		compTokens     int
+		chunkCount     int
+	)
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, ":") {
+			continue
+		}
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "" {
+			continue
+		}
+		if data == "[DONE]" {
+			break
+		}
+
+		var chunk openAIStreamChunk
+		if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+			return openAIChatResponse{}, fmt.Errorf("decode SSE chunk: %w", err)
+		}
+		if chunk.Error != nil && chunk.Error.Message != "" {
+			return openAIChatResponse{}, fmt.Errorf("mid-stream provider error (%s): %s", chunk.Error.Type, chunk.Error.Message)
+		}
+		chunkCount++
+		if chunk.Model != "" {
+			modelName = chunk.Model
+		}
+		if chunk.Usage != nil {
+			promptTokens = chunk.Usage.PromptTokens
+			compTokens = chunk.Usage.CompletionTokens
+		}
+		for _, ch := range chunk.Choices {
+			if ch.Delta.Role != "" && role == "" {
+				role = ch.Delta.Role
+			}
+			if ch.Delta.Content != "" {
+				contentBuilder.WriteString(ch.Delta.Content)
+			}
+			if len(ch.Delta.ToolCalls) > 0 {
+				toolDeltas = append(toolDeltas, ch.Delta.ToolCalls...)
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return openAIChatResponse{}, err
+	}
+	if chunkCount == 0 {
+		return openAIChatResponse{}, io.ErrUnexpectedEOF
+	}
+
+	mergedCalls, err := concatToolCallDeltas(toolDeltas)
+	if err != nil {
+		return openAIChatResponse{}, err
+	}
+	if role == "" {
+		role = "assistant"
+	}
+
+	var out openAIChatResponse
+	out.Model = modelName
+	out.Choices = []struct {
+		Message ChatMessage `json:"message"`
+	}{
+		{
+			Message: ChatMessage{
+				Role:      role,
+				Content:   contentBuilder.String(),
+				ToolCalls: mergedCalls,
+			},
+		},
+	}
+	out.Usage.PromptTokens = promptTokens
+	out.Usage.CompletionTokens = compTokens
+	return out, nil
+}
+
+// concatToolCallDeltas merges streamed OpenAI/vLLM tool_call deltas by index while enforcing
+// single-ID/single-Name consistency per index (adapted from Apache-2.0 cloudwego/eino concatToolCalls)
+// and carrying forward provider `extra_content` (`thought_signature`) across chunks.
+func concatToolCallDeltas(deltas []streamToolCallDelta) ([]ToolCall, error) {
+	if len(deltas) == 0 {
+		return nil, nil
+	}
+
+	type indexedBucket struct {
+		index int
+		items []streamToolCallDelta
+	}
+	byIndex := make(map[int]*indexedBucket)
+	var order []int
+	var unindexed []ToolCall
+	lastOpenIndex := -1
+
+	for _, d := range deltas {
+		idx := 0
+		if d.Index != nil {
+			idx = *d.Index
+			lastOpenIndex = idx
+		} else if d.ID != "" || d.Function.Name != "" {
+			// New named call without an explicit index starts a fresh slot (adk-go stream_aggregator pattern).
+			idx = len(order) + len(unindexed)
+			lastOpenIndex = idx
+		} else if lastOpenIndex >= 0 {
+			idx = lastOpenIndex
+		} else {
+			unindexed = append(unindexed, ToolCall{
+				ID:           d.ID,
+				Type:         d.Type,
+				Function:     d.Function,
+				ExtraContent: d.ExtraContent,
+			})
+			continue
+		}
+
+		b, exists := byIndex[idx]
+		if !exists {
+			b = &indexedBucket{index: idx}
+			byIndex[idx] = b
+			order = append(order, idx)
+		}
+		b.items = append(b.items, d)
+	}
+
+	sort.Ints(order)
+	merged := make([]ToolCall, 0, len(order)+len(unindexed))
+	var argsBuilder strings.Builder
+
+	for _, idx := range order {
+		b := byIndex[idx]
+		argsBuilder.Reset()
+		var toolID, toolType, toolName string
+		var extraContent json.RawMessage
+
+		for _, chunk := range b.items {
+			if chunk.ID != "" {
+				if toolID == "" {
+					toolID = chunk.ID
+				} else if toolID != chunk.ID {
+					return nil, fmt.Errorf("conflicting streamed tool_call id at index %d: %q vs %q", idx, toolID, chunk.ID)
+				}
+			}
+			if chunk.Type != "" {
+				if toolType == "" {
+					toolType = chunk.Type
+				} else if toolType != chunk.Type {
+					return nil, fmt.Errorf("conflicting streamed tool_call type at index %d: %q vs %q", idx, toolType, chunk.Type)
+				}
+			}
+			if chunk.Function.Name != "" {
+				if toolName == "" {
+					toolName = chunk.Function.Name
+				} else if toolName != chunk.Function.Name {
+					return nil, fmt.Errorf("conflicting streamed tool_call name at index %d: %q vs %q", idx, toolName, chunk.Function.Name)
+				}
+			}
+			if chunk.Function.Arguments != "" {
+				argsBuilder.WriteString(chunk.Function.Arguments)
+			}
+			if len(chunk.ExtraContent) > 0 && len(extraContent) == 0 {
+				extraContent = append(json.RawMessage(nil), chunk.ExtraContent...)
+			}
+		}
+
+		if toolID == "" {
+			toolID = fmt.Sprintf("call-stream-%d", idx)
+		}
+		if toolType == "" {
+			toolType = "function"
+		}
+		argsStr := strings.TrimSpace(argsBuilder.String())
+		if argsStr == "" {
+			argsStr = "{}"
+		}
+		merged = append(merged, ToolCall{
+			ID:   toolID,
+			Type: toolType,
+			Function: ToolFunctionCall{
+				Name:      toolName,
+				Arguments: argsStr,
+			},
+			ExtraContent: extraContent,
+		})
+	}
+	merged = append(merged, unindexed...)
+	return merged, nil
+}
+
+func isRetryableHTTPStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout,
+		http.StatusTooManyRequests,
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+func isRetryableTransportErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		return false
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "connection reset") ||
+		strings.Contains(msg, "broken pipe") ||
+		strings.Contains(msg, "eof") ||
+		strings.Contains(msg, "bad gateway")
+}
+
+func jitteredBackoff(attempt int, base time.Duration) time.Duration {
+	shift := min(attempt, 4)
+	raw := base * time.Duration(1<<shift)
+	if raw > 20*time.Second {
+		raw = 20 * time.Second
+	}
+	// Apply +/-15% jitter to prevent synchronized thundering-herd retries across K SWE-Search branches.
+	factor := 0.85 + rand.Float64()*0.30
+	return time.Duration(float64(raw) * factor)
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
 }
 
 // FailoverCompleter wraps a primary ChatCompleter (e.g. volatile Colab A100 vLLM) and an optional
