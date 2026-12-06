@@ -19,3 +19,4 @@
 - Validate persistent state, idempotency, budget accounting, candidate rejection and recovery with real execution before claiming completion.
 - Update only affected indexes and formal docs when capabilities or interfaces change. Keep rules specific and checks proportional; document-only changes do not require model calls, historical fits or repeated full reviews. AgentArts integration remains deferred and existing fee/quota boundaries remain in force.
 - UI work must be checked using actual rendered screenshots under the user's visual inspection rules.
+- For progressive disclosure of verified engineering pitfalls (Go `-race` `--go-cache` / concurrency, `legacy/*` branch hygiene, Colab/vLLM probes, Drive Cloud-Session routing, Node 24 test invocation), consult `docs/lessons/README.md` when encountering those areas instead of duplicating runbooks here.
