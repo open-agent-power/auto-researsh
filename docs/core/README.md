@@ -1,17 +1,19 @@
 # Auto Research 核心文档导航（`docs/core/`）
 
 > **防跑偏 30 秒速查**：
-> - **唯一活跃分支**：`main`（主仓 `https://github.com/open-agent-power/auto-research-agentarts`）
-> - **唯一活跃代码区**：`cmd/ar/`、`internal/`、`contracts/`、`eval_packs/`、`recipes/`、`workers/python/`
+> - **远端主仓与唯一活跃分支**：`https://github.com/open-agent-power/auto-researsh.git` · 分支 **`main`**
+> - **核心定位收口**：**现有 Go 底座已封板为领域无关的可插拔底盘（Chassis）**，不再盲目加厚；真正可复利的核心资产是**经过实证演化出来的配方（Recipe）+ OKS 依据卡片**；当前主线只增量构建 **3 个新模块** 打通 **SWE 意图到可用软件闭环**，后续材料/生物按同一 `DomainPack` 插件口直接挂接
+> - **唯一活跃代码区**：`cmd/ar/`、`cmd/ar-solve/`、`cmd/ar-aci/`、`internal/`、`contracts/`、`eval_packs/`、`recipes/`、`kb/oks/`、`workers/python/`
 > - **历史冻结代码区**：`src/autoresearch/`（仅供方法/口径对照，不往里加新轮子）
-> - **极简分工一句话**：**A 线造工具 / 造参赛选手，B 线做考场 / 出真题 / 独立评测**
+> - **极简分工一句话**：**A 线造工具 / 造参赛选手 + 配方进化，B 线做考场 / 出真题 / 独立评测 + 资产晋升**
 
 ## 核心文档清单（永远保持 ≤ 5 份高信噪比文档）
 
 | 文档 | 核心内容 | 何时必看 |
 | :--- | :--- | :--- |
-| **[核心原则与双轨松紧机制](principles.md)** | 3 大产品锚点 + **日常快跑（90% 极速迭代）vs 正式定版（10% 严谨门槛）** + 及时归档纪律 | 对“严格还是快跑”拿不准、准备加新模块或归档文档时 |
-| **[系统架构总览](architecture.md)** | 纯 Go 执行闭环（`scheduler → agentloop → stopgates → aci → store`）、`WorkspaceExecutor` 解耦、双层记忆与隔离边界 | 设计接口、拆包、核对单向依赖与环境隔离时 |
-| **[分工、里程碑与 8 项纠偏](execution-and-division.md)** | **A = 选手 / B = 裁判** 的零重叠目录分工、M1–M4 与 P2 滚动里程碑、前 4 周平替方案 | A/B 协作对齐、接下一棒任务、核对 P2 边界时 |
-| **[开源复用与许可避雷清单](reuse-catalog.md)** | `MIT/Apache-2.0/BSD-3` 可直接复用轮子清单 + `FSL`/`AGPL` 禁拷贝红线 | 想引入任何外部依赖或参考框架前 |
-| **[当前试验台账](../experiments/README.md)** | 每轮真题跑测结果、真实使用感与 Top 痛点；失效/被替代条目及时归档 | 每次跑完新实验、准备挑下一个痛点改代码前 |
+| **[核心原则与双轨松紧机制（v1.1）](principles.md)** | 3 大产品锚点 + **日常快跑（90%）vs 正式定版（10%）** + 底盘封板/OKS 溯源/防污染归因铁律 | 对“严格还是快跑”拿不准、准备加新模块或清理过期经验时 |
+| **[系统架构总览（v1.3）](architecture.md)** | 已落地 Go 底盘现状 + **3 个增量新模块**（`DomainPack` / 意图活规格 / 小样本配方进化器）+ 5 条生产护栏 | 设计接口、挂接领域插件、核对单向依赖与环境隔离时 |
+| **[分工、主线任务与纠偏（v1.3）](execution-and-division.md)** | **A = 选手 / B = 考场裁判 / 云端 = 共学领航** 的零重叠分工、3 模块冲刺路线与 8 项底座纠偏 | A/B 协作对齐、接下一棒任务、核对 P2 边界时 |
+| **[开源复用、本地参考仓与论文清单（v1.1）](reuse-catalog.md)** | `MIT/Apache-2.0/BSD-3` 可复用轮子 + **A/B 线仓外必拉参考仓（`$AR_LIBRARY_DIR`）** + 6 组核心论文 + 许可禁区 | 拉取参考源码、引入外部依赖或检索论文依据前 |
+| **[当前试验台账](../experiments/README.md)** | 每轮真实跑测结果、人类使用摩擦与 4 类归因标签；失效/被替代条目及时归档 | 每次跑完新实验、准备挑下一个痛点改代码前 |
+| **[OKS 本地知识库与依据管理](../../kb/oks/README.md)** | 冷热三层知识分离 + **`repo:`/`paper:` 溯源建卡** + `model_tier`/`deprecated` 定期剪枝 | 总结参考项目/论文依据卡或晋升经验进 `wiki/` 时 |

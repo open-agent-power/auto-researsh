@@ -1,149 +1,64 @@
-# Auto Research 计划纲领、A/B 极简分工与 8 项纠偏（v1.2）
+# Auto Research 任务主线、A/B 分工与工程指南（v1.3）
 
-> **文档状态**：`Active Plan v1.2`（2026-12-05 定版）。配合 [核心原则与双轨松紧机制](principles.md)、[系统架构总览](architecture.md) 与 [开源复用清单](reuse-catalog.md) 使用。
+> **文档状态**：`Active Plan v1.3`（2026-12-06 定版）。配合 [核心原则（v1.1）](principles.md)、[系统架构总览（v1.3）](architecture.md) 与 [开源复用与参考仓清单（v1.1）](reuse-catalog.md) 使用。
 >
-> **一刀切清的总分工**：**A 线造工具 / 造参赛选手，B 线做考场 / 出真题 / 独立评测**（运动员和裁判员 100% 物理分开）；**平时快跑、定版才严**（见 [核心原则](principles.md)）。
+> **总主线一句话**：**现有 Go 通用底盘已经落地封板；从现在起不再堆底座工具，集中火力只做 3 个增量可插拔新模块，把“SWE 意图对齐到可用软件”闭环打穿，持续产出带正反实证的「配方（Recipe）」核心资产。**
 >
-> **唯一主仓**：`https://github.com/open-agent-power/auto-research-agentarts`
+> **唯一主仓**：`https://github.com/open-agent-power/auto-researsh.git` · 活跃分支：**`main`**
 
 ---
 
-## 0. 开工即对齐：8 项工程、排期与分工纠偏清单
+## 0. 已完成底座基线 vs 当前新主线（防止重复劳动与跑偏）
 
-为防止出现 Go ↔ Python 高频跨进程死锁、Worktree 编译污染、Schema 过早锁死及 B 线过载导致 A 线等米下锅，v1.1 明确落地以下 8 项纠偏：
-
-| 序号 | 已识别核心问题 | 对应解法与 4 周稳妥平替 | P2 演进项（不卡当前主线） |
-| :--- | :--- | :--- | :--- |
-| **1** | `agent_loop` 放 Python、其余底座在 Go 导致高频跨进程通信与死锁 | **把基础 `agentloop` 收归 Go**（`internal/agentloop/` 直连 OpenAI HTTP），打通 `scheduler → agentloop → stopgates → aci → store` 纯 Go 闭环 | Python 专注 GEPA/SIM 反思与统计 |
-| **2** | `SWE-Search` 多 `git worktree` 不隔离编译产物与缓存 | 每个树节点绑定独立构建目录（`GOCACHE` / `TMPDIR` / `PYTHONPYCACHEPREFIX`），`HARD_RESET` 强制 `git clean -fdx`（保只读依赖缓存） | — |
-| **3** | 早期配方微调改 Schema + 重算哈希拖慢实验 | 核心字段强校验；Schema 与 `internal/recipe` 新增 **`experimental_params: map[string]any`** 扩展槽，计入 SHA-256 保复现且不阻塞调试 | — |
-| **4** | B 线背了前端、全套底座与部分非评测活，导致过载卡住进度 | **一刀切清为“A 造工具/选手，B 纯做考场/评测”**：M1–M3 砍掉 `internal/api/` 与前端；已搭好的 `store`/`recipe` 交给 A 使用，B 只聚焦契约、真题库、Docker 考场、盲审裁判与统计裁决 | `internal/api` + TS 3 核心页移至 M4+ 套壳 |
-| **5** | `aci` 先于 `sandbox` 写死宿主机路径导致未来返工 | Week 1 在 `internal/contracts` 先钉死 **`WorkspaceExecutor` 接口**：M2 `aci` 接本地实现，M3 `sandbox` 无缝切 Docker、`aci` 零改动 | — |
-| **6** | 多 Worktree + 容器维护 3 种常驻 LSP（`gopls`等）成本过高 | 降维平替为**无状态 CLI 诊断**：直接调 `go vet`、`pyright --outputjson`、`tsc --noEmit`，省掉 90% 僵尸进程与索引管理 | 常驻 LSP 服务移入 **P2** |
-| **7** | Rootless Docker + gVisor 宿主机内核与权限兼容坑多 | 前 4 周改用 **标准 Docker 强隔离**（`--network=none --read-only --user`），同样满足物理隔离盲审 | Rootless Docker + gVisor（`runsc`）移入 **P2** |
-| **8** | Week 4 小样本强上 `train_rft_lora.py` 极易过拟合与 OOM | M4 聚焦**非参数进化**（GEPA + OKS/SIM 记忆 + Recipe 变异），小样本下最稳出效 | 攒够 **100+ 盲审 `passed` 轨迹** 后用 H100/G4 跑 RFT/GRPO（**P2**） |
+1. **已交付底盘（`main @ 571fff8` 及本轮积木，正式封板）**：
+   - 领域无关 13 个 Go 核心包（`contracts / store / recipe / agentloop / aci / stopgates / scheduler / sandbox / proxy / judge / gate / oks / evalpack`）+ `cmd/ar` / `cmd/ar-solve` / `cmd/ar-aci` + `workers/python/{eval_stats,reflect_gepa_sim}.py`；
+   - **后续原则**：除非实战中真实撞到痛点并有轨迹证据，**不再新增底层基础包或重写内核**。
+2. **此前 8 项底座纠偏（已消化固化，持续遵守）**：
+   - 纯 Go 内环 `agentloop`；Worktree 独立 `GOCACHE/TMPDIR` + `git clean -fdx`；Recipe `experimental_params: map[string]any` 扩展槽；`contracts.WorkspaceExecutor` 解耦；无状态 CLI 诊断（常驻 LSP 入 P2）；标准强化 Docker（gVisor 入 P2）；前 3 周零前端/零 API（M4+ 套壳）；小样本先做非参数演化（RFT LoRA 攒够 100+ 盲审 `passed` 轨迹后入 P2）。
 
 ---
 
-## 1. 第一原则：减少重复造轮子，把火力集中在真正有创新的模块
+## 1. 下一阶段主线任务：只增量构建 3 个新模块，打穿 SWE 与配方资产闭环
 
-原则不变：**市面上已有工业级开源实现的基础件，一律直接复用或薄封装；研发精力 100% 投入到“自主科学推进 + 动态约束 + 客观盲审 + 跨垂类经验移植”这 4 块真正的创新核心，并用真实实践和严格对照验证效果。**
+> **推进节奏（双轨松紧）**：日常迭代 90% 时间跑 **Mode 1（1–3 题看使用感与意图命中，绝不卡死）**；只有在固化默认主配方、或周会正式下结论时启用 **Mode 2（独立盲审 + ≥15 题或诚实标小样本 + 剥离 `fallback_triggered` + 端到端算账）**。
 
-### 1.1 复用清单（不自研、薄封装）
+### Phase N1 · `DomainPack` 插件解耦 + 意图对齐 + 3 共享考场镜像
+- **目标**：把 SWE 从硬编码假设里抽成 1 号标准插件，上线“反例澄清 + 增量活规格”与考场侧 `User Simulator`。
+- **关键交付**：
+  1. **新模块 1（`internal/domain/`）**：定义极薄 `DomainPack` 接口（`Clarifier` / `Toolkit` / `Evaluator`），支持 Recipe 控制约束松紧，防“拐杖变牢笼”；
+  2. **新模块 2（SWE 意图反例对齐 & 增量活规格）**：借鉴 `OpenSpec` + `Spec Kit`，执行前输出最小契约 + 2–3 个最易偏边界反例；执行后结构化记录 `Intent Gap / Friction` 与 4 类失败归因标签；
+  3. **考场侧 `User Simulator` + 真人抽样校准**：B 线考场持隐藏完整需求运行模拟器回答 A 线澄清提问，每次抽样 2–3 题交由真人上手打分校准；
+  4. **基建对齐**：固化 **Python / Go / Node+Playwright 3 个共享 Docker 底座镜像** 并明确 Docker 运行宿主机归属；`task_trial.json` / `lineage_receipt.json` 增加 `fallback_triggered` 标记。
 
-| 能力领域 | 直接复用的成熟组件 | 我们的接入方式 |
+### Phase N2 · 小样本配方进化器 + 真实 SWE 闭环对照首跑
+- **目标**：让“配方（Recipe）”从手写静态 JSON 进化为可自我迭代的核心资产。
+- **关键交付**：
+  1. **新模块 3（`workers/python/evolve_recipe.py`）**：整合 `reflect_gepa_sim.py`，吸收 `OpenEvolve` + `ShinkaEvolve` 的定向归因变异、新颖性拒绝去重与**奥卡姆复杂度剪枝**；
+  2. **真实 SWE 闭环评测**：超越 `more_itertools` 单函数修 Bug 烟测，在多文件功能构建与增量需求变更任务上，跑通「意图澄清 → 构建 → 盲审 + E2E + 摩擦评分 → 配方进化 → 复验」完整对照，沉淀首批带正反实证的 `recipes/` 与 `kb/oks/` 依据卡；
+  3. **M4+ 轻前端套壳**（可选，待 CLI 闭环跑顺后）：再接 `internal/api` 与 TS 决策台。
+
+### Phase P2 · 跨领域插拔扩展与重型能力升级（不卡当前 SWE 主线）
+- **跨领域直接复用**：新增 **材料 / 生物 DomainPack 插件**（更换领域问题编译、领域计算/仿真工具、领域裁判），底层 Go 底盘与配方进化引擎直接复用；
+- **重型能力按需解锁**：常驻 LSP（`gopls` 等）、Rootless + `gVisor (runsc)`、攒够 **100+ 盲审 `passed` 轨迹** 后的 `train_rft_lora.py`（H100 / 高配 Colab GPU RFT/GRPO）。
+
+---
+
+## 2. A / B / 云端三线分工与文件所有权（零文件冲突）
+
+> **一句话边界**：**A 线造选手与进化大脑（把软件做对、让配方变强）；B 线守考场与盲审真值（定插件契约、跑 User Simulator、客观出分并管好资产晋升）；云端定时任务持续输入前沿依据防止闭门造车。**
+
+| 职责线 | 核心定位 | 负责目录与关键产出 |
 | :--- | :--- | :--- |
-| **本地/云端模型推理** | `vLLM`（OpenAI 兼容 API + Automatic Prefix Caching） | 跑在 Google Ultra / Colab A100+ 上，Go `internal/agentloop` 通过统一 OpenAI HTTP 协议直连 |
-| **模型微调与 RL（P2）** | `Unsloth` / HuggingFace `TRL` + `PEFT`（LoRA / RFT / GRPO） | **P2 阶段** 启用 `workers/python/train_rft_lora.py`，攒够 100+ 盲审 `passed` 轨迹后异步触发 |
-| **隔离沙盒运行时** | **前 4 周：标准强化 Docker**（`--network=none --read-only --user`）；**P2**：Rootless + `gVisor (runsc)` | Go `internal/sandbox` 实现 `contracts.WorkspaceExecutor` 接口，封装容器生命周期与只读挂载 |
-| **代码静态理解与诊断** | **前 4 周：无状态 CLI**（`go vet` / `pyright --outputjson` / `tsc --noEmit`）；**P2**：`gopls` 常驻 LSP | 挂入 Go `internal/aci` 编辑后自动诊断钩子，无需维护语言服务器进程生命周期 |
-| **存储、契约与协议** | `modernc.org/sqlite`（纯 Go 零 CGO）、标准 `net/http`、JSON Schema、OpenAI HTTP / `MCP` | 不手写底层数据库引擎、不造私有 RPC 协议 |
-| **统计检验与科研算子** | `SciPy` / `NumPy` / `statsmodels` / `Playwright` | 封装在 `workers/python/` 与垂类裁判中 |
-| **前端图形基座（M4+）** | 仓库现有 `frontend/`（TypeScript + AntV X6 + `DESIGN.md` 令牌） | M1–M3 纯 CLI 跑通闭环后，M4+ 再套壳对接 `internal/api` |
-
-### 1.2 自研创新核心（我们的真正护城河，必须做深并实证）
-
-1. **创新模块 1：`Recipe ↔ 6 大 Harness 原语` 动态约束引擎（+ `experimental_params` 快速实验槽）**
-   - 把人类协作中的隐性经验抽象为阶段性动态参数（工具围栏、Prefix-Cache 编译、OKS/SIM 注入、步数与分支度、防盲从/反迎合硬门禁、强弱模型路由），同时用 `experimental_params` 放开高频科研微调而不破哈希可复现性。
-2. **创新模块 2：纯 Go Event-Sourced 控制面 + `SWE-Search` 树搜索（去 Python 跨进程胶水）**
-   - 不可变事件流 + 原子保守账本（`RESERVED` → `UNKNOWN_PENDING` 冻结 + 全局美元/CU 熔断）+ `scheduler → agentloop → stopgates → aci → store` 纯 Go 纵向闭环 + 节点级构建缓存隔离的多 Worktree 并行树搜索。
-3. **创新模块 3：物理隔离盲审裁判 + 四维帕累托裁决（`judge` + `gate`）**
-   - 5 条 SHA-256 跨文件不变量 + 过程轨迹审计 + 仓外 `$AR_EVAL_SECRETS_DIR` 只读盲审 + 回归一票否决 + 全链路端到端成本核算。
-4. **创新模块 4：非参数优先的跨垂类经验移植（`MAP-Elites + GEPA + OKS/SIM`，RFT 入 P2）**
-   - M4 优先跑实 **非参数轨**（AWM 抽象流程 + ExpeL 反模式 + Google SIM 自改进记忆 + Recipe 变异），攒够 100+ 盲审 `passed` 轨迹后在 P2 叠加参数轨（RFT LoRA / GRPO），用跨栈垂类 1 → 垂类 2 严格 A/B 对照验证正迁移。
+| **主线 A（李昱鹏）**<br>*造工具/选手 + 配方进化* | 让 Agent 接得住模糊意图、手感极顺，并靠小样本演化把配方越改越强 | - **新模块 2**：SWE 意图反例澄清与增量活规格（接入 `internal/agentloop/`）<br>- **新模块 3**：小样本配方进化器 `workers/python/evolve_recipe.py`（定向变异 + 去重 + 奥卡姆剪枝）<br>- 持续打磨 `agentloop` / `aci` / `stopgates` / `scheduler` 与使用/演进 `store` / `recipe`<br>- **本地仓外拉取 A 线参考仓**（`OpenHands` / `eino` / `spec-kit` / `OpenSpec` / `openevolve` / `ShinkaEvolve` / `dspy` / `AWM` / `ExpeL`），每次改进沉淀 `OKS` 草稿卡 |
+| **主线 B（陈向东）**<br>*插件契约 + 考场评测 + 资产治理* | 钉死可插拔契约，构建带模拟用户的真实 SWE 盲审考场，保证成绩绝对客观、配方资产真实可复利 | - **新模块 1**：`internal/domain/` 极薄 `DomainPack` 插件接口<br>- **考场升级**：从单函数烟测升级至**多文件真实 SWE + `User Simulator`（持隐藏需求）+ 真人抽样校准**（`eval_packs/` & `$AR_EVAL_SECRETS_DIR`）<br>- **防污染与护栏**：`judge` / `gate` / `eval_stats.py` 强制剥离 `fallback_triggered` 试次、统计 4 类失败归因标签、维护 **3 个共享 Docker 底座镜像**（`sandbox` / `proxy`）<br>- **资产把关**：负责 `recipes/` 与 `kb/oks/wiki/`（含 `model_tier` / `deprecated` 减法清理）的 Mode-B 晋升 |
+| **云端定时任务（Gemini）**<br>*人机共学领航 + 防跑偏* | 每周 2 次精读前沿范式与踩坑反例，防闭门造车与颅内高潮 | - 产出一份给人类 3 分钟读懂的洞察 & 红队反问 + 给 Agent 吃的 `oks-candidate/v0.4` 草稿卡<br>- 归档至 Google Drive `AutoResearch-OKS/04-References-and-Muse/`，团队审核后拉回 `kb/oks/drafts/` |
 
 ---
 
-## 2. 双轨节奏与人机协作纪律（不拖进度、不自欺）
+## 3. 质量与防跑偏检查清单（每周退出或合入前必查）
 
-详见 [核心原则与双轨松紧机制](principles.md)，关键就三条：
-1. **平时快跑（90% 时间）**：只守“不删改测试、不偷看隐藏断言、密钥不入库”三条物理底线；日常调工具手感、改 `experimental_params` 只需 **1–3 题烟测** 看着真有效就往前冲，**不拿 15 题统计门槛卡日常迭代**。
-2. **定版才严（10% 节点）**：只有正式固化默认配方或对外/周会宣称“显著更优”时，才跑 15+ 题独立盲审与端到端成本核账（`<15` 题诚实标“初步有效/待扩量”）。
-3. **及时归档**：每轮实验简记入 [实验台账](../experiments/README.md)，过期或失效条目当天移入 `../archive/experiments/`。
-
----
-
-## 3. 长期滚动里程碑队列（纯 CLI 先打穿，P2 重型能力后置）
-
-> **推进原则**：事件驱动滚动推进，**不绑死日历周数**。M1–M3 关键路径**零前端、零常驻 LSP、零 gVisor、零 LoRA 训练**，集中火力先用 **3 道黄金烟测 + 纯 CLI + `runs/` JSON** 打穿「A 线出答卷 → B 线进考场盲审出成绩单」最小闭环。
-> 说明：Gate M3 中的 15 题统计学裁决仅适用于**正式定版晋升（Mode 2）**；日常探索（Mode 1）跑 1–3 题即可快速试错。
-
-### M1 · 基线对齐 + 契约/`WorkspaceExecutor` + Go 最小硬底座
-- **目标**：吸收 Sprint 1 Schema/评测包，`ar` 单二进制跑通契约校验、配方冻结（含 `experimental_params`）与事件账本。
-- **关键交付**：
-  1. 合入 `contracts/*.schema.json`、`eval_packs/` 与样本配方至主线分支 `main`；
-  2. 落地 `internal/contracts`（5 条 SHA-256、`WorkspaceExecutor` 接口、`experimental_params` 槽位）与 `internal/store`（Event-Sourced 存储接口 + `FileStore`/SQLite WAL 原子账本）；
-  3. 同步规划纯 Go `internal/agentloop/` 与 `internal/aci/` 的 `WorkspaceExecutor` 接线。
-- **退出门槛（Gate M1）**：`go test -race ./...` 与 `ar check-boundaries` 全绿；`ar freeze` 与 Python 规范化 SHA-256 逐位一致。
-
-### M2 · 纯 Go 执行闭环 + Tier 1 盲审 + 3 题黄金烟测贯通
-- **目标**：彻底用纯 Go `internal/agentloop` 取代跨进程 Python `agent_loop`，通过 `WorkspaceExecutor` + 无状态 CLI 诊断跑通端到端 3 题黄金烟测与 4 类负例。
-- **关键交付**：
-  1. `internal/recipe`（6 原语映射 + `experimental_params` 透传）与 `internal/judge`（Tier 1 Worktree 独立裁判，挂仓外 `$AR_EVAL_SECRETS_DIR`）已就绪；
-  2. `internal/agentloop/`（直连 Colab A100 vLLM / Gemini OpenAI HTTP，Prefix Cache 静态前缀结构）+ `internal/aci/`（接入 `WorkspaceExecutor` + 无状态 CLI `go vet`/`pyright`/`tsc --noEmit`）+ `internal/stopgates/`（`git clean -fdx` 保缓存）；
-  3. 用纯 CLI 完成 CP0 及 **3 道黄金烟测**端到端闭环。
-- **退出门槛（Gate M2）**：3 道黄金烟测全过；人工注入“删断言 / 越权写 / 超预算 / 断连” 4 类负例 100% 被 Go 底座拦截并留证账本。
-
-### M3 · 节点隔离 `SWE-Search` + 标准强化 Docker 沙盒 + 垂类 1 首跑
-- **目标**：在**零前端依赖**前提下，打通多 Worktree 并发树搜索、标准 Docker 物理隔离、外置凭据代理与垂类 1（15+ 题）四维帕累托首跑。
-- **关键交付**：
-  1. `internal/scheduler`（多 Worktree 并发 + 每节点独立 `GOCACHE/TMPDIR` + `SWE-Search` $K$ 分支树搜索与剪枝 + 断连续跑）；
-  2. `internal/sandbox`（实现 `contracts.WorkspaceExecutor` 的标准强化 Docker 考场：`--network=none --read-only --user` + 预建底座镜像缓存）与 `internal/proxy`（Go 外置 Egress 域名白名单与凭据注入）；
-  3. B 线补齐 `internal/gate`（四维帕累托裁决）、`workers/python/eval_stats.py`（McNemar / Bootstrap CI）与 15+ 题垂类 1 真题及仓外隐藏断言；
-  4. A 线出答卷、B 线盲审出分，产出首份正式 `batch_verdict.json`（正式定版 Gate 才启用 15 题门槛，平时快跑不卡死）。
-- **退出门槛（Gate M3）**：`infra_error_rate <= 5%`；容器内不可见任何外部密钥；完整产出四维帕累托裁决报告（`keep` 或 `rollback` 均如实留证）。
-
-### M4 · 非参数进化（GEPA + OKS/SIM）+ 垂类 2 迁移验证 + 前端套壳上线
-- **目标**：用小样本下最稳妥的**非参数进化**验证垂类 1 → 垂类 2 正迁移，并在核心闭环稳定后按需套上 TS 3 核心页。
-- **关键交付**：
-  1. `workers/python/reflect_gepa_sim.py`：从垂类 1 失败/成功轨迹提炼脱敏 **AWM 流程模板**、**Google SIM 自改进记忆** 与 `Recipe` / `experimental_params` 定向变异；
-  2. B 线落地轻量 OKS/SIM SQLite FTS5 存储（`drafts/→wiki/`）及垂类 2（TS Web 微应用 + Playwright E2E）仓外隐藏断言裁判；
-  3. **A/B 迁移对照**：纯 CLI 跑完带垂类 1 经验 vs 空白基线对照；
-  4. 在 M3 CLI 闭环稳定后，再补上 Go `internal/api` + TS 前端 3 核心页（事件回放、MAP-Elites 看板、Mode B 拍板台）。
-- **退出门槛（Gate M4）**：完成至少 1 轮真实 Mode B 人工审核晋升；产出垂类 1 → 垂类 2 真实 A/B 迁移与端到端成本实测数据。
-
-### P2 / M5+ · 重型能力平滑演进（不阻塞前 4 周主线）
-- **常驻 LSP 增强**：在无状态 CLI 诊断跑通后，按需接入 `gopls` / `pyright-langserver` 提升复杂跨文件重构精度；
-- **Tier 2 内核级隔离升级**：在标准强化 Docker 跑通后，平滑叠加 Rootless Docker + `gVisor (runsc)`；
-- **参数轨道 RFT / GRPO 训练**：当独立裁判 `passed` 脱敏轨迹累计达到 **100+ 条** 后，启用 `workers/python/train_rft_lora.py` 在 H100/G4 或高配 Colab GPU 上跑 LoRA/GRPO，杜绝小样本过拟合与 40G OOM；
-- **`SWE-PRD`（`Spec Compiler` + 下游 `Dispute` 打回）与 `Dream-RSI` 离线重放**持续扩展。
-
----
-
-## 4. A / B 最终极简分工：A 造工具（选手），B 做考场与评测（裁判）
-
-> **一句话记忆**：**A 线管把能干活、会进化的 Agent 造出来交答卷；B 线管出真题、搭防作弊 Docker 考场、独立盲审阅卷出成绩单。** 前 3 周砍掉 `internal/api` 和前端，B 线之前写完的 `store` / `recipe` 直接移交 A 线使用与演进，双方职责 100% 纯净零交叉。
-
-### 4.1 职责与目录所有权（单目录单主责）
-
-| 维度 | 主线 A（李昱鹏）· 造工具 / 造选手 | 主线 B（陈向东）· 出考题 / 搭考场 / 独立评测 |
-| :--- | :--- | :--- |
-| **一句话定位** | **把 Agent 造好用、跑起来、会从失败里变聪明** | **守好交卷规范、隔离考场与盲审真值，输出客观成绩单** |
-| **Go 模块所有权** | `internal/agentloop/`（纯 Go LLM 内环，直连 OpenAI HTTP / 32B / Gemini）<br>`internal/aci/`（消费 `contracts.WorkspaceExecutor` + 无状态 CLI `go vet`/`pyright`/`tsc --noEmit`）<br>`internal/stopgates/`（3 道硬门禁 + `git clean -fdx` 保缓存）<br>`internal/scheduler/`（多 Worktree + 独立 `GOCACHE/TMPDIR` + `SWE-Search`）<br>`internal/store/` & `internal/recipe/`（**B 线已交付 M1/M2 首版，后续归 A 线随使用感使用和演进**） | `internal/contracts/`（交卷 Schema + `WorkspaceExecutor` 接口 + `experimental_params` + 5 条 SHA-256）<br>`internal/sandbox/` & `internal/proxy/`（Tier 1 Worktree ↔ 标准强化 Docker `--network=none --read-only --user` + Egress Proxy；gVisor 入 P2）<br>`internal/judge/`（独立盲审裁判，Tier-1 已交付）<br>`internal/gate/`（四维帕累托裁决器）<br>*(前 3 周移除 `internal/api/`，M4+ 按需套壳)* |
-| **Python & 数据所有权** | `workers/python/reflect_gepa_sim.py`（GEPA 反思、AWM/SIM 提炼与 Recipe 变异）<br>`workers/python/train_rft_lora.py`（**P2**：攒够 100+ 盲审 `passed` 轨迹后启动） | `contracts/`（8 份 Schema 维护）<br>`eval_packs/`（**出题中心**：3 道黄金烟测、15+ 垂类真题、`governance.yaml`、仓外 `$AR_EVAL_SECRETS_DIR` 隐藏断言）<br>`workers/python/eval_stats.py`（配对 McNemar / Bootstrap 95% CI 统计）<br>*(前端 `frontend/` 移出前 3 周关键路径，M4+ 套壳)* |
-| **核心交付物** | 标准 **`runs/<run_id>/` 答卷**（代码补丁 + 事件轨迹） | 客观 **`task_trial.json` / `batch_verdict.json` 成绩单** |
-
-### 4.2 双方耦合面（全部通过硬契约解耦）
-1. **`contracts/*.schema.json`**：核心字段变更须 A/B 共同确认；实验期动态参数放 **`experimental_params: map[string]any`**，A 线免审直接改、照常进哈希。
-2. **`contracts.WorkspaceExecutor`**：已冻结于 `internal/contracts/executor.go`；A 的 `aci` 只调接口，B 在 M3 把底层换 Docker 时 A 零返工。
-3. **`runs/<run_id>/` 工件目录**：A 只交答卷，B 的 `judge` / `gate` 只读核验出成绩单。
-
-### 4.3 滚动里程碑并行推进表
-
-| 里程碑 | 主线 A（造工具 / 选手） | 主线 B（出题 / 考场 / 裁判） | 汇合验收门槛（Gate） |
-| :--- | :--- | :--- | :--- |
-| **M1** | 接手 Sprint 1 状态与 `store`/`recipe`，启动纯 Go `internal/agentloop/` 与 `internal/aci/` | 吸收 `contracts/` 与 `eval_packs/`；交付 `WorkspaceExecutor`、`experimental_params`、`recipe`、`judge` (Tier-1) | `go test -race ./...` 全绿；`ar check-boundaries` 零违规；`ar freeze` 与 Python 哈希一致 |
-| **M2** | 落纯 Go `agentloop`（直连 32B/Gemini）+ `aci`（接无状态 CLI 诊断）+ `stopgates`；跑通 3 题黄金烟测交答卷 | 准备 **3 道黄金烟测真题 + 仓外隐藏断言**；独立盲审 A 线答卷并验收 4 类负例拦截 | **纯 CLI 跑通 3 题黄金烟测**；删断言/越权/超预算/断连 4 类负例 100% 拦截 |
-| **M3** | 落 Go `scheduler`（独立 `GOCACHE/TMPDIR` + `SWE-Search`），在 15+ 题上跑基线与候选出答卷 | 落 `sandbox`（标准强化 Docker 实现 `WorkspaceExecutor`）+ `proxy` + `gate` + `eval_stats.py`；采齐 15+ 题 + 仓外断言 | 垂类 1 出正式 `batch_verdict.json`（**仅定版时套用 15 题统计门槛**；平时快跑不受限） |
-| **M4** | 落 `reflect_gepa_sim.py`（GEPA + OKS/SIM + Recipe 变异）；跑垂类 2（TS Web 微应用）出答卷 | 备齐垂类 2 Playwright 盲审裁判；M3 稳定后按需套壳 `internal/api` + TS 3 核心页 | 产出垂类 1 → 垂类 2 真实迁移对照（先小样本快跑验证，定版再正式留证） |
-| **P2** | 攒够 **100+ 盲审 `passed` 轨迹** 后启用 `train_rft_lora.py`；按需接常驻 LSP | 按需升级 `sandbox` 至 Rootless Docker + `gVisor`；扩展 `SWE-PRD` 与 `Dream-RSI` | 在不破坏既有多维帕累托底线前提下验证高阶能力收益 |
-
----
-
-## 5. 质量与防翻车检查清单（每次合入前必查）
-
-- [ ] **是否造了不该造的轮子？** 是否误引入常驻 LSP / 重型 gVisor / 小样本 LoRA 等 P2 复杂度卡住 4 周主线？
-- [ ] **多 Worktree 环境干净吗？** 每个节点是否绑定独立 `GOCACHE`/`TMPDIR`，`HARD_RESET` 是否执行 `git clean -fdx`（保留只读缓存）？
-- [ ] **解耦接口守住了吗？** `internal/aci` 是否只通过 `contracts.WorkspaceExecutor` 读写与执行命令，`agentloop`/`aci`/`stopgates`/`scheduler` 是否零导入 `judge`/`gate`？
-- [ ] **三态、隔离与成本账守住了吗？** 端到端全链路（生成 + 重试 + 反思 + CU）均已入账；Docker 绝不静默降级 Tier 1。
-- [ ] **黄金烟测过关了吗？** 3 道固定烟测题在每次合入 `main` 前均通过。
+- [ ] **还在无止境叠底座工具吗？** 新增代码是否严格落在 3 个增量新模块及当前真实痛点上，未在无轨迹证据下加厚内核？
+- [ ] **是“拐杖”还是“牢笼”？** 新增流程控制是否允许通过 `Recipe` 动态调节或取消，而非写死在 Go 内核？
+- [ ] **模拟用户与兜底隔离守住了吗？** 进化期是否用隐藏需求 `User Simulator` + 真人抽样校准？`fallback_triggered: true` 样本是否已剔除出正式对照统计？
+- [ ] **行动有依据、失败有归因、OKS 有减法吗？** 新设计与配方调整是否引用了 `OKS-xxx` 依据卡？失败是否打了 4 类标签？过期/冲突 OKS 卡是否及时标 `deprecated`？
+- [ ] **基础物理底线守住了吗？** `go test -count=1 -race ./...` 全绿、`ar check-boundaries` 零违规、3 个共享 Docker 底座可复用、仓外 `$AR_EVAL_SECRETS_DIR` 与密钥绝不入 Git。
