@@ -189,3 +189,90 @@ func TestACICRLFMatchNearMissHintsAndShellTruncation(t *testing.T) {
 		t.Fatalf("expected head+tail truncation preserving TAIL_MARKER, got %+v", shRes)
 	}
 }
+
+func TestACI32BErgonomicsGutterStripRelativeIndentPostEditSnippetAndReadHasMore(t *testing.T) {
+	ws := t.TempDir()
+	pySrc := strings.Join([]string{
+		"class Worker:",
+		"    def compute(self, items):",
+		"        if not items:",
+		"            return -1   ",
+		"        total = 0",
+		"        for item in items:",
+		"            total += item",
+		"        return total",
+		"",
+	}, "\n")
+	if err := os.WriteFile(filepath.Join(ws, "worker.py"), []byte(pySrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gw, err := NewGateway(Policy{
+		WorkspaceRoot: ws,
+		RunID:         "run-aci-32b",
+		AllowedTools:  map[string]bool{ToolReadFile: true, ToolApplyEdit: true},
+		OwnedPaths:    []string{"worker.py"},
+		MaxReadLines:  4,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. ReadFile pagination footer when endLine < TotalLines.
+	rd, err := gw.ReadFile("worker.py", 1, 4)
+	if err != nil {
+		t.Fatalf("ReadFile failed: %v", err)
+	}
+	if !rd.HasMore || rd.NextStartLine != 5 || !strings.Contains(rd.Content, "start_line=5") {
+		t.Fatalf("expected HasMore=true NextStartLine=5 pagination hint, got %+v", rd)
+	}
+
+	// 2. Auto-strip ReadFile gutter (`   3 | ...`) + trailing whitespace tolerance.
+	edGutter, err := gw.ApplyEdit(
+		"worker.py",
+		"   3 |         if not items:\n   4 |             return -1",
+		"   3 |         if not items:\n   4 |             return 0",
+	)
+	if err != nil {
+		t.Fatalf("expected gutter-prefixed + trailing-ws edit to succeed, got %v", err)
+	}
+	if !strings.Contains(edGutter.Snippet, "return 0") {
+		t.Fatalf("expected post-edit snippet in EditResult, got %+v", edGutter)
+	}
+
+	// 3. Relative-indentation shift (0-space target matching 8-space method body) auto-reindents replacement.
+	edIndent, err := gw.ApplyEdit(
+		"worker.py",
+		"total = 0\nfor item in items:\n    total += item",
+		"total = 0\nfor item in items:\n    if item > 0:\n        total += item",
+	)
+	if err != nil {
+		t.Fatalf("expected relative_indent edit to succeed, got %v", err)
+	}
+	if edIndent.MatchTier != "relative_indent" {
+		t.Fatalf("expected MatchTier=relative_indent, got %q", edIndent.MatchTier)
+	}
+	updatedBytes, _ := os.ReadFile(filepath.Join(ws, "worker.py"))
+	if !strings.Contains(string(updatedBytes), "        for item in items:\n            if item > 0:\n                total += item") {
+		t.Fatalf("expected 8-space base reindentation preserved, got:\n%s", string(updatedBytes))
+	}
+
+	// 4. Retrying an already-applied edit surfaces explicit "already present" guidance.
+	_, dupErr := gw.ApplyEdit(
+		"worker.py",
+		"        total = 0\n        for item in items:\n            total += item",
+		"        for item in items:\n            if item > 0:\n                total += item",
+	)
+	if !errors.Is(dupErr, ErrTargetNotFound) || !strings.Contains(dupErr.Error(), "already present in file") {
+		t.Fatalf("expected already-applied hint on duplicate edit retry, got %v", dupErr)
+	}
+
+	// 5. Syntax error diagnostic includes inline offending CodeLine.
+	edBad, err := gw.ApplyEdit("worker.py", "        return total", "        return total +")
+	if err != nil {
+		t.Fatalf("ApplyEdit failed: %v", err)
+	}
+	if len(edBad.Diagnostics) > 0 && edBad.Diagnostics[0].CodeLine != "return total +" {
+		t.Fatalf("expected Diagnostic.CodeLine='return total +', got %+v", edBad.Diagnostics[0])
+	}
+}

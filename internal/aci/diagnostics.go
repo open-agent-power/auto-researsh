@@ -25,6 +25,7 @@ type Diagnostic struct {
 	Severity string `json:"severity"`
 	Source   string `json:"source"`
 	Message  string `json:"message"`
+	CodeLine string `json:"code_line,omitempty"`
 }
 
 var (
@@ -36,26 +37,43 @@ var (
 // through contracts.WorkspaceExecutor alongside zero-process AST checks, avoiding resident LSP daemons.
 func runStatelessDiagnostics(ctx context.Context, execBackend contracts.WorkspaceExecutor, buildCacheDir, slashRel string, updated []byte) []Diagnostic {
 	ext := strings.ToLower(filepath.Ext(slashRel))
+	var diags []Diagnostic
 	switch ext {
 	case ".go":
 		if syntaxDiags := checkGoSyntax(slashRel, updated); len(syntaxDiags) > 0 {
-			return syntaxDiags
+			diags = syntaxDiags
+		} else {
+			diags = checkGoVetCLI(ctx, execBackend, buildCacheDir, slashRel)
 		}
-		return checkGoVetCLI(ctx, execBackend, buildCacheDir, slashRel)
 	case ".py":
 		if pyrightDiags, ran := checkPyrightCLI(ctx, execBackend, buildCacheDir, slashRel); ran {
-			return pyrightDiags
+			diags = pyrightDiags
+		} else {
+			diags = checkPythonASTCLI(ctx, execBackend, buildCacheDir, slashRel)
 		}
-		return checkPythonASTCLI(ctx, execBackend, buildCacheDir, slashRel)
 	case ".ts", ".tsx":
-		return checkTypeScriptCLI(ctx, execBackend, buildCacheDir, slashRel)
+		diags = checkTypeScriptCLI(ctx, execBackend, buildCacheDir, slashRel)
 	case ".js", ".mjs", ".cjs":
-		return checkNodeSyntaxCLI(ctx, execBackend, buildCacheDir, slashRel)
+		diags = checkNodeSyntaxCLI(ctx, execBackend, buildCacheDir, slashRel)
 	case ".json":
-		return checkJSONSyntax(slashRel, updated)
+		diags = checkJSONSyntax(slashRel, updated)
 	default:
 		return nil
 	}
+	return attachDiagnosticCodeLines(diags, slashRel, updated)
+}
+
+func attachDiagnosticCodeLines(diags []Diagnostic, slashRel string, updated []byte) []Diagnostic {
+	if len(diags) == 0 {
+		return nil
+	}
+	lines := strings.Split(strings.ReplaceAll(string(updated), "\r\n", "\n"), "\n")
+	for i := range diags {
+		if diags[i].CodeLine == "" && diags[i].Path == slashRel && diags[i].Line >= 1 && diags[i].Line <= len(lines) {
+			diags[i].CodeLine = strings.TrimSpace(lines[diags[i].Line-1])
+		}
+	}
+	return diags
 }
 
 func checkGoSyntax(slashRel string, src []byte) []Diagnostic {

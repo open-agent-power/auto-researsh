@@ -210,11 +210,13 @@ func (g *Gateway) recordEvent(eventType string, payload map[string]any) {
 
 // ReadResult is a line-numbered window of file content optimized for LLM ergonomics.
 type ReadResult struct {
-	Path       string `json:"path"`
-	StartLine  int    `json:"start_line"`
-	EndLine    int    `json:"end_line"`
-	TotalLines int    `json:"total_lines"`
-	Content    string `json:"content"`
+	Path          string `json:"path"`
+	StartLine     int    `json:"start_line"`
+	EndLine       int    `json:"end_line"`
+	TotalLines    int    `json:"total_lines"`
+	HasMore       bool   `json:"has_more,omitempty"`
+	NextStartLine int    `json:"next_start_line,omitempty"`
+	Content       string `json:"content"`
 }
 
 // ReadFile reads a bounded, 1-indexed inclusive line window from a workspace file via WorkspaceExecutor.
@@ -250,17 +252,26 @@ func (g *Gateway) ReadFile(relPath string, startLine, endLine int) (ReadResult, 
 	for i := startLine; i <= endLine; i++ {
 		fmt.Fprintf(&b, "%4d | %s\n", i, lines[i-1])
 	}
+	hasMore := endLine < total
+	nextStart := 0
+	if hasMore {
+		nextStart = endLine + 1
+		fmt.Fprintf(&b, "[Showing lines %d-%d of %d. Call read_file with start_line=%d to continue.]\n", startLine, endLine, total, nextStart)
+	}
 	g.recordEvent("aci_read_file", map[string]any{
 		"path":       slashRel,
 		"start_line": startLine,
 		"end_line":   endLine,
+		"has_more":   hasMore,
 	})
 	return ReadResult{
-		Path:       slashRel,
-		StartLine:  startLine,
-		EndLine:    endLine,
-		TotalLines: total,
-		Content:    b.String(),
+		Path:          slashRel,
+		StartLine:     startLine,
+		EndLine:       endLine,
+		TotalLines:    total,
+		HasMore:       hasMore,
+		NextStartLine: nextStart,
+		Content:       b.String(),
 	}, nil
 }
 
@@ -333,17 +344,22 @@ func (g *Gateway) SearchCode(pattern, subPath string, maxMatches int) ([]SearchM
 	return matches, nil
 }
 
-// EditResult records a verified atomic replacement within an owned file.
+// EditResult records a verified atomic replacement within an owned file, including a post-edit
+// context window (`OpenHands` editor.py) and stateless CLI diagnostics with offending line text.
 type EditResult struct {
 	Path         string       `json:"path"`
+	MatchTier    string       `json:"match_tier,omitempty"`
+	StartLine    int          `json:"start_line,omitempty"`
+	EndLine      int          `json:"end_line,omitempty"`
 	RemovedLines int          `json:"removed_lines"`
 	AddedLines   int          `json:"added_lines"`
 	SHA256After  string       `json:"sha256_after"`
+	Snippet      string       `json:"snippet,omitempty"`
 	Diagnostics  []Diagnostic `json:"diagnostics,omitempty"`
 }
 
-// ApplyEdit replaces a unique exact target block inside an owned_paths file via WorkspaceExecutor
-// and triggers stateless CLI/AST diagnostics.
+// ApplyEdit replaces a unique target block inside an owned_paths file via WorkspaceExecutor,
+// returns a numbered post-edit snippet, and triggers stateless CLI/AST diagnostics.
 func (g *Gateway) ApplyEdit(relPath, target, replacement string) (EditResult, error) {
 	if err := g.requireTool(ToolApplyEdit); err != nil {
 		return EditResult{}, err
@@ -362,13 +378,15 @@ func (g *Gateway) ApplyEdit(relPath, target, replacement string) (EditResult, er
 	if err != nil {
 		return EditResult{}, err
 	}
-	updated, err := matchAndReplaceEdit(slashRel, string(raw), target, replacement)
+	updated, startLn, endLn, tier, err := matchAndReplaceEdit(slashRel, string(raw), target, replacement)
 	if err != nil {
 		reason := "edit_error"
 		if errors.Is(err, ErrTargetNotFound) {
 			reason = "target_not_found"
 		} else if errors.Is(err, ErrTargetAmbiguous) {
 			reason = "target_ambiguous"
+		} else if errors.Is(err, ErrNoOpEdit) {
+			reason = "noop_identical"
 		}
 		g.recordEvent("aci_edit_failed", map[string]any{"path": slashRel, "reason": reason})
 		return EditResult{}, err
@@ -379,13 +397,18 @@ func (g *Gateway) ApplyEdit(relPath, target, replacement string) (EditResult, er
 	diags := runStatelessDiagnostics(ctx, execBackend, g.currentPolicy().BuildCacheDir, slashRel, []byte(updated))
 	res := EditResult{
 		Path:         slashRel,
+		MatchTier:    tier,
+		StartLine:    startLn,
+		EndLine:      endLn,
 		RemovedLines: countLines(target),
 		AddedLines:   countLines(replacement),
 		SHA256After:  contracts.SHA256Bytes([]byte(updated)),
+		Snippet:      buildPostEditSnippet(updated, startLn, endLn),
 		Diagnostics:  diags,
 	}
 	g.recordEvent("aci_apply_edit", map[string]any{
 		"path":             res.Path,
+		"match_tier":       res.MatchTier,
 		"removed_lines":    res.RemovedLines,
 		"added_lines":      res.AddedLines,
 		"sha256_after":     res.SHA256After,
