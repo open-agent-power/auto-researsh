@@ -1,0 +1,72 @@
+{
+  "schema_version": "auto-research.recipe/v0.4",
+  "recipe_id": "R-SCI-01-NUMERICAL-EXPERIMENT",
+  "version": "1.0.0",
+  "domain": "scientific-computing",
+  "maturity": {
+    "evidence": "experimental",
+    "adaptation": "conditional"
+  },
+  "stages": [
+    "plan",
+    "build",
+    "verify_repair",
+    "review"
+  ],
+  "guardrails": {
+    "max_budget_usd": 0.5,
+    "max_total_steps": 24,
+    "max_unverified_diff_lines": 150,
+    "forbid_test_weakening": true,
+    "hide_eval_tests": true
+  },
+  "tunable_params": {
+    "task_granularity": "medium",
+    "oks_recall_top_k": 3,
+    "reset_after_failed_repairs": 2
+  },
+  "experimental_params": {
+    "enable_static_repo_map": true,
+    "intent_clarify_mode": "enforce",
+    "max_clarify_rounds": 2,
+    "max_counter_examples": 3,
+    "max_history_messages": 64,
+    "stop_immediately_after_green_public_test": true
+  },
+  "stage_skills": {
+    "plan": [
+      "hypothesis-formulator",
+      "units-contract-checker"
+    ],
+    "build": [
+      "numerical-kernel-editor"
+    ],
+    "verify_repair": [
+      "tolerance-verifier",
+      "residual-analyzer"
+    ],
+    "review": [
+      "blind-reproducibility-auditor"
+    ]
+  },
+  "feedback_branches": [
+    {
+      "branch_id": "FB-01-reset-on-stuck-repair",
+      "condition": {
+        "metric": "consecutive_failed_repairs",
+        "operator": "gte",
+        "threshold_ref": "tunable_params.reset_after_failed_repairs"
+      },
+      "action": "hard_reset_workspace_and_replan_with_error_summary"
+    },
+    {
+      "branch_id": "FB-02-scope-creep-escalate",
+      "condition": {
+        "metric": "owned_paths_violation_count",
+        "operator": "gte",
+        "threshold_value": 2
+      },
+      "action": "stop_and_escalate_to_human"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "applicability_scope": {
+    "cross_language": false,
+    "deprecated": false,
+    "domain": "scientific-computing",
+    "model_tier": "all",
+    "stages": [
+      "plan",
+      "build",
+      "verify_repair"
+    ]
+  },
+  "candidate_id": "oks-sci-001-physical-units-and-conservation-check",
+  "draft_path": "drafts/oks-sci-001-physical-units-and-conservation-check.json",
+  "evidence_run_ids": [
+    "sci-r4-arrhenius-fixture"
+  ],
+  "failure_pattern": "Numerical models pass nominal positive-domain public checks while silently emitting NaN/zero or clamping unphysical negative inputs (e.g. T <= 0 K) instead of raising explicit ValueError.",
+  "overfit_check_passed": false,
+  "proposed_anti_pattern": "SciPack Unit Guard: Clarify physical domain limits (Kelvin > 0, tolerance rtol/atol) via DomainPack counter-examples before modifying kernels, validate invalid physical bounds with explicit ValueError, and preserve float64 precision.",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "scientific-computing",
+    "units",
+    "r4_domain_pack"
+  ]
+}
