@@ -8,13 +8,16 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/open-agent-power/auto-research-agentarts/internal/api"
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
 	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/evalpack"
@@ -53,6 +56,8 @@ func main() {
 		os.Exit(runOKS(os.Args[2:]))
 	case "eval-pack":
 		os.Exit(runEvalPack(os.Args[2:]))
+	case "serve":
+		os.Exit(runServe(os.Args[2:]))
 	case "check-boundaries":
 		os.Exit(runCheckBoundaries(os.Args[2:]))
 	case "-h", "--help", "help":
@@ -80,6 +85,8 @@ Usage:
                                       Manage local OKS knowledge cards (kb/oks) without repo bloat
   ar eval-pack <check|list|calibrate> ...
                                       Validate catalog.yaml Group Splits, list tasks, or calibrate UserSimulator
+  ar serve [--addr 127.0.0.1:8090] [--runs-dir runs] [--kb kb/oks]
+                                      Start HTTP/SSE decision-console backend for trace replay, 4D Pareto & OKS Mode-B
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -712,6 +719,27 @@ func runCheckBoundaries(args []string) int {
 	b, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Println(string(b))
 	if len(violations) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func runServe(args []string) int {
+	fsFlags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	addr := fsFlags.String("addr", "127.0.0.1:8090", "listen address")
+	runsDir := fsFlags.String("runs-dir", "runs", "path to runs artifact directory")
+	kbDir := fsFlags.String("kb", filepath.Join("kb", "oks"), "path to OKS knowledge base root")
+	if err := fsFlags.Parse(args); err != nil {
+		return 2
+	}
+	srv := &http.Server{
+		Addr:              *addr,
+		Handler:           api.NewHandler(api.Config{RunsDir: *runsDir, KBDir: *kbDir}),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	fmt.Fprintf(os.Stderr, "ar serve listening on http://%s (runs=%s kb=%s)\n", *addr, *runsDir, *kbDir)
+	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		fmt.Fprintf(os.Stderr, "serve error: %v\n", err)
 		return 1
 	}
 	return 0
