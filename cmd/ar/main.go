@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/evalpack"
 	"github.com/open-agent-power/auto-research-agentarts/internal/gate"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
@@ -75,9 +76,10 @@ Usage:
                                       Run isolated blind judge and emit task_trial.json (or batch summary)
   ar gate --baseline-dir <dir> --candidate-dir <dir> [--governance eval_packs/governance.yaml] [--batch-id <id>] [--split <split>] [--eval-stats workers/python/eval_stats.py] [--out <path>] [--overwrite]
                                       Evaluate 4D Pareto batch verdict across baseline vs candidate TaskTrials
-  ar oks <snapshot|recall|promote> ...
+  ar oks <snapshot|recall|promote|deprecate|audit-drafts> ...
                                       Manage local OKS knowledge cards (kb/oks) without repo bloat
-  ar eval-pack <check|list> ...       Validate catalog.yaml Group Splits or list benchmark tasks
+  ar eval-pack <check|list|calibrate> ...
+                                      Validate catalog.yaml Group Splits, list tasks, or calibrate UserSimulator
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -364,7 +366,7 @@ func runGate(args []string) int {
 
 func runOKS(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: ar oks <snapshot|recall|promote> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ar oks <snapshot|recall|promote|deprecate|audit-drafts> [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -392,6 +394,7 @@ func runOKS(args []string) int {
 		topK := fsFlags.Int("top-k", 3, "maximum items to return")
 		runID := fsFlags.String("run-id", "cli-recall", "run identifier")
 		stage := fsFlags.String("stage", "plan", "recipe stage")
+		modelTier := fsFlags.String("model-tier", "", "optional model tier filter (e.g. local-32b|frontier)")
 		allowPrivate := fsFlags.Bool("allow-private", false, "include private KB cards")
 		privateKB := fsFlags.String("private-kb", "", "path to optional private OKS root")
 		if err := fsFlags.Parse(args[1:]); err != nil {
@@ -401,7 +404,15 @@ func runOKS(args []string) int {
 			fmt.Fprintln(os.Stderr, "error: --query is required")
 			return 2
 		}
-		res, err := oks.Recall(*kbDir, *runID, *stage, *query, *topK, *allowPrivate, *privateKB)
+		res, err := oks.RecallWithOptions(*kbDir, oks.RecallOptions{
+			RunID:        *runID,
+			Stage:        *stage,
+			Query:        *query,
+			TopK:         *topK,
+			ModelTier:    *modelTier,
+			AllowPrivate: *allowPrivate,
+			PrivateRoot:  *privateKB,
+		})
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
@@ -433,15 +444,66 @@ func runOKS(args []string) int {
 		}, "", "  ")
 		fmt.Println(string(b))
 		return 0
+	case "deprecate":
+		fsFlags := flag.NewFlagSet("oks deprecate", flag.ContinueOnError)
+		kbDir := fsFlags.String("kb", filepath.Join("kb", "oks"), "path to OKS knowledge base root")
+		candID := fsFlags.String("candidate-id", "", "wiki card candidate ID to deprecate")
+		reason := fsFlags.String("reason", "", "deprecation reason")
+		signoff := fsFlags.String("signoff", "", "human reviewer signoff")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		if strings.TrimSpace(*candID) == "" || strings.TrimSpace(*reason) == "" || strings.TrimSpace(*signoff) == "" {
+			fmt.Fprintln(os.Stderr, "error: --candidate-id, --reason, and --signoff are required")
+			return 2
+		}
+		depPath, err := oks.DeprecateCard(*kbDir, *candID, *reason, *signoff)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		b, _ := json.MarshalIndent(map[string]string{
+			"candidate_id":    *candID,
+			"deprecated_path": depPath,
+			"reason":          *reason,
+			"signoff":         *signoff,
+		}, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	case "audit-drafts":
+		fsFlags := flag.NewFlagSet("oks audit-drafts", flag.ContinueOnError)
+		kbDir := fsFlags.String("kb", filepath.Join("kb", "oks"), "path to OKS knowledge base root")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		items, err := oks.AuditDrafts(*kbDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+		promotableCount := 0
+		for _, item := range items {
+			if item.Promotable {
+				promotableCount++
+			}
+		}
+		b, _ := json.MarshalIndent(map[string]any{
+			"kb":               *kbDir,
+			"total_drafts":     len(items),
+			"promotable_count": promotableCount,
+			"drafts":           items,
+		}, "", "  ")
+		fmt.Println(string(b))
+		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "unknown oks subcommand %q (expected snapshot|recall|promote)\n", args[0])
+		fmt.Fprintf(os.Stderr, "unknown oks subcommand %q (expected snapshot|recall|promote|deprecate|audit-drafts)\n", args[0])
 		return 2
 	}
 }
 
 func runEvalPack(args []string) int {
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: ar eval-pack <check|list> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: ar eval-pack <check|list|calibrate> [flags]")
 		return 2
 	}
 	switch args[0] {
@@ -560,8 +622,42 @@ func runEvalPack(args []string) int {
 		b, _ := json.MarshalIndent(specs, "", "  ")
 		fmt.Println(string(b))
 		return 0
+	case "calibrate":
+		fsFlags := flag.NewFlagSet("eval-pack calibrate", flag.ContinueOnError)
+		simPath := fsFlags.String("sim-answers", "", "path to JSON array of UserSimulator ClarificationAnswer objects")
+		humanPath := fsFlags.String("human-answers", "", "path to JSON array of human spot-check ClarificationAnswer objects")
+		if err := fsFlags.Parse(args[1:]); err != nil {
+			return 2
+		}
+		if strings.TrimSpace(*simPath) == "" || strings.TrimSpace(*humanPath) == "" {
+			fmt.Fprintln(os.Stderr, "error: --sim-answers and --human-answers are required")
+			return 2
+		}
+		var simAns, humanAns []domain.ClarificationAnswer
+		rawSim, err := os.ReadFile(*simPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error reading sim-answers: %v\n", err)
+			return 1
+		}
+		if err := json.Unmarshal(rawSim, &simAns); err != nil {
+			fmt.Fprintf(os.Stderr, "error parsing sim-answers: %v\n", err)
+			return 1
+		}
+		rawHuman, err := os.ReadFile(*humanPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error reading human-answers: %v\n", err)
+			return 1
+		}
+		if err := json.Unmarshal(rawHuman, &humanAns); err != nil {
+			fmt.Fprintf(os.Stderr, "error parsing human-answers: %v\n", err)
+			return 1
+		}
+		rep := evalpack.CalibrateWithHuman(simAns, humanAns)
+		b, _ := json.MarshalIndent(rep, "", "  ")
+		fmt.Println(string(b))
+		return 0
 	default:
-		fmt.Fprintf(os.Stderr, "unknown eval-pack subcommand %q (expected check|list)\n", args[0])
+		fmt.Fprintf(os.Stderr, "unknown eval-pack subcommand %q (expected check|list|calibrate)\n", args[0])
 		return 2
 	}
 }

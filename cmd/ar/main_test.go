@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/evalpack"
+	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
 )
 
 func runCLIGit(t *testing.T, dir string, args ...string) string {
@@ -264,5 +266,46 @@ func TestRunJudgeBatchDir(t *testing.T) {
 		if _, err := os.Stat(trialFile); err != nil {
 			t.Fatalf("expected task_trial.json at %s: %v", trialFile, err)
 		}
+	}
+}
+
+func TestRunOKSLifecycleAndEvalPackCalibrate(t *testing.T) {
+	tmp := t.TempDir()
+	kbRoot := filepath.Join(tmp, "kb")
+	if _, err := oks.SaveDraft(kbRoot, oks.Candidate{
+		CandidateID:         "OKS-CLI-32B",
+		FailurePattern:      "stale 32b prompt tip",
+		EvidenceRunIDs:      []string{"run-cli-1"},
+		ProposedAntiPattern: "use tight window reads on local-32b",
+		OverfitCheckPassed:  true,
+		ApplicabilityScope:  map[string]any{"model_tier": "local-32b"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code := runOKS([]string{"audit-drafts", "--kb", kbRoot}); code != 0 {
+		t.Fatalf("expected audit-drafts exit 0, got %d", code)
+	}
+	if code := runOKS([]string{"promote", "--kb", kbRoot, "--candidate-id", "OKS-CLI-32B", "--signoff", "chen"}); code != 0 {
+		t.Fatalf("expected promote exit 0, got %d", code)
+	}
+	if code := runOKS([]string{"recall", "--kb", kbRoot, "--query", "window", "--model-tier", "local-32b"}); code != 0 {
+		t.Fatalf("expected recall --model-tier exit 0, got %d", code)
+	}
+	if code := runOKS([]string{"deprecate", "--kb", kbRoot, "--candidate-id", "OKS-CLI-32B", "--reason", "obsolete", "--signoff", "chen"}); code != 0 {
+		t.Fatalf("expected deprecate exit 0, got %d", code)
+	}
+
+	simPath := filepath.Join(tmp, "sim.json")
+	humPath := filepath.Join(tmp, "human.json")
+	simData, _ := json.Marshal([]domain.ClarificationAnswer{{QuestionID: "q1", ChosenBehavior: "return empty", Source: "user_simulator"}})
+	humData, _ := json.Marshal([]domain.ClarificationAnswer{{QuestionID: "q1", ChosenBehavior: "return empty", Source: "human"}})
+	if err := os.WriteFile(simPath, simData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(humPath, humData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := runEvalPack([]string{"calibrate", "--sim-answers", simPath, "--human-answers", humPath}); code != 0 {
+		t.Fatalf("expected calibrate exit 0, got %d", code)
 	}
 }

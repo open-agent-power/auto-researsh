@@ -30,8 +30,31 @@ var (
 	ErrInvalidCandidate   = errors.New("invalid OKS candidate")
 	ErrOverfitCheckFailed = errors.New("cannot promote OKS draft: overfit_check_passed must be true")
 	ErrSignoffRequired    = errors.New("cannot promote OKS draft: reviewer_signoff is required")
+	ErrDeprecateReason    = errors.New("cannot deprecate OKS card: reason and signoff are required")
 	ErrCandidateNotFound  = errors.New("OKS draft candidate not found")
 )
+
+// RecallOptions configures wiki card recall filtering and ranking.
+type RecallOptions struct {
+	RunID        string
+	Stage        string
+	Query        string
+	TopK         int
+	ModelTier    string
+	AllowPrivate bool
+	PrivateRoot  string
+}
+
+// DraftAuditItem summarizes Mode-B promotion readiness for one draft under `<kbRoot>/drafts/`.
+type DraftAuditItem struct {
+	CandidateID        string   `json:"candidate_id"`
+	OverfitCheckPassed bool     `json:"overfit_check_passed"`
+	HasSignoff         bool     `json:"has_signoff"`
+	EvidenceCount      int      `json:"evidence_count"`
+	ModelTier          string   `json:"model_tier,omitempty"`
+	Promotable         bool     `json:"promotable"`
+	Blockers           []string `json:"blockers,omitempty"`
+}
 
 // Candidate mirrors contracts/oks-candidate.schema.json.
 type Candidate struct {
@@ -207,17 +230,124 @@ func PromoteDraft(kbRoot, candidateID, reviewerSignoff string) (string, error) {
 	return wikiPath, nil
 }
 
+// DeprecateCard marks a promoted wiki card as deprecated and moves it from `wiki/` to `deprecated/`,
+// executing subtraction cleanup so stale or conflicting guidance drops out of active Recall.
+func DeprecateCard(kbRoot, candidateID, reason, reviewerSignoff string) (string, error) {
+	if err := validateCandidateID(candidateID); err != nil {
+		return "", err
+	}
+	reason = strings.TrimSpace(reason)
+	signoff := strings.TrimSpace(reviewerSignoff)
+	if reason == "" || signoff == "" {
+		return "", ErrDeprecateReason
+	}
+	wikiPath := filepath.Join(kbRoot, "wiki", candidateID+".json")
+	raw, err := os.ReadFile(wikiPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("%w: %s", ErrCandidateNotFound, candidateID)
+	}
+	if err != nil {
+		return "", err
+	}
+
+	var cand Candidate
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &cand); err != nil {
+		return "", fmt.Errorf("%w: parse wiki card %s: %v", ErrInvalidCandidate, candidateID, err)
+	}
+	scope, _ := cand.ApplicabilityScope.(map[string]any)
+	if scope == nil {
+		scope = make(map[string]any)
+	}
+	scope["deprecated"] = true
+	scope["deprecated_reason"] = reason
+	scope["deprecated_by"] = signoff
+	cand.ApplicabilityScope = scope
+
+	depDir := filepath.Join(kbRoot, "deprecated")
+	if err := os.MkdirAll(depDir, 0o755); err != nil {
+		return "", err
+	}
+	depPath := filepath.Join(depDir, candidateID+".json")
+	if err := writePrettyJSON(depPath, cand); err != nil {
+		return "", err
+	}
+	if err := os.Remove(wikiPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	return depPath, nil
+}
+
+// AuditDrafts inspects `<kbRoot>/drafts/*.json` and reports Mode-B promotion readiness per draft.
+func AuditDrafts(kbRoot string) ([]DraftAuditItem, error) {
+	draftsDir := filepath.Join(kbRoot, "drafts")
+	cards, err := loadWikiCards(draftsDir)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]DraftAuditItem, 0, len(cards))
+	for _, c := range cards {
+		tier := scopeModelTier(c.ApplicabilityScope)
+		signoffStr := ""
+		if s, ok := c.ReviewerSignoff.(string); ok {
+			signoffStr = strings.TrimSpace(s)
+		}
+		hasSignoff := signoffStr != ""
+		var blockers []string
+		if !c.OverfitCheckPassed {
+			blockers = append(blockers, "overfit_check_passed is false")
+		}
+		if len(c.EvidenceRunIDs) == 0 {
+			blockers = append(blockers, "missing evidence_run_ids")
+		}
+		if !hasSignoff {
+			blockers = append(blockers, "missing reviewer_signoff")
+		}
+		items = append(items, DraftAuditItem{
+			CandidateID:        c.CandidateID,
+			OverfitCheckPassed: c.OverfitCheckPassed,
+			HasSignoff:         hasSignoff,
+			EvidenceCount:      len(c.EvidenceRunIDs),
+			ModelTier:          tier,
+			Promotable:         c.OverfitCheckPassed && len(c.EvidenceRunIDs) > 0,
+			Blockers:           blockers,
+		})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].CandidateID < items[j].CandidateID
+	})
+	return items, nil
+}
+
 // Recall searches ONLY promoted `wiki/` cards (never `drafts/`) and optionally `privateRoot/wiki/`.
 func Recall(kbRoot, runID, stage, query string, topK int, allowPrivate bool, privateRoot string) (*RecallResult, error) {
+	return RecallWithOptions(kbRoot, RecallOptions{
+		RunID:        runID,
+		Stage:        stage,
+		Query:        query,
+		TopK:         topK,
+		AllowPrivate: allowPrivate,
+		PrivateRoot:  privateRoot,
+	})
+}
+
+// RecallWithOptions searches active promoted `wiki/` cards filtered by deprecated flag and optional ModelTier.
+func RecallWithOptions(kbRoot string, opts RecallOptions) (*RecallResult, error) {
+	topK := opts.TopK
 	if topK <= 0 {
 		topK = 3
 	}
+	runID := opts.RunID
 	if strings.TrimSpace(runID) == "" {
 		runID = "adhoc-recall"
 	}
+	stage := opts.Stage
 	if strings.TrimSpace(stage) == "" {
 		stage = "plan"
 	}
+	query := opts.Query
+	allowPrivate := opts.AllowPrivate
+	privateRoot := opts.PrivateRoot
+	modelTier := strings.TrimSpace(opts.ModelTier)
 
 	publicWiki := filepath.Join(kbRoot, "wiki")
 	pubSnap, err := SnapshotDir(publicWiki)
@@ -258,6 +388,9 @@ func Recall(kbRoot, runID, stage, query string, topK int, allowPrivate bool, pri
 	qTokens := tokenize(query)
 	var scored []RecalledItem
 	for _, sc := range allCards {
+		if !cardMatchesScope(sc.card, modelTier) {
+			continue
+		}
 		cardText := strings.Join([]string{
 			sc.card.CandidateID,
 			sc.card.FailurePattern,
@@ -343,6 +476,32 @@ func loadWikiCards(wikiDir string) ([]Candidate, error) {
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+func scopeModelTier(raw any) string {
+	m, ok := raw.(map[string]any)
+	if !ok || m == nil {
+		return ""
+	}
+	tier, _ := m["model_tier"].(string)
+	return strings.TrimSpace(tier)
+}
+
+func cardMatchesScope(card Candidate, targetModelTier string) bool {
+	m, ok := card.ApplicabilityScope.(map[string]any)
+	if ok && m != nil {
+		if dep, hasDep := m["deprecated"].(bool); hasDep && dep {
+			return false
+		}
+		if targetModelTier != "" {
+			if cardTier, _ := m["model_tier"].(string); strings.TrimSpace(cardTier) != "" && !strings.EqualFold(strings.TrimSpace(cardTier), "all") {
+				if !strings.EqualFold(strings.TrimSpace(cardTier), targetModelTier) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 // tokenize splits Latin/ASCII words and emits both CJK characters and 2-char CJK bigrams

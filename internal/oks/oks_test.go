@@ -122,3 +122,77 @@ func TestSnapshotDraftPromotionAndPrivacyIsolation(t *testing.T) {
 		t.Fatalf("expected both public+private cards and private snapshot ref, got %+v", withPriv)
 	}
 }
+
+func TestModelTierFilteringDeprecationAndRealDraftAudit(t *testing.T) {
+	kbRoot := filepath.Join(t.TempDir(), "kb")
+
+	if _, err := SaveDraft(kbRoot, Candidate{
+		CandidateID:         "OKS-TIER-32B",
+		FailurePattern:      "prefix cache drift on 32b",
+		EvidenceRunIDs:      []string{"run-32b"},
+		ProposedAntiPattern: "pin system prefix for local-32b",
+		OverfitCheckPassed:  true,
+		ApplicabilityScope:  map[string]any{"model_tier": "local-32b", "deprecated": false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PromoteDraft(kbRoot, "OKS-TIER-32B", "chen"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := SaveDraft(kbRoot, Candidate{
+		CandidateID:         "OKS-TIER-ALL",
+		FailurePattern:      "prefix cache drift all tiers",
+		EvidenceRunIDs:      []string{"run-all"},
+		ProposedAntiPattern: "keep static messages immutable",
+		OverfitCheckPassed:  true,
+		ApplicabilityScope:  map[string]any{"model_tier": "all"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PromoteDraft(kbRoot, "OKS-TIER-ALL", "chen"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Filtering by "frontier" skips "local-32b" while keeping "all".
+	frontierRes, err := RecallWithOptions(kbRoot, RecallOptions{
+		Query:     "prefix cache",
+		TopK:      5,
+		ModelTier: "frontier",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frontierRes.RecalledItems) != 1 || frontierRes.RecalledItems[0].CandidateID != "OKS-TIER-ALL" {
+		t.Fatalf("expected only OKS-TIER-ALL for frontier tier, got %+v", frontierRes.RecalledItems)
+	}
+
+	// Deprecate OKS-TIER-32B and confirm it moves out of wiki/ into deprecated/.
+	depPath, err := DeprecateCard(kbRoot, "OKS-TIER-32B", "superseded by built-in prefix compiler", "chen")
+	if err != nil {
+		t.Fatalf("DeprecateCard failed: %v", err)
+	}
+	if _, err := os.Stat(depPath); err != nil {
+		t.Fatalf("expected deprecated card at %s: %v", depPath, err)
+	}
+	afterDep, err := RecallWithOptions(kbRoot, RecallOptions{
+		Query:     "prefix cache",
+		TopK:      5,
+		ModelTier: "local-32b",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterDep.RecalledItems) != 1 || afterDep.RecalledItems[0].CandidateID != "OKS-TIER-ALL" {
+		t.Fatalf("deprecated card must be excluded from Recall, got %+v", afterDep.RecalledItems)
+	}
+
+	// Audit real kb/oks/drafts/*.json in the repository.
+	items, err := AuditDrafts(filepath.Join("..", "..", "kb", "oks"))
+	if err != nil {
+		t.Fatalf("AuditDrafts(kb/oks) failed: %v", err)
+	}
+	if len(items) < 7 {
+		t.Fatalf("expected >=7 drafts in kb/oks/drafts, got %d", len(items))
+	}
+}
