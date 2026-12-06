@@ -697,3 +697,85 @@ func TestPatchDanglingToolCallsAndMalformedArgFeedback(t *testing.T) {
 		t.Fatalf("expected error on truncated JSON tool arguments")
 	}
 }
+
+func TestStopImmediatelyAfterGreenPublicTestSavesExtraTurn(t *testing.T) {
+	pyBin := findPythonBin(t)
+	tmp := t.TempDir()
+	originRepo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(originRepo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseSHA := initFixtureRepo(t, originRepo)
+
+	worktreeDir := filepath.Join(tmp, "wt")
+	wtCmd := exec.Command("git", "-c", "core.autocrlf=false", "worktree", "add", "--detach", worktreeDir, baseSHA)
+	wtCmd.Dir = originRepo
+	if out, err := wtCmd.CombinedOutput(); err != nil {
+		t.Fatalf("git worktree add: %v (%s)", err, string(out))
+	}
+
+	src, err := recipe.LoadRecipe(filepath.Join("..", "..", "recipes", "swe", "R-SWE-02-DEFECT-REPAIR-v1.1-gepa.json"))
+	if err != nil {
+		t.Fatalf("load v1.1 recipe: %v", err)
+	}
+	resolved, err := recipe.Resolve(src, recipe.ResolveOptions{DefaultModel: "qwen2.5-coder-32b-instruct"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pubCmd := []string{pyBin, "-m", "unittest", "discover", "-s", "tests", "-q"}
+	pubCmdJSON, _ := json.Marshal(map[string]any{"argv": pubCmd})
+
+	// Turn 1: plan read_file; Turn 2: build apply_edit + run_shell(publicTestCmd) in one turn -> must auto-complete at step 2 without needing Turn 3!
+	comp := &scriptedCompleter{fn: func(turn int32, _ CompletionRequest) (CompletionResponse, error) {
+		switch turn {
+		case 1:
+			return CompletionResponse{Message: ChatMessage{
+				Role: "assistant",
+				ToolCalls: []ToolCall{{
+					ID: "c1", Type: "function",
+					Function: ToolFunctionCall{Name: aci.ToolReadFile, Arguments: `{"path":"calc.py"}`},
+				}},
+			}}, nil
+		case 2:
+			return CompletionResponse{Message: ChatMessage{
+				Role: "assistant",
+				ToolCalls: []ToolCall{
+					{
+						ID: "c2", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolApplyEdit, Arguments: `{"path":"calc.py","target":"    return x","replacement":"    return max(0, x)"}`},
+					},
+					{
+						ID: "c3", Type: "function",
+						Function: ToolFunctionCall{Name: aci.ToolRunShell, Arguments: string(pubCmdJSON)},
+					},
+				},
+			}}, nil
+		default:
+			t.Errorf("unexpected extra LLM turn %d when stop_immediately_after_green_public_test=true", turn)
+			return CompletionResponse{Message: ChatMessage{Role: "assistant", Content: `{"done":true}`}}, nil
+		}
+	}}
+
+	res, err := Execute(context.Background(), RunConfig{
+		RunDir:       filepath.Join(tmp, "runs", "run-fast-stop"),
+		WorkspaceDir: worktreeDir,
+		Task: TaskInput{
+			TaskID:           "calc_fast_stop",
+			RepoPath:         originRepo,
+			BaseCommit:       baseSHA,
+			ProblemStatement: "clamp negative values to 0",
+			OwnedPaths:       []string{"calc.py"},
+			PublicTestCmd:    pubCmd,
+		},
+		ResolvedRecipe: resolved,
+		Completer:      comp,
+		RepoCommitSHA:  "1111111111111111111111111111111111111111",
+	})
+	if err != nil {
+		t.Fatalf("Execute failed: %v", err)
+	}
+	if res.TerminalStatus != TerminalCompleted || res.StepsExecuted != 2 {
+		t.Fatalf("expected TerminalCompleted in exactly 2 steps, got %+v", res)
+	}
+}

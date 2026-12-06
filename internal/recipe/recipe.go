@@ -127,6 +127,8 @@ type ResolveOptions struct {
 type ContextCompilerControls struct {
 	TaskGranularity         string `json:"task_granularity"`
 	MaxReadLines            int    `json:"max_read_lines"`
+	MaxHistoryMessages      int    `json:"max_history_messages"`
+	EnableStaticRepoMap     bool   `json:"enable_static_repo_map"`
 	PrefixCacheStaticPrefix bool   `json:"prefix_cache_static_prefix"`
 	IncludeResetSummary     bool   `json:"include_reset_summary"`
 }
@@ -137,12 +139,15 @@ type MemoryHookControls struct {
 	StageSkills   []string `json:"stage_skills"`
 }
 
-// LoopControlParams governs budget, step caps, and HARD_RESET trigger counts.
+// LoopControlParams governs budget, step caps, tree search, and HARD_RESET trigger counts.
 type LoopControlParams struct {
-	MaxTotalSteps           int     `json:"max_total_steps"`
-	MaxBudgetUSD            float64 `json:"max_budget_usd"`
-	TaskGranularity         string  `json:"task_granularity"`
-	ResetAfterFailedRepairs int     `json:"reset_after_failed_repairs"`
+	MaxTotalSteps                 int     `json:"max_total_steps"`
+	MaxBudgetUSD                  float64 `json:"max_budget_usd"`
+	TaskGranularity               string  `json:"task_granularity"`
+	ResetAfterFailedRepairs       int     `json:"reset_after_failed_repairs"`
+	StopImmediatelyAfterGreenTest bool    `json:"stop_immediately_after_green_public_test"`
+	RecommendedBranchesK          int     `json:"recommended_branches_k"`
+	BranchTemperatureStep         float64 `json:"branch_temperature_step"`
 }
 
 // ModelRouterControls specifies the resolved model for a stage.
@@ -441,7 +446,7 @@ func toInt(v any) (int, bool) {
 	case int:
 		return x, true
 	case int64:
-		return int(x), true
+		return x_int(x), true
 	case int32:
 		return int(x), true
 	case float64:
@@ -454,6 +459,71 @@ func toInt(v any) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+func x_int(x int64) int { return int(x) }
+
+func toFloat(v any) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case float32:
+		return float64(x), true
+	case int:
+		return float64(x), true
+	case int64:
+		return float64(x), true
+	case json.Number:
+		if fv, err := x.Float64(); err == nil {
+			return fv, true
+		}
+	}
+	return 0, false
+}
+
+// ExpBool reads a boolean switch from ResolvedRecipe.ExperimentalParams with a safe fallback default.
+func (r *ResolvedRecipe) ExpBool(key string, def bool) bool {
+	if r == nil || len(r.ExperimentalParams) == 0 {
+		return def
+	}
+	v, exists := r.ExperimentalParams[key]
+	if !exists {
+		return def
+	}
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return def
+}
+
+// ExpInt reads an integer parameter from ResolvedRecipe.ExperimentalParams with a safe fallback default.
+func (r *ResolvedRecipe) ExpInt(key string, def int) int {
+	if r == nil || len(r.ExperimentalParams) == 0 {
+		return def
+	}
+	v, exists := r.ExperimentalParams[key]
+	if !exists {
+		return def
+	}
+	if iv, ok := toInt(v); ok {
+		return iv
+	}
+	return def
+}
+
+// ExpFloat reads a float parameter from ResolvedRecipe.ExperimentalParams with a safe fallback default.
+func (r *ResolvedRecipe) ExpFloat(key string, def float64) float64 {
+	if r == nil || len(r.ExperimentalParams) == 0 {
+		return def
+	}
+	v, exists := r.ExperimentalParams[key]
+	if !exists {
+		return def
+	}
+	if fv, ok := toFloat(v); ok {
+		return fv
+	}
+	return def
 }
 
 // WriteResolved deterministically serializes resolved_recipe.json (sorted keys, 2-space indent, LF)
@@ -557,10 +627,25 @@ func CompileHarnessControls(resolved *ResolvedRecipe, stage, workspaceRoot, runI
 		skills = append(skills, sk...)
 	}
 
+	maxHist := resolved.ExpInt("max_history_messages", 64)
+	if maxHist < 8 {
+		maxHist = 8
+	}
+	branchesK := resolved.ExpInt("recommended_branches_k", 1)
+	if branchesK < 1 {
+		branchesK = 1
+	}
+	tempStep := resolved.ExpFloat("branch_temperature_step", 0.2)
+	if tempStep <= 0 {
+		tempStep = 0.2
+	}
+
 	return HarnessControls{
 		ContextCompiler: ContextCompilerControls{
 			TaskGranularity:         resolved.ResolvedParams.TaskGranularity,
 			MaxReadLines:            maxReadLines,
+			MaxHistoryMessages:      maxHist,
+			EnableStaticRepoMap:     resolved.ExpBool("enable_static_repo_map", true),
 			PrefixCacheStaticPrefix: true,
 			IncludeResetSummary:     true,
 		},
@@ -578,10 +663,13 @@ func CompileHarnessControls(resolved *ResolvedRecipe, stage, workspaceRoot, runI
 			StageSkills:   skills,
 		},
 		LoopControl: LoopControlParams{
-			MaxTotalSteps:           resolved.Guardrails.MaxTotalSteps,
-			MaxBudgetUSD:            resolved.Guardrails.MaxBudgetUSD,
-			TaskGranularity:         resolved.ResolvedParams.TaskGranularity,
-			ResetAfterFailedRepairs: resolved.ResolvedParams.ResetAfterFailedRepairs,
+			MaxTotalSteps:                 resolved.Guardrails.MaxTotalSteps,
+			MaxBudgetUSD:                  resolved.Guardrails.MaxBudgetUSD,
+			TaskGranularity:               resolved.ResolvedParams.TaskGranularity,
+			ResetAfterFailedRepairs:       resolved.ResolvedParams.ResetAfterFailedRepairs,
+			StopImmediatelyAfterGreenTest: resolved.ExpBool("stop_immediately_after_green_public_test", false),
+			RecommendedBranchesK:          branchesK,
+			BranchTemperatureStep:         tempStep,
 		},
 		StopGates: stopgates.Config{
 			OwnedPaths:             append([]string(nil), ownedPaths...),

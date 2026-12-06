@@ -277,10 +277,11 @@ func executeACIToolCall(
 	sgCfg stopgates.Config,
 	resetTracker *stopgates.ResetTracker,
 	tc ToolCall,
-) (toolOutput string, sgReason string, didHardReset bool) {
+	stopOnGreenPublicTest bool,
+) (toolOutput string, sgReason string, didHardReset bool, autoReadyForVerify bool) {
 	args, argErr := parseToolArgumentsJSON(tc.Function.Name, tc.Function.Arguments)
 	if argErr != nil {
-		return jsonError(argErr), "", false
+		return jsonError(argErr), "", false, false
 	}
 
 	switch tc.Function.Name {
@@ -290,9 +291,9 @@ func executeACIToolCall(
 		endLine := intArg(args["end_line"], 200)
 		res, err := gw.ReadFile(path, startLine, endLine)
 		if err != nil {
-			return jsonError(err), "", false
+			return jsonError(err), "", false, false
 		}
-		return mustJSON(res), "", false
+		return mustJSON(res), "", false, false
 
 	case aci.ToolSearchCode:
 		pattern, _ := args["pattern"].(string)
@@ -300,9 +301,9 @@ func executeACIToolCall(
 		maxMatches := intArg(args["max_matches"], 50)
 		res, err := gw.SearchCode(pattern, subPath, maxMatches)
 		if err != nil {
-			return jsonError(err), "", false
+			return jsonError(err), "", false, false
 		}
-		return mustJSON(map[string]any{"matches": res}), "", false
+		return mustJSON(map[string]any{"matches": res}), "", false, false
 
 	case aci.ToolApplyEdit:
 		path, _ := args["path"].(string)
@@ -320,7 +321,7 @@ func executeACIToolCall(
 					})
 				}
 			}
-			return jsonError(err), sgReason, false
+			return jsonError(err), sgReason, false, false
 		}
 
 		// Audit workspace diff immediately against SG1/SG2/SG3.
@@ -331,36 +332,59 @@ func executeACIToolCall(
 				sgReason = fmt.Sprintf("%s: %s", violations[0].Gate, violations[0].Detail)
 				if resetTracker.RecordFailure("stop_gate_blocked: " + sgReason) {
 					_, _ = resetTracker.ExecuteHardReset(ctx, wsRoot, cfg.Task.BaseCommit, cfg.Task.RunID, cfg.Store)
-					return jsonError(fmt.Errorf("stop gate triggered HARD_RESET: %s", sgReason)), sgReason, true
+					return jsonError(fmt.Errorf("stop gate triggered HARD_RESET: %s", sgReason)), sgReason, true, false
 				}
 				return mustJSON(map[string]any{
 					"edit":       ed,
 					"violations": violations,
 					"error":      "stop_gate_blocked: " + sgReason,
-				}), sgReason, false
+				}), sgReason, false, false
 			}
 		}
-		return mustJSON(ed), "", false
+		return mustJSON(ed), "", false, false
 
 	case aci.ToolRunShell:
 		argv := strSliceArg(args["argv"])
 		sh, err := gw.RunShell(ctx, argv)
 		if err != nil {
-			return jsonError(err), "", false
+			return jsonError(err), "", false, false
 		}
 		if sh.ExitCode == 0 {
 			if changes, chErr := stopgates.InspectWorkspaceChanges(ctx, wsRoot, cfg.Task.BaseCommit); chErr == nil && len(changes) > 0 {
+				autoStop := stopOnGreenPublicTest && matchesPublicTestCmd(argv, cfg.Task.PublicTestCmd)
 				return mustJSON(map[string]any{
 					"result": sh,
 					"hint":   "Command succeeded (exit_code=0) with active workspace edits. Call finish_task now if all bug requirements and edge cases are verified.",
-				}), "", false
+				}), "", false, autoStop
 			}
 		}
-		return mustJSON(sh), "", false
+		return mustJSON(sh), "", false, false
 
 	default:
-		return jsonError(fmt.Errorf("unknown tool %q", tc.Function.Name)), "", false
+		return jsonError(fmt.Errorf("unknown tool %q", tc.Function.Name)), "", false, false
 	}
+}
+
+func matchesPublicTestCmd(argv, publicTestCmd []string) bool {
+	if len(argv) == 0 || len(publicTestCmd) == 0 {
+		return false
+	}
+	if len(argv) != len(publicTestCmd) {
+		return false
+	}
+	// Allow python / python3 / full-path python equivalence on argv[0], require exact flags/targets on remaining args.
+	binA := strings.TrimSuffix(strings.ToLower(filepath.Base(argv[0])), ".exe")
+	binB := strings.TrimSuffix(strings.ToLower(filepath.Base(publicTestCmd[0])), ".exe")
+	isPy := func(s string) bool { return s == "python" || s == "python3" }
+	if binA != binB && !(isPy(binA) && isPy(binB)) {
+		return false
+	}
+	for i := 1; i < len(argv); i++ {
+		if argv[i] != publicTestCmd[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func verifyWorkspaceCandidate(

@@ -164,8 +164,17 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 	}
 	allowedCmds = appendUnique(allowedCmds, "git")
 
-	// 3. Compile Prefix-Cache invariant static messages[0:2] (with deterministic RepoMapSummary).
-	repoMap := BuildRepoMapSummary(ctx, execBackend, cfg.Task.OwnedPaths)
+	planControls, err := recipe.CompileHarnessControls(cfg.ResolvedRecipe, "plan", wsRoot, runID, cfg.Task.OwnedPaths, allowedCmds)
+	if err != nil {
+		return nil, err
+	}
+	planControls.ToolPolicy.BuildCacheDir = cfg.BuildCacheDir
+
+	// 3. Compile Prefix-Cache invariant static messages[0:2] (with deterministic RepoMapSummary when enabled).
+	repoMap := ""
+	if planControls.ContextCompiler.EnableStaticRepoMap {
+		repoMap = BuildRepoMapSummary(ctx, execBackend, cfg.Task.OwnedPaths)
+	}
 	prefixCompiler, err := NewPrefixCacheCompiler(PrefixConfig{
 		TaskID:               cfg.Task.TaskID,
 		ProblemStatement:     cfg.Task.ProblemStatement,
@@ -180,12 +189,6 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 		return nil, err
 	}
 	res.StaticPrefixSHA256 = prefixCompiler.StaticPrefixSHA256()
-
-	planControls, err := recipe.CompileHarnessControls(cfg.ResolvedRecipe, "plan", wsRoot, runID, cfg.Task.OwnedPaths, allowedCmds)
-	if err != nil {
-		return nil, err
-	}
-	planControls.ToolPolicy.BuildCacheDir = cfg.BuildCacheDir
 
 	gw, err := aci.NewGatewayWithExecutor(planControls.ToolPolicy, execBackend, cfg.Store)
 	if err != nil {
@@ -224,7 +227,7 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 			ResetCount:          resetTracker.TotalResets,
 			DistilledResetNotes: resetTracker.FailureHistory,
 			TurnMessages:        turnHistory,
-			MaxHistoryMessages:  64,
+			MaxHistoryMessages:  controls.ContextCompiler.MaxHistoryMessages,
 		})
 		prefixBytes, _ := contracts.CanonicalJSON(msgs[:2])
 		res.ObservedPrefixHashes = append(res.ObservedPrefixHashes, contracts.SHA256Bytes(prefixBytes))
@@ -306,7 +309,10 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 				})
 				continue
 			}
-			toolOut, sgReason, didReset := executeACIToolCall(ctx, gw, wsRoot, cfg, controls.StopGates, resetTracker, tc)
+			toolOut, sgReason, didReset, autoFinish := executeACIToolCall(
+				ctx, gw, wsRoot, cfg, controls.StopGates, resetTracker, tc,
+				controls.LoopControl.StopImmediatelyAfterGreenTest,
+			)
 			if sgReason != "" {
 				lastViolationReason = sgReason
 			}
@@ -323,6 +329,9 @@ func Execute(ctx context.Context, cfg RunConfig) (*RunResult, error) {
 				Name:       tc.Function.Name,
 				Content:    toolOut,
 			})
+			if autoFinish {
+				calledFinish = true
+			}
 		}
 
 		if calledFinish {

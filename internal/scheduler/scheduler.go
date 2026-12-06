@@ -32,6 +32,7 @@ type SlotSpec struct {
 	ConfigID   string `json:"config_id"`
 	RepeatIdx  int    `json:"repeat_idx"`
 	BaseCommit string `json:"base_commit"`
+	RepoPath   string `json:"repo_path,omitempty"`
 }
 
 // SlotID returns the canonical deterministic key for a SlotSpec.
@@ -72,6 +73,7 @@ type Scheduler struct {
 	statePath      string
 	maxConcurrency int
 	pool           *WorktreePool
+	repoPools      map[string]*WorktreePool
 	store          store.Store
 	nowFn          func() time.Time
 	slots          map[string]*SlotState
@@ -105,6 +107,7 @@ func Open(cfg Config) (*Scheduler, error) {
 		statePath:      filepath.Join(cfg.StateDir, "slots_state.json"),
 		maxConcurrency: conc,
 		pool:           cfg.Pool,
+		repoPools:      make(map[string]*WorktreePool),
 		store:          cfg.Store,
 		nowFn:          nowFn,
 		slots:          make(map[string]*SlotState),
@@ -167,12 +170,62 @@ func (s *Scheduler) Snapshot() []SlotState {
 	return out
 }
 
+// ResetFailedSlots moves FAILED slots back to PENDING for clean retry (leaving COMPLETED slots untouched).
+func (s *Scheduler) ResetFailedSlots() (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.nowFn().Format(time.RFC3339Nano)
+	resetCount := 0
+	for _, id := range s.order {
+		if st := s.slots[id]; st != nil && st.Status == SlotFailed {
+			st.Status = SlotPending
+			st.LastError = ""
+			st.UpdatedAt = now
+			resetCount++
+		}
+	}
+	if resetCount == 0 {
+		return 0, nil
+	}
+	return resetCount, s.persistLocked()
+}
+
+func (s *Scheduler) resolvePoolForSlot(spec SlotSpec) (*WorktreePool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if spec.RepoPath != "" {
+		absRepo, err := filepath.Abs(spec.RepoPath)
+		if err != nil {
+			return nil, err
+		}
+		if s.pool != nil && filepath.Clean(s.pool.baseRepo) == filepath.Clean(absRepo) {
+			return s.pool, nil
+		}
+		if cached, ok := s.repoPools[absRepo]; ok {
+			return cached, nil
+		}
+		poolRoot := filepath.Join(filepath.Dir(s.statePath), ".worktrees", sanitizeNodeID(spec.TaskID))
+		p, err := NewWorktreePool(absRepo, poolRoot)
+		if err != nil {
+			return nil, err
+		}
+		s.repoPools[absRepo] = p
+		return p, nil
+	}
+	if s.pool != nil {
+		return s.pool, nil
+	}
+	return nil, fmt.Errorf("WorktreePool or SlotSpec.RepoPath is required for slot %s", spec.SlotID())
+}
+
 // RunPending executes all PENDING slots concurrently across isolated Git worktrees,
 // skipping COMPLETED, AWAITING_SIGNAL, and AWAITING_JOB slots on resume.
 func (s *Scheduler) RunPending(ctx context.Context, runner SlotRunner) error {
-	if s.pool == nil {
-		return fmt.Errorf("WorktreePool is required for RunPending")
-	}
+	return s.RunPendingLimit(ctx, 0, runner)
+}
+
+// RunPendingLimit executes up to maxSlots PENDING slots (0 = all PENDING slots) across isolated Git worktrees.
+func (s *Scheduler) RunPendingLimit(ctx context.Context, maxSlots int, runner SlotRunner) error {
 	s.mu.Lock()
 	var pendingIDs []string
 	for _, id := range s.order {
@@ -181,6 +234,9 @@ func (s *Scheduler) RunPending(ctx context.Context, runner SlotRunner) error {
 			st.Attempts++
 			st.UpdatedAt = s.nowFn().Format(time.RFC3339Nano)
 			pendingIDs = append(pendingIDs, id)
+			if maxSlots > 0 && len(pendingIDs) >= maxSlots {
+				break
+			}
 		}
 	}
 	if err := s.persistLocked(); err != nil {
@@ -205,7 +261,18 @@ func (s *Scheduler) RunPending(ctx context.Context, runner SlotRunner) error {
 			slotCopy := *s.slots[id]
 			s.mu.Unlock()
 
-			node, wtErr := s.pool.AcquireNode(ctx, id, slotCopy.Spec.BaseCommit)
+			pool, poolErr := s.resolvePoolForSlot(slotCopy.Spec)
+			if poolErr != nil {
+				s.finishSlot(id, SlotFailed, "", poolErr.Error())
+				errMu.Lock()
+				if firstErr == nil {
+					firstErr = poolErr
+				}
+				errMu.Unlock()
+				return
+			}
+
+			node, wtErr := pool.AcquireNode(ctx, id, slotCopy.Spec.BaseCommit)
 			if wtErr != nil {
 				s.finishSlot(id, SlotFailed, "", wtErr.Error())
 				errMu.Lock()
@@ -216,7 +283,7 @@ func (s *Scheduler) RunPending(ctx context.Context, runner SlotRunner) error {
 				return
 			}
 			wtDir := node.WorktreeDir
-			defer func() { _ = s.pool.Release(context.Background(), wtDir) }()
+			defer func() { _ = pool.Release(context.Background(), wtDir) }()
 
 			slotCtx := WithNodeBuildCache(ctx, node.BuildCacheDir)
 			patchSHA, runErr := runner(slotCtx, slotCopy, wtDir)

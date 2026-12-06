@@ -1,8 +1,11 @@
 package scheduler
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -170,4 +173,44 @@ func (er *EndpointRegistry) Resolve(runID string) (Endpoint, bool, error) {
 		return *er.fallback, true, nil
 	}
 	return Endpoint{}, false, ErrNoHealthyEndpoint
+}
+
+// EndpointRegistrationRecord describes one JSON entry inside a volatile Colab endpoints file.
+type EndpointRegistrationRecord struct {
+	ID      string `json:"id"`
+	BaseURL string `json:"base_url"`
+	ModelID string `json:"model_id"`
+}
+
+// SyncFromFile loads volatile Colab vLLM tunnel registrations from a JSON file (`[{"id":..., "base_url":..., "model_id":...}]`)
+// and refreshes their heartbeats in the registry, enabling hot tunnel swaps mid-batch without restarting `ar-solve`.
+func (er *EndpointRegistry) SyncFromFile(path string) (int, error) {
+	if strings.TrimSpace(path) == "" {
+		return 0, nil
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	var records []EndpointRegistrationRecord
+	if err := json.Unmarshal(raw, &records); err != nil {
+		return 0, fmt.Errorf("parse endpoints file %s: %w", path, err)
+	}
+	updated := 0
+	for i, rec := range records {
+		url := strings.TrimSpace(rec.BaseURL)
+		if url == "" {
+			continue
+		}
+		id := strings.TrimSpace(rec.ID)
+		if id == "" {
+			id = fmt.Sprintf("colab-vllm-%d", i+1)
+		}
+		er.RegisterOrUpdate(id, url, strings.TrimSpace(rec.ModelID))
+		updated++
+	}
+	return updated, nil
 }

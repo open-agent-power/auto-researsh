@@ -260,3 +260,83 @@ func TestSchedulerResumeSkipsCompletedAndHandlesSignalsAndStalls(t *testing.T) {
 		t.Fatalf("expected stalled job t2__rft__r0 detected, got %+v", stalled)
 	}
 }
+
+func TestMultiRepoBatchLimitResetFailedAndEndpointsFileHotReload(t *testing.T) {
+	repoA, shaA := initGitFixture(t)
+	repoB, shaB := initGitFixture(t)
+	stateDir := t.TempDir()
+
+	sched, err := Open(Config{
+		StateDir:       stateDir,
+		MaxConcurrency: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	specs := []SlotSpec{
+		{TaskID: "task_a", ConfigID: "v1.0", RepeatIdx: 0, BaseCommit: shaA, RepoPath: repoA},
+		{TaskID: "task_b", ConfigID: "v1.0", RepeatIdx: 0, BaseCommit: shaB, RepoPath: repoB},
+		{TaskID: "task_b", ConfigID: "v1.1", RepeatIdx: 0, BaseCommit: shaB, RepoPath: repoB},
+	}
+	if err := sched.RegisterSlots(specs); err != nil {
+		t.Fatal(err)
+	}
+
+	// Phase 1: RunPendingLimit(2) where slot 1 succeeds and slot 2 transiently fails.
+	var calls atomic.Int32
+	_ = sched.RunPendingLimit(context.Background(), 2, func(_ context.Context, slot SlotState, wtDir string) (string, error) {
+		calls.Add(1)
+		if _, err := os.Stat(filepath.Join(wtDir, "src", "math.py")); err != nil {
+			return "", err
+		}
+		if slot.SlotID == "task_b__v1.0__r0" {
+			return "", errors.New("simulated transient tunnel drop")
+		}
+		return "patch-sha-ok", nil
+	})
+	if calls.Load() != 2 {
+		t.Fatalf("expected 2 slots run in Phase 1, got %d", calls.Load())
+	}
+
+	// Phase 2: Reopen scheduler, ResetFailedSlots(), and run remaining slots; task_a__v1.0__r0 MUST NOT re-run!
+	sched2, err := Open(Config{StateDir: stateDir, MaxConcurrency: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	requeued, err := sched2.ResetFailedSlots()
+	if err != nil || requeued != 1 {
+		t.Fatalf("expected 1 failed slot requeued, got %d (err=%v)", requeued, err)
+	}
+	if err := sched2.RunPending(context.Background(), func(_ context.Context, slot SlotState, _ string) (string, error) {
+		calls.Add(1)
+		if slot.SlotID == "task_a__v1.0__r0" {
+			t.Errorf("completed slot %s must never be re-executed on resume", slot.SlotID)
+		}
+		return "patch-sha-resumed", nil
+	}); err != nil {
+		t.Fatalf("Phase 2 RunPending failed: %v", err)
+	}
+	if calls.Load() != 4 {
+		t.Fatalf("expected 4 total runner invocations (2 initial + 1 retried + 1 remaining), got %d", calls.Load())
+	}
+	for _, s := range sched2.Snapshot() {
+		if s.Status != SlotCompleted {
+			t.Fatalf("expected all slots COMPLETED, got %+v", s)
+		}
+	}
+
+	// Verify SyncFromFile hot-loads Colab vLLM endpoints JSON cleanly.
+	epFile := filepath.Join(t.TempDir(), "endpoints.json")
+	if err := os.WriteFile(epFile, []byte(`[{"id":"colab-h100","base_url":"https://colab-new.example/v1","model_id":"Qwen/Qwen2.5-Coder-32B-Instruct"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := NewEndpointRegistry(RegistryOptions{TTL: time.Minute})
+	n, err := reg.SyncFromFile(epFile)
+	if err != nil || n != 1 {
+		t.Fatalf("SyncFromFile failed: n=%d err=%v", n, err)
+	}
+	ep, fb, err := reg.Resolve("r1")
+	if err != nil || fb || ep.ID != "colab-h100" {
+		t.Fatalf("expected hot-loaded colab-h100 endpoint, got ep=%+v fb=%v err=%v", ep, fb, err)
+	}
+}

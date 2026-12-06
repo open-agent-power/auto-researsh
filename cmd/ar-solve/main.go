@@ -31,12 +31,15 @@ var branchStrategies = []string{
 }
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "batch" {
+		os.Exit(runBatchSubcommand(os.Args[2:]))
+	}
 	var (
 		runDir         = flag.String("run-dir", "", "target runs/<run_id> artifact directory (required)")
 		taskID         = flag.String("task-id", "", "task identifier (required)")
 		split          = flag.String("split", "smoke", "dataset split (smoke|dev|validation)")
 		repoPath       = flag.String("repo", "", "clean baseline git repository path (required)")
-		worktreeDir    = flag.String("worktree", "", "isolated detached worktree directory (required when --branches-k=1)")
+		worktreeDir    = flag.String("worktree", "", "isolated detached worktree directory (required when effective branches_k=1)")
 		buildCacheDir  = flag.String("build-cache", "", "isolated per-node build/temp cache directory")
 		baseCommit     = flag.String("base-commit", "", "40-char base commit SHA (required)")
 		problem        = flag.String("problem", "", "problem statement describing the bug to fix (required)")
@@ -47,8 +50,9 @@ func main() {
 		kbDir          = flag.String("kb", filepath.Join("kb", "oks"), "local OKS knowledge base directory")
 		sqlitePath     = flag.String("sqlite", "", "SQLite WAL ledger path (defaults to /tmp/ar-ledger-<run_id>.sqlite)")
 		budgetUSD      = flag.Float64("budget-usd", 1.00, "conservative budget ceiling in USD")
-		branchesK      = flag.Int("branches-k", 1, "SWE-Search parallel worktree branches (1 = single-path, >=2 = tree search)")
-		maxConcurrency = flag.Int("max-concurrency", 3, "maximum concurrent worktree branches when --branches-k > 1")
+		branchesK      = flag.Int("branches-k", 0, "SWE-Search parallel worktree branches (0 = inherit recommended_branches_k from recipe, 1 = single-path, >=2 = tree search)")
+		maxConcurrency = flag.Int("max-concurrency", 3, "maximum concurrent worktree branches when branches_k > 1")
+		endpointsFile  = flag.String("endpoints-file", "", "optional JSON file for dynamic Colab vLLM endpoint hot-reloading")
 		baseURL        = flag.String("base-url", "", "primary OpenAI-compatible base URL (e.g. Colab vLLM tunnel or Gemini OpenAI URL)")
 		apiKeyEnv      = flag.String("api-key-env", "", "env var name holding primary API key")
 		model          = flag.String("model", "gemini-3.5-flash-lite", "primary model identifier")
@@ -62,19 +66,8 @@ func main() {
 	flag.Parse()
 
 	if *runDir == "" || *taskID == "" || *repoPath == "" || *baseCommit == "" || *problem == "" || *ownedCSV == "" {
-		fmt.Fprintln(os.Stderr, "error: --run-dir, --task-id, --repo, --base-commit, --problem, and --owned are required")
+		fmt.Fprintln(os.Stderr, "error: --run-dir, --task-id, --repo, --base-commit, --problem, and --owned are required (or use `ar-solve batch --batch-dir ... --manifest ...`)")
 		os.Exit(2)
-	}
-	if *branchesK <= 1 && strings.TrimSpace(*worktreeDir) == "" {
-		fmt.Fprintln(os.Stderr, "error: --worktree is required when --branches-k=1")
-		os.Exit(2)
-	}
-
-	primaryClient, fallbackClient, err := buildCompleterClients(
-		*baseURL, *apiKeyEnv, *model, *fallbackURL, *fallbackModel, *promptRate, *compRate, time.Duration(*timeoutSec)*time.Second, *streamSSE,
-	)
-	if err != nil {
-		fatalf("%v", err)
 	}
 
 	absRunDir, err := filepath.Abs(*runDir)
@@ -96,6 +89,14 @@ func main() {
 	}
 	defer st.Close()
 
+	makeCompleter, err := buildBatchCompleterFactory(
+		*baseURL, *apiKeyEnv, *model, *fallbackURL, *fallbackModel, *endpointsFile,
+		*promptRate, *compRate, time.Duration(*timeoutSec)*time.Second, *streamSSE, st,
+	)
+	if err != nil {
+		fatalf("%v", err)
+	}
+
 	srcRecipe, err := recipe.LoadRecipe(*recipePath)
 	if err != nil {
 		fatalf("load recipe: %v", err)
@@ -107,10 +108,20 @@ func main() {
 		fatalf("resolve recipe: %v", err)
 	}
 
+	effBranchesK := *branchesK
+	if effBranchesK <= 0 {
+		effBranchesK = resolved.ExpInt("recommended_branches_k", 1)
+	}
+	if effBranchesK <= 1 && strings.TrimSpace(*worktreeDir) == "" {
+		fmt.Fprintln(os.Stderr, "error: --worktree is required when effective branches_k=1")
+		os.Exit(2)
+	}
+
+	topK := resolved.ResolvedParams.OKSRecallTopK
 	var baseGuidance []string
 	var oksRef string
-	if *kbDir != "" {
-		if recallRes, recErr := oks.Recall(*kbDir, runID, "plan", *problem, 3, false, ""); recErr == nil {
+	if *kbDir != "" && topK > 0 {
+		if recallRes, recErr := oks.Recall(*kbDir, runID, "plan", *problem, topK, false, ""); recErr == nil {
 			oksRef = recallRes.OKSSnapshotRef
 			for _, item := range recallRes.RecalledItems {
 				if strings.TrimSpace(item.ProposedAntiPattern) != "" {
@@ -128,16 +139,7 @@ func main() {
 	extraAllowed := splitCSV(*allowedCSV)
 	repoCommit := detectCurrentRepoCommit()
 
-	makeCompleter := func() *agentloop.FailoverCompleter {
-		return &agentloop.FailoverCompleter{
-			Primary:            primaryClient,
-			Fallback:           fallbackClient,
-			Store:              st,
-			DefaultEstimateUSD: 0.02,
-		}
-	}
-
-	if *branchesK <= 1 {
+	if effBranchesK <= 1 {
 		res, execErr := agentloop.Execute(context.Background(), agentloop.RunConfig{
 			RunDir:        absRunDir,
 			WorkspaceDir:  *worktreeDir,
@@ -183,18 +185,19 @@ func main() {
 	branchStageRoot := filepath.Join(os.TempDir(), "ar-swe-search-runs-"+runID)
 	defer os.RemoveAll(branchStageRoot)
 
-	branchResults := make([]*agentloop.RunResult, *branchesK)
-	branchDirs := make([]string, *branchesK)
+	branchResults := make([]*agentloop.RunResult, effBranchesK)
+	branchDirs := make([]string, effBranchesK)
 
 	forbidWeak := true
 	if resolved.Guardrails.ForbidTestWeakening != nil {
 		forbidWeak = *resolved.Guardrails.ForbidTestWeakening
 	}
+	tempStep := resolved.ExpFloat("branch_temperature_step", 0.2)
 
 	searchRes, err := scheduler.RunTreeSearch(context.Background(), scheduler.TreeSearchConfig{
 		RunID:          runID,
 		BaseCommit:     *baseCommit,
-		BranchesK:      *branchesK,
+		BranchesK:      effBranchesK,
 		MaxConcurrency: *maxConcurrency,
 		StopGates: stopgates.Config{
 			OwnedPaths:             owned,
@@ -213,7 +216,7 @@ func main() {
 		guidance := append(append([]string(nil), baseGuidance...), strat)
 		temp := 0.0
 		if bIdx > 0 {
-			temp = math.Min(0.6, 0.2*float64(bIdx))
+			temp = math.Min(0.6, tempStep*float64(bIdx))
 		}
 
 		res, runErr := agentloop.Execute(branchCtx, agentloop.RunConfig{
@@ -274,7 +277,7 @@ func main() {
 
 	emitJSONAndExit(map[string]any{
 		"mode":           "swe_search",
-		"branches_k":     *branchesK,
+		"branches_k":     effBranchesK,
 		"tree_search":    searchRes,
 		"winning_result": winningRun,
 		"budget_summary": st.BudgetSummary(),
