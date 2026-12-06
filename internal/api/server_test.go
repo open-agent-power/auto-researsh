@@ -180,6 +180,36 @@ func TestAPIR3ReplayVerdictsAndOKSApproval(t *testing.T) {
 		t.Fatalf("expected 200 OK deprecating card, got %v (err=%v)", depResp, err)
 	}
 	depResp.Body.Close()
+
+	// 5. Static packaged WebDir serving with data-case="r3-console" injection.
+	webDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<!doctype html><body><div id=\"app\"></div></body>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "app.js"), []byte("console.log('r3');"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "app.css"), []byte("body{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	webSrv := httptest.NewServer(NewHandler(Config{RunsDir: runsDir, KBDir: kbDir, WebDir: webDir}))
+	defer webSrv.Close()
+
+	idxResp, err := http.Get(webSrv.URL + "/")
+	if err != nil || idxResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET / failed: %v %v", idxResp, err)
+	}
+	var idxBuf bytes.Buffer
+	_, _ = idxBuf.ReadFrom(idxResp.Body)
+	idxResp.Body.Close()
+	if !strings.Contains(idxBuf.String(), `data-case="r3-console"`) {
+		t.Fatalf("expected injected data-case=\"r3-console\" in index.html, got %s", idxBuf.String())
+	}
+	jsResp, err := http.Get(webSrv.URL + "/app.js")
+	if err != nil || jsResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /app.js failed: %v %v", jsResp, err)
+	}
+	jsResp.Body.Close()
 }
 
 func writeJSONFile(t *testing.T, path string, v any) {

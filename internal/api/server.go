@@ -26,6 +26,7 @@ import (
 type Config struct {
 	RunsDir string
 	KBDir   string
+	WebDir  string
 }
 
 // RunSummary aggregates execution, blind-judge, and R1 intent-alignment signals for one run bundle.
@@ -63,6 +64,9 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/v1/oks/wiki", s.handleOKSWiki)
 	mux.HandleFunc("/api/v1/oks/promote", s.handleOKSPromote)
 	mux.HandleFunc("/api/v1/oks/deprecate", s.handleOKSDeprecate)
+	if strings.TrimSpace(cfg.WebDir) != "" {
+		mux.HandleFunc("/", s.handleStaticWeb)
+	}
 	return mux
 }
 
@@ -517,4 +521,42 @@ func writeJSON(w http.ResponseWriter, code int, payload any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func (s *server) handleStaticWeb(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	switch r.URL.Path {
+	case "/", "/index.html":
+		raw, err := os.ReadFile(filepath.Join(s.cfg.WebDir, "index.html"))
+		if err != nil {
+			writeErr(w, http.StatusNotFound, "packaged web index.html not found")
+			return
+		}
+		html := strings.Replace(string(raw), "<body>", `<body data-case="r3-console">`, 1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, html)
+	case "/app.js":
+		s.serveAllowlistedAsset(w, "app.js", "application/javascript; charset=utf-8")
+	case "/app.css":
+		s.serveAllowlistedAsset(w, "app.css", "text/css; charset=utf-8")
+	case "/vendor-licenses.txt":
+		s.serveAllowlistedAsset(w, "vendor-licenses.txt", "text/plain; charset=utf-8")
+	default:
+		writeErr(w, http.StatusNotFound, "not found")
+	}
+}
+
+func (s *server) serveAllowlistedAsset(w http.ResponseWriter, name, contentType string) {
+	raw, err := os.ReadFile(filepath.Join(s.cfg.WebDir, name))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "asset not found: "+name)
+		return
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
