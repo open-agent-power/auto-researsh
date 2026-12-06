@@ -37,9 +37,9 @@
    - `more_itertools_exactly_n_negative`（Python，已合入）
    - 待补第 2 题：小型 **Go** 单包并发/边界 Bug 修复题（测试 `go test -race` + `go vet`）
    - 待补第 3 题：小型 **Python 或 TypeScript** 多文件局部依赖修复题（测试 `pyright` / `tsc --noEmit`）
-2. **P1 · 垂类 1（`split: dev`，15+ 独立 Python/Go 后端与 CLI 任务）**：
-   - 优先从 `SWE-rebench-V2`、`Multi-SWE-bench_mini`（Go 子集）及 `SWE-smith` 生成任务中挑选镜像小、单测确定性强、可离线 `--network=none` 复现的 15–20 题；
-   - 仓外隐藏断言严格存放在宿主机 `$AR_EVAL_SECRETS_DIR/dev/<task_id>/`。
+2. **P1 · 垂类 1（`split: dev`，16 题：8 Python + 8 Go 开源仓库任务，已落入 `catalog.yaml`）**：
+   - 精选 permissive 许可、可离线 `--network=none`（Python `python3 -m unittest` / Go stdlib `go test -race ./...`）稳定复现的 8 个 Python 仓库与 8 个 Go 仓库，共 16 个互不重叠的 `group_id`（与 `smoke`、`validation`、`sealed_holdout` 严格隔离），每题均锁定 `repo_url`、`base_commit`、`upstream_source_sha256`、`owned_paths` 与 `public_test_cmd`；
+   - 通过 `./bin/ar eval-pack check`（默认校验 `eval_packs/catalog.yaml` 的 `--require-dev-min 15` 与 Group Split 隔离）及仓外 `$AR_EVAL_SECRETS_DIR/dev/<task_id>/` 校验。
 3. **P2 · 垂类 2（`split: validation`，TypeScript Web 微应用 + Playwright E2E）**：
    - 验证垂类 1 非参数经验（AWM/SIM）向跨栈 TS/E2E 任务的正迁移，同样走独立盲审。
 

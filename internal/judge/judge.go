@@ -58,6 +58,7 @@ type Options struct {
 	DockerRunner      sandbox.CommandRunner
 	HiddenTestCmd     []string
 	PythonBin         string
+	GoCacheDir        string
 	Timeout           time.Duration
 	Overwrite         bool
 }
@@ -339,7 +340,7 @@ func evaluateRun(
 	defer os.RemoveAll(tempRoot)
 
 	workRepo := filepath.Join(tempRoot, "checkout")
-	env := strippedEnv(tempRoot)
+	env := strippedEnv(tempRoot, opts.GoCacheDir)
 
 	if code, out, runErr := runSubprocess(ctx, tempRoot, env, timeout,
 		"git", "-c", "core.autocrlf=false", "-c", "core.hooksPath=/dev/null",
@@ -457,14 +458,18 @@ func evaluateRun(
 	}
 }
 
-func strippedEnv(homeDir string) []string {
+func strippedEnv(homeDir, goCacheDir string) []string {
+	goCache := strings.TrimSpace(goCacheDir)
+	if goCache == "" {
+		goCache = filepath.Join(homeDir, "go-build")
+	}
 	env := []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + homeDir,
 		"TMPDIR=" + homeDir,
 		"TEMP=" + homeDir,
 		"TMP=" + homeDir,
-		"GOCACHE=" + filepath.Join(homeDir, "go-build"),
+		"GOCACHE=" + goCache,
 		"GOPATH=" + filepath.Join(homeDir, "gopath"),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=/dev/null",
@@ -794,11 +799,21 @@ func parseCommand(raw any) ([]string, error) {
 }
 
 func resolvePythonToken(cmd []string, pythonBin string) []string {
+	if strings.TrimSpace(pythonBin) == "" {
+		pythonBin = "python3"
+	}
 	out := make([]string, len(cmd))
 	for i, part := range cmd {
-		if part == "{python}" {
+		switch {
+		case part == "{python}":
 			out[i] = pythonBin
-		} else {
+		case i == 0 && part == "python":
+			if _, err := exec.LookPath("python"); err != nil {
+				out[i] = pythonBin
+			} else {
+				out[i] = part
+			}
+		default:
 			out[i] = part
 		}
 	}

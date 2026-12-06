@@ -11,7 +11,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
+	"sync"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
 	"github.com/open-agent-power/auto-research-agentarts/internal/evalpack"
@@ -69,8 +71,8 @@ Usage:
   ar validate --run-dir <path>        Verify the 5 cross-file SHA-256 contract invariants
   ar freeze --recipe <path> --run-dir <dir> [--model <m>] [--router-mode <mode>] [--overwrite]
                                       Deterministically freeze a v0.4 Recipe into resolved_recipe.json
-  ar judge --run-dir <dir> [--secrets-dir <dir>] [--isolation-mode <mode>] [--docker-image-digest <d>] [--overwrite]
-                                      Run isolated blind judge and emit task_trial.json
+  ar judge (--run-dir <dir> | --batch-dir <dir>) [--secrets-dir <dir>] [--isolation-mode <mode>] [--docker-image-digest <d>] [--overwrite]
+                                      Run isolated blind judge and emit task_trial.json (or batch summary)
   ar gate --baseline-dir <dir> --candidate-dir <dir> [--governance eval_packs/governance.yaml] [--batch-id <id>] [--split <split>] [--eval-stats workers/python/eval_stats.py] [--out <path>] [--overwrite]
                                       Evaluate 4D Pareto batch verdict across baseline vs candidate TaskTrials
   ar oks <snapshot|recall|promote> ...
@@ -148,32 +150,145 @@ func runFreeze(args []string) int {
 func runJudge(args []string) int {
 	fsFlags := flag.NewFlagSet("judge", flag.ContinueOnError)
 	runDir := fsFlags.String("run-dir", "", "path to runs/<run_id> artifact directory")
+	batchDir := fsFlags.String("batch-dir", "", "path to batch directory containing slot bundles with task_input.json")
 	secretsDir := fsFlags.String("secrets-dir", "", "off-repo hidden evaluation directory (defaults to AR_EVAL_SECRETS_DIR)")
 	isoMode := fsFlags.String("isolation-mode", judge.IsolationSubprocessWorktree, "isolation tier (subprocess_worktree|rootless_docker)")
 	digest := fsFlags.String("docker-image-digest", "", "pinned container image digest for rootless_docker")
 	pythonBin := fsFlags.String("python", "python3", "python executable path")
+	goCache := fsFlags.String("go-cache", "", "optional shared GOCACHE directory for Go test runs")
+	concurrency := fsFlags.Int("concurrency", defaultJudgeConcurrency(), "worker concurrency for --batch-dir")
 	overwrite := fsFlags.Bool("overwrite", false, "overwrite existing task_trial.json")
 	if err := fsFlags.Parse(args); err != nil {
 		return 2
 	}
-	if *runDir == "" {
-		fmt.Fprintln(os.Stderr, "error: --run-dir is required")
+	if (*runDir == "" && *batchDir == "") || (*runDir != "" && *batchDir != "") {
+		fmt.Fprintln(os.Stderr, "error: exactly one of --run-dir or --batch-dir is required")
 		return 2
 	}
-	trial, err := judge.JudgeRun(context.Background(), *runDir, judge.Options{
+	opts := judge.Options{
 		SecretsDir:        *secretsDir,
 		IsolationMode:     *isoMode,
 		DockerImageDigest: *digest,
 		PythonBin:         *pythonBin,
+		GoCacheDir:        strings.TrimSpace(*goCache),
 		Overwrite:         *overwrite,
-	})
+	}
+	if *runDir != "" {
+		trial, err := judge.JudgeRun(context.Background(), *runDir, opts)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 2
+		}
+		b, _ := json.MarshalIndent(trial, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	}
+
+	runDirs, err := findJudgeRunDirs(*batchDir)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		fmt.Fprintf(os.Stderr, "error scanning batch-dir %s: %v\n", *batchDir, err)
 		return 2
 	}
-	b, _ := json.MarshalIndent(trial, "", "  ")
+	if len(runDirs) == 0 {
+		fmt.Fprintf(os.Stderr, "error: no slot bundles containing task_input.json found under %s\n", *batchDir)
+		return 2
+	}
+	trials := make([]*judge.TaskTrial, len(runDirs))
+	errs := make([]error, len(runDirs))
+	workers := *concurrency
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(runDirs) {
+		workers = len(runDirs)
+	}
+	if workers == 1 {
+		for i, dir := range runDirs {
+			trials[i], errs[i] = judge.JudgeRun(context.Background(), dir, opts)
+		}
+	} else {
+		jobs := make(chan int, len(runDirs))
+		for i := range runDirs {
+			jobs <- i
+		}
+		close(jobs)
+		var wg sync.WaitGroup
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for idx := range jobs {
+					trials[idx], errs[idx] = judge.JudgeRun(context.Background(), runDirs[idx], opts)
+				}
+			}()
+		}
+		wg.Wait()
+	}
+	byStatus := make(map[string]int)
+	for i, trial := range trials {
+		if errs[i] != nil {
+			fmt.Fprintf(os.Stderr, "error judging %s: %v\n", runDirs[i], errs[i])
+			return 2
+		}
+		byStatus[trial.Status]++
+	}
+	out := map[string]any{
+		"batch_dir": *batchDir,
+		"total":     len(trials),
+		"by_status": byStatus,
+		"trials":    trials,
+	}
+	b, _ := json.MarshalIndent(out, "", "  ")
 	fmt.Println(string(b))
 	return 0
+}
+
+func defaultJudgeConcurrency() int {
+	n := runtime.NumCPU()
+	if n > 8 {
+		return 8
+	}
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
+func findJudgeRunDirs(batchDir string) ([]string, error) {
+	absDir, err := filepath.Abs(batchDir)
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	err = filepath.WalkDir(absDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, _ := filepath.Rel(absDir, path)
+		depth := 0
+		if rel != "." {
+			depth = strings.Count(filepath.ToSlash(rel), "/") + 1
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "_scheduler", ".worktrees", ".git":
+				return filepath.SkipDir
+			}
+			if depth >= 3 {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() == "task_input.json" {
+			dirs = append(dirs, filepath.Dir(path))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(dirs)
+	return dirs, nil
 }
 
 func runGate(args []string) int {
@@ -333,14 +448,74 @@ func runEvalPack(args []string) int {
 	case "check":
 		fsFlags := flag.NewFlagSet("eval-pack check", flag.ContinueOnError)
 		catPath := fsFlags.String("catalog", filepath.Join("eval_packs", "catalog.yaml"), "path to catalog.yaml")
+		requireDevMin := fsFlags.Int("require-dev-min", 0, "require Vertical 1 dev split completeness with at least N tasks (0 skips minimum check)")
+		secretsDir := fsFlags.String("secrets-dir", os.Getenv("AR_EVAL_SECRETS_DIR"), "off-repo hidden evaluation directory (defaults to AR_EVAL_SECRETS_DIR)")
+		requireSecrets := fsFlags.Bool("require-secrets", false, "fail if secrets-dir / AR_EVAL_SECRETS_DIR is unset")
+		splitFilter := fsFlags.String("split", "", "optional split filter for --secrets-dir and --repos-dir checks")
+		repoRoot := fsFlags.String("repo-root", ".", "repository root used to reject inside-repo secrets directories")
+		reposDir := fsFlags.String("repos-dir", "", "optional directory containing local task clones (<task_id> or <group_id>) for upstream_source_sha256 verification")
 		if err := fsFlags.Parse(args[1:]); err != nil {
 			return 2
+		}
+		visited := make(map[string]bool)
+		fsFlags.Visit(func(f *flag.Flag) {
+			visited[f.Name] = true
+		})
+		if !visited["require-dev-min"] && filepath.Clean(*catPath) == filepath.Join("eval_packs", "catalog.yaml") {
+			*requireDevMin = 15
 		}
 		specs, err := evalpack.LoadCatalog(*catPath)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			return 1
 		}
+		if *requireDevMin > 0 {
+			if err := evalpack.ValidateVertical1(specs, *requireDevMin); err != nil {
+				fmt.Fprintf(os.Stderr, "error: %v\n", err)
+				return 1
+			}
+		}
+
+		var secReport *evalpack.SecretsReport
+		trimmedSecrets := strings.TrimSpace(*secretsDir)
+		if *requireSecrets && trimmedSecrets == "" {
+			fmt.Fprintln(os.Stderr, "error: --require-secrets set but --secrets-dir / AR_EVAL_SECRETS_DIR is empty")
+			return 1
+		}
+		if trimmedSecrets != "" {
+			secReport, err = evalpack.ValidateSecretsDir(specs, trimmedSecrets, *repoRoot, *splitFilter)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "error: %v\n", err)
+				return 1
+			}
+		}
+
+		reposVerified := 0
+		if trimmedRepos := strings.TrimSpace(*reposDir); trimmedRepos != "" {
+			targetSpecs := specs
+			if *splitFilter != "" {
+				targetSpecs, err = evalpack.FilterBySplit(specs, *splitFilter)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "error: %v\n", err)
+					return 2
+				}
+			}
+			for _, s := range targetSpecs {
+				if s.UpstreamSourceSHA256 == "" {
+					continue
+				}
+				candidateRepo := filepath.Join(trimmedRepos, s.TaskID)
+				if st, statErr := os.Stat(candidateRepo); statErr != nil || !st.IsDir() {
+					candidateRepo = filepath.Join(trimmedRepos, s.GroupID)
+				}
+				if err := evalpack.VerifyTaskSource(s, candidateRepo); err != nil {
+					fmt.Fprintf(os.Stderr, "error: %v\n", err)
+					return 1
+				}
+				reposVerified++
+			}
+		}
+
 		bySplit := make(map[string]int)
 		groups := make(map[string]bool)
 		for _, s := range specs {
@@ -353,6 +528,12 @@ func runEvalPack(args []string) int {
 			"total_tasks": len(specs),
 			"group_count": len(groups),
 			"by_split":    bySplit,
+		}
+		if secReport != nil {
+			out["secrets_report"] = secReport
+		}
+		if strings.TrimSpace(*reposDir) != "" {
+			out["repos_verified"] = reposVerified
 		}
 		b, _ := json.MarshalIndent(out, "", "  ")
 		fmt.Println(string(b))

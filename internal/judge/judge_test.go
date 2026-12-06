@@ -342,3 +342,36 @@ func TestJudgeTier2DockerIsolationPassed(t *testing.T) {
 		}
 	}
 }
+
+func TestResolvePythonTokenFallback(t *testing.T) {
+	// 1. {python} always resolves to pythonBin.
+	gotToken := resolvePythonToken([]string{"{python}", "-m", "unittest"}, "/usr/bin/python3")
+	if gotToken[0] != "/usr/bin/python3" || gotToken[1] != "-m" || gotToken[2] != "unittest" {
+		t.Fatalf("unexpected {python} resolution: %v", gotToken)
+	}
+
+	// 2. When "python" is absent from PATH, cmd[0] == "python" falls back to pythonBin.
+	emptyBinDir := t.TempDir()
+	t.Setenv("PATH", emptyBinDir)
+	gotFallback := resolvePythonToken([]string{"python", "-m", "unittest"}, "python3")
+	if gotFallback[0] != "python3" {
+		t.Fatalf("expected fallback to python3 when python missing from PATH, got %v", gotFallback)
+	}
+
+	// 3. When "python" exists in PATH, cmd[0] == "python" is preserved.
+	fakePy := filepath.Join(emptyBinDir, "python")
+	if err := os.WriteFile(fakePy, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gotPresent := resolvePythonToken([]string{"python", "-m", "unittest"}, "python3")
+	if gotPresent[0] != "python" {
+		t.Fatalf("expected python preserved when present in PATH, got %v", gotPresent)
+	}
+
+	// 4. Non-initial "python" argument is not rewritten.
+	t.Setenv("PATH", t.TempDir())
+	gotArg := resolvePythonToken([]string{"env", "python"}, "python3")
+	if gotArg[0] != "env" || gotArg[1] != "python" {
+		t.Fatalf("expected non-cmd[0] python untouched, got %v", gotArg)
+	}
+}

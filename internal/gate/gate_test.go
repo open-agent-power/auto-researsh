@@ -2,7 +2,9 @@ package gate
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -176,5 +178,115 @@ func TestVerdictRollbackVetosAndInconclusiveGuards(t *testing.T) {
 	}
 	if vInfra.Verdict != VerdictInconclusive || !strings.Contains(vInfra.VerdictReason, "infra_error_rate") {
 		t.Fatalf("expected infra invalidation inconclusive, got %s (%s)", vInfra.Verdict, vInfra.VerdictReason)
+	}
+}
+
+func TestLoadTrialsFromDirNestedAndIgnoresSiblings(t *testing.T) {
+	batchDir := t.TempDir()
+	slotDir := filepath.Join(batchDir, "R-SWE-02-v1.0.0", "task_01__R-SWE-02-v1.0.0__r0")
+	if err := os.MkdirAll(slotDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write valid task_trial.json at depth 3.
+	trial := judge.TaskTrial{
+		SchemaVersion:         judge.SchemaVersionTaskTrial,
+		TrialID:               "trial-task_01__R-SWE-02-v1.0.0__r0",
+		RunID:                 "task_01__R-SWE-02-v1.0.0__r0",
+		TaskID:                "task_01",
+		DatasetSplit:          "dev",
+		RecipeID:              "R-SWE-02",
+		RecipeContentSHA256:   strings.Repeat("a", 64),
+		Status:                judge.StatusPassed,
+		IsolationMode:         judge.IsolationSubprocessWorktree,
+		PatchApplied:          true,
+		TargetTestsPassed:     true,
+		RegressionTestsPassed: true,
+	}
+	tb, _ := json.Marshal(trial)
+	if err := os.WriteFile(filepath.Join(slotDir, "task_trial.json"), tb, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write sibling JSON files that must be ignored even if incompatible or malformed for TaskTrial.
+	for _, sibling := range []string{"task_input.json", "resolved_recipe.json", "swe_search_summary.json"} {
+		if err := os.WriteFile(filepath.Join(slotDir, sibling), []byte(`{"status":12345,"schema_version":"other"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(batchDir, "batch_summary.json"), []byte(`{"not":"a trial"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Write decoy task_trial.json inside _scheduler, .worktrees, and .git (all must be skipped).
+	for _, skipDir := range []string{"_scheduler", ".worktrees", ".git"} {
+		d := filepath.Join(batchDir, skipDir, "nested")
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "task_trial.json"), tb, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Scan from batchDir (depth 3 to task_trial.json).
+	trials, err := LoadTrialsFromDir(batchDir)
+	if err != nil {
+		t.Fatalf("LoadTrialsFromDir(batchDir) failed: %v", err)
+	}
+	if len(trials) != 1 || trials[0].RunID != trial.RunID {
+		t.Fatalf("expected exactly 1 trial, got %+v", trials)
+	}
+
+	// Scan from config dir (depth 2 to task_trial.json).
+	cfgTrials, err := LoadTrialsFromDir(filepath.Join(batchDir, "R-SWE-02-v1.0.0"))
+	if err != nil {
+		t.Fatalf("LoadTrialsFromDir(configDir) failed: %v", err)
+	}
+	if len(cfgTrials) != 1 {
+		t.Fatalf("expected 1 trial from config dir, got %d", len(cfgTrials))
+	}
+}
+
+func TestEvaluateRejectsSplitMismatch(t *testing.T) {
+	govPath := filepath.Join("..", "..", "eval_packs", "governance.yaml")
+	gov, sha, err := LoadGovernance(govPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := syntheticBatch(2, 1, 1, 0, 0, 0.10)
+	cand := syntheticBatch(2, 1, 2, 0, 0, 0.10)
+	cand[0].DatasetSplit = "smoke"
+
+	_, err = Evaluate(context.Background(), EvaluateRequest{
+		BatchID:                "b-split-mismatch",
+		DatasetSplit:           "dev",
+		BaselineBatchID:        "base",
+		CandidateBatchID:       "cand",
+		Governance:             gov,
+		GovernancePolicySHA256: sha,
+		BaselineTrials:         base,
+		CandidateTrials:        cand,
+	})
+	if err == nil || !strings.Contains(err.Error(), "dataset_split") {
+		t.Fatalf("expected dataset_split mismatch error, got %v", err)
+	}
+
+	baseMismatch := syntheticBatch(2, 1, 1, 0, 0, 0.10)
+	baseMismatch[1].DatasetSplit = "validation"
+	candDev := syntheticBatch(2, 1, 2, 0, 0, 0.10)
+	_, err = Evaluate(context.Background(), EvaluateRequest{
+		BatchID:                "b-base-split-mismatch",
+		DatasetSplit:           "dev",
+		BaselineBatchID:        "base",
+		CandidateBatchID:       "cand",
+		Governance:             gov,
+		GovernancePolicySHA256: sha,
+		BaselineTrials:         baseMismatch,
+		CandidateTrials:        candDev,
+	})
+	if err == nil || !strings.Contains(err.Error(), "dataset_split") {
+		t.Fatalf("expected baseline dataset_split mismatch error, got %v", err)
 	}
 }

@@ -195,7 +195,9 @@ func stripYAMLComment(line string) string {
 	return line
 }
 
-// LoadTrialsFromDir scans a batch directory for `task_trial.json` files (depth <= 2).
+// LoadTrialsFromDir scans a batch directory for `task_trial.json` files (depth <= 3),
+// skipping internal work directories (`_scheduler`, `.worktrees`, `.git`) and ignoring
+// sibling non-trial JSON files (`task_input.json`, `resolved_recipe.json`, `batch_summary.json`, etc.).
 func LoadTrialsFromDir(dir string) ([]judge.TaskTrial, error) {
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
@@ -212,12 +214,16 @@ func LoadTrialsFromDir(dir string) ([]judge.TaskTrial, error) {
 			depth = strings.Count(filepath.ToSlash(rel), "/") + 1
 		}
 		if d.IsDir() {
-			if depth >= 2 {
+			switch d.Name() {
+			case "_scheduler", ".worktrees", ".git":
+				return filepath.SkipDir
+			}
+			if depth >= 3 {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !strings.HasSuffix(d.Name(), ".json") {
+		if d.Name() != "task_trial.json" {
 			return nil
 		}
 		raw, err := os.ReadFile(path)
@@ -393,6 +399,20 @@ func Evaluate(ctx context.Context, req EvaluateRequest) (*BatchVerdict, error) {
 	}
 	if req.BatchID == "" || req.BaselineBatchID == "" || req.CandidateBatchID == "" {
 		return nil, fmt.Errorf("batch_id, baseline_batch_id, and candidate_batch_id are required")
+	}
+	if req.DatasetSplit != "" {
+		for _, tr := range req.BaselineTrials {
+			if tr.DatasetSplit != "" && tr.DatasetSplit != req.DatasetSplit {
+				return nil, fmt.Errorf("baseline trial %q (task %q) has dataset_split %q, expected %q",
+					tr.RunID, tr.TaskID, tr.DatasetSplit, req.DatasetSplit)
+			}
+		}
+		for _, tr := range req.CandidateTrials {
+			if tr.DatasetSplit != "" && tr.DatasetSplit != req.DatasetSplit {
+				return nil, fmt.Errorf("candidate trial %q (task %q) has dataset_split %q, expected %q",
+					tr.RunID, tr.TaskID, tr.DatasetSplit, req.DatasetSplit)
+			}
+		}
 	}
 	if req.DatasetSplit == "" {
 		req.DatasetSplit = "dev"

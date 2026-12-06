@@ -29,3 +29,196 @@ tasks:
     base_commit: 2222222222222222222222222222222222222222
     public_test_cmd: node --test
     owned_paths: [src/semver.mjs]
+
+  # Vertical 1 (dev split): 8 Python + 8 Go permissive-licensed OSS repositories (strict Group Split).
+  - task_id: py_colorama_ansitowin32_stream
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: tartley_colorama
+    repo_url: https://github.com/tartley/colorama.git
+    base_commit: 841634ed2a0da5d5ac2d867db533da8131266cb2
+    upstream_version: 0.4.7dev1
+    upstream_source_sha256: 176df686c955fcbe6427127712dc612cf12984eb23f38916c17db24a0cf41f05
+    owned_paths: [colorama/ansitowin32.py]
+    public_test_cmd: [python3, -m, unittest, discover, -s, colorama/tests, -t, ., -p, "*_test.py", -q]
+
+  - task_id: py_bottle_router_build
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: bottlepy_bottle
+    repo_url: https://github.com/bottlepy/bottle.git
+    base_commit: 4bf4816ab20852a333c72a535b8b8579b4043522
+    upstream_version: 0.14-dev
+    upstream_source_sha256: 5acef30e134a2df01e97407db24e435ec15479576215e69c60a28bec104e39cf
+    owned_paths: [bottle.py]
+    public_test_cmd: [python3, -m, unittest, test.test_config, test.test_fileupload, test.test_mdict, test.test_multipart, test.test_resources, test.test_route, test.test_stpl, test.test_wsgi, -q]
+
+  - task_id: py_ptyprocess_spawn_env
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: pexpect_ptyprocess
+    repo_url: https://github.com/pexpect/ptyprocess.git
+    base_commit: 12d3221806c0a7cf114b894101814b1f9e338ed4
+    upstream_version: 0.7.0
+    upstream_source_sha256: a863de876408118cb4d9ae2bc9f3b14f30b16d9eb010abb71d44d7fd7d610dfc
+    owned_paths: [ptyprocess/ptyprocess.py]
+    public_test_cmd: [python3, -m, unittest, discover, -q]
+
+  - task_id: py_configargparse_ini_split
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: bw2_configargparse
+    repo_url: https://github.com/bw2/ConfigArgParse.git
+    base_commit: 705e727b8e95e7e97e358dcee72b38ef919b60a0
+    upstream_version: v1.10.2
+    upstream_source_sha256: 8411cd89ef1e2def88958a4bda38b36f20b31fa2d680b4db11cdfaf9af1746cf
+    owned_paths: [configargparse.py]
+    public_test_cmd: [python3, -m, unittest, discover, -q]
+
+  - task_id: py_pycparser_c_lexer_escape
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: eliben_pycparser
+    repo_url: https://github.com/eliben/pycparser.git
+    base_commit: 129d32ef805d715d90a3b2035b13168c17ca63d2
+    upstream_version: release_v2.22
+    upstream_source_sha256: c7e8310e7c899e724061fb9379dbe3774c828eb7e7192271928f412fff75b93a
+    owned_paths: [pycparser/c_lexer.py]
+    public_test_cmd: [python3, -m, unittest, discover, -s, tests, -q]
+
+  - task_id: py_schedule_job_interval
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: dbader_schedule
+    repo_url: https://github.com/dbader/schedule.git
+    base_commit: 82a43db1b938d8fdf60103bd41f329e06c8d3651
+    upstream_version: 1.2.2
+    upstream_source_sha256: d91c5cbc7eda4ccdfc4cc3365ea20d327db9527bedda7437d8cf6ebb5ff5dfb8
+    owned_paths: [schedule/__init__.py]
+    public_test_cmd: [python3, -m, unittest, discover, -q]
+
+  - task_id: py_jmespath_parser_slice
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: jmespath_jmespath_py
+    repo_url: https://github.com/jmespath/jmespath.py.git
+    base_commit: 2812594e69d43098ef60f81f4efc404c071b0418
+    upstream_version: 1.1.0
+    upstream_source_sha256: 9d896d08f94ec6127424ea7f77fe50b0b8a1b562a9be77e1003ad7ed5f366695
+    owned_paths: [jmespath/parser.py]
+    public_test_cmd: [python3, -m, unittest, tests.test_lexer, tests.test_parser, tests.test_search, tests.test_functions, -q]
+
+  - task_id: py_retrying_stop_delay
+    domain: software-engineering
+    language: python
+    split: dev
+    group_id: rholder_retrying
+    repo_url: https://github.com/rholder/retrying.git
+    base_commit: 1d5699348d707e377aad7488da6a8a1b48a65933
+    upstream_version: 1.3.4-dev
+    upstream_source_sha256: c90432b34b4ee301787e7c2c8066f208b6e784c1f18307484f39dce17eb40dc0
+    owned_paths: [retrying.py]
+    public_test_cmd: [python3, -m, unittest, test_retrying, -q]
+
+  - task_id: go_pflag_slice_default
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: spf13_pflag
+    repo_url: https://github.com/spf13/pflag.git
+    base_commit: 45c23e5380f6004325d018c001c548012bec00aa
+    upstream_version: v1.1.0-dev
+    upstream_source_sha256: 4d14bebf10e1f18f873becb4241d7936c71f5a96dae41634afb6d1a6a1ed100a
+    owned_paths: [flag.go]
+    public_test_cmd: [go, test, -race, ./...]
+
+  - task_id: go_uuid_v7_monotonic
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: google_uuid
+    repo_url: https://github.com/google/uuid.git
+    base_commit: 2d3c2a9cc518326daf99a383f07c4d3c44317e4d
+    upstream_version: v1.6.0-dev
+    upstream_source_sha256: fe069a9175b9625fd4577e8b3f78ecdc66e1781af537e558bd6e326d4e546aa7
+    owned_paths: [uuid.go]
+    public_test_cmd: [go, test, -race, ./...]
+
+  - task_id: go_jwt_claims_exp_leeway
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: golang_jwt
+    repo_url: https://github.com/golang-jwt/jwt.git
+    base_commit: fbcecfe98dc2c57aade2cf21eea0ff1e757ae201
+    upstream_version: v5.4.0-dev
+    upstream_source_sha256: 1989f6509f21576bcac586f77f81e1eede2133167cd5e63aa939aafd15670f67
+    owned_paths: [claims.go]
+    public_test_cmd: [go, test, -race, ./...]
+
+  - task_id: go_mux_regexp_host_route
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: gorilla_mux
+    repo_url: https://github.com/gorilla/mux.git
+    base_commit: db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265
+    upstream_version: v1.8.1-dev
+    upstream_source_sha256: ca59dc386787c4ef82a46a44fcb9c38036bcc9320470cc10415f5122a41603e2
+    owned_paths: [regexp.go]
+    public_test_cmd: [go, test, -race, ./...]
+
+  - task_id: go_cors_origin_wildcard
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: rs_cors
+    repo_url: https://github.com/rs/cors.git
+    base_commit: ae205904e3ce1c8fc79300faf9c92b85c84fedbf
+    upstream_version: v1.11.1-dev
+    upstream_source_sha256: 14c18f80692f33ee68252984b613e25abd9923dbb9f4d1933cdfcf6d6ac66114
+    owned_paths: [cors.go]
+    public_test_cmd: [go, test, -race, ./...]
+
+  - task_id: go_httprouter_tree_lookup
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: julienschmidt_httprouter
+    repo_url: https://github.com/julienschmidt/httprouter.git
+    base_commit: 484018016424d215c0b87c42f4c9b57d980fbd00
+    upstream_version: v1.3.0-dev
+    upstream_source_sha256: 56f45b8d319fd5ac92d869a5c779f6ebb0abc4eb5a730e4b5a043a3f9fd4ff03
+    owned_paths: [tree.go]
+    public_test_cmd: [go, test, -race, ./...]
+
+  - task_id: go_gods_arraylist_bounds
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: emirpasic_gods
+    repo_url: https://github.com/emirpasic/gods.git
+    base_commit: 1d83d5ae39fbb0de45a60365791ff1c8b9bae953
+    upstream_version: v2.0.0-alpha-dev
+    upstream_source_sha256: cec4eeb06fe42239b3ef3ab3bd3a7acf8a1c3096ba7c023848f97985f02544f5
+    owned_paths: [lists/arraylist/arraylist.go]
+    public_test_cmd: [go, test, -race, ./...]
+
+  - task_id: go_mapstructure_decode_hook
+    domain: software-engineering
+    language: go
+    split: dev
+    group_id: mitchellh_mapstructure
+    repo_url: https://github.com/mitchellh/mapstructure.git
+    base_commit: 8508981c8b6c964e6986dd8aa85490e70ce3c2e2
+    upstream_version: v1.5.0-dev
+    upstream_source_sha256: 8d62a5674d5fe6cf11ef8b2a9b81f3194a816c5d19e6fa6665974fe5b7e775a6
+    owned_paths: [mapstructure.go]
+    public_test_cmd: [go, test, -race, ./...]
