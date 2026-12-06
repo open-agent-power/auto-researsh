@@ -3,7 +3,7 @@
 > **文档状态**：`Active Architecture v1.4`（2026-12-06 对齐定版）。明确区分 **已落地封板的 Go 底盘**、**R1 已落地的 `internal/domain/` 插件骨架** 与 **接下来持续打穿的新增量（`Next / Proposed`）**，不再继续叠厚底层工具。
 >
 > **唯一代码主仓**：`https://github.com/open-agent-power/auto-researsh.git` · 活跃分支：`main`  
-> **核心原则**：[核心原则与双轨松紧机制（v1.1）](principles.md)  
+> **核心原则**：[核心原则、双轨松紧与解耦红线（v1.2）](principles.md)  
 > **配套分工与滚动主线**：[分工、主线任务与滚动推进（v1.4）](execution-and-division.md)  
 > **参考仓与依据清单**：[开源复用、本地参考仓与论文清单（v1.1）](reuse-catalog.md)
 

@@ -1,4 +1,4 @@
-# Auto Research 核心原则与双轨松紧机制（v1.1）
+# Auto Research 核心原则、双轨松紧与解耦红线（v1.2）
 
 > 写这份文档只为一件事：**既不被死板流程拖死进度，也不因为随手乱试陷入“颅内高潮 / 假提效”——并确保团队始终围绕“把人类模糊想法变成真实可用软件、沉淀可复利配方资产”前进。**
 
@@ -7,7 +7,7 @@
 ## 一、三大产品锚点（一切取舍的原点）
 
 1. **使用感与真实有效第一**：不仅代码补丁能过测试，更重要的是接得住人类一开始说不清的模糊意图，用最少反例和返工做出真正好用、符合预期的软件。只要超过三成失败卡在工具难用或需求跑偏，立刻停掉新花样，先修体验与对齐机制。
-2. **极致做减法与底盘封板**：用最少、最轻的架构达成效果。**现有 13 个 Go 核心包正式封板为领域无关底盘（Chassis），不再继续堆厚底层工具**；后续只围绕核心闭环增量构建轻量可插拔模块：
+2. **极致做减法与底盘封板**：用最少、最轻的架构达成效果。**现有 14 个 Go 核心包正式封板为领域无关底盘（Chassis），不再继续堆厚底层工具**；后续只围绕核心闭环增量构建轻量可插拔模块：
    - 纯 Go 内环 `agentloop` 消灭 Go ↔ Python 跨进程胶水；
    - 无状态 CLI（`go vet` / `pyright --outputjson` / `tsc --noEmit`）替代常驻 LSP（LSP 入 P2）；
    - 标准强化 Docker（`--network=none --read-only --user`，共享 **3 个基础底座镜像**：Python / Go / Node+Playwright）替代早期 gVisor（gVisor 入 P2）；
@@ -54,3 +54,23 @@
    - `docs/core/` 永远只保留核心导航与 4–5 份高信噪比文档；
    - `docs/experiments/` 中被新基线替代或证伪的记录，当天 `git mv` 移入 `docs/archive/experiments/`；
    - `kb/oks/wiki/` 卡片须标注适用模型档位（`model_tier`），一旦模型换代或发现卡片互掐/拖后腿，及时标记 `deprecated` 并移出活跃召回池。
+
+---
+
+## 四、极简解耦与防腐化红线（4 条硬约束）
+
+除上述产品原则外，只额外守住这 **4 条低耦合硬线**（能用脚本自动检查的不靠口头喊，其余一律放手快跑）：
+
+1. **4 层单向依赖矩阵（`ar check-boundaries` 长期看门）**：
+   - **底层契约零反向依赖**：`internal/contracts` 与 `internal/domain` 仅依赖 Go 标准库（及单向基础定义），**严禁** import 任何实现包（`agentloop` / `aci` / `scheduler` / `sandbox` / `judge` / `gate` / `store`）；
+   - **执行侧隔离评测侧**：`agentloop` / `aci` / `stopgates` / `scheduler` **严禁** import `judge` / `gate` / `evalpack`；
+   - **考场侧不调选手代码**：`judge` / `gate` / `evalpack` **严禁** import `agentloop` / `aci` / `scheduler`，只通过 `runs/` 工件与契约数据交互；
+   - **调度/内环只认 `domain.DomainPack` 接口**：禁止在内核写死 `domain.SWEPack` 具体类型，具体插件只在 `cmd/` 入口装配注入。
+2. **跨语言契约遵循「Additive-Only（只增不破坏）」**：
+   - `contracts/*.schema.json` 与 `runs/<run_id>/` 工件做小迭代时**只允许追加可选字段**（如 `fallback_triggered`、`failure_category`），读写双方对缺失字段必须有安全默认值，禁止原地改名或删旧字段；只有破坏性改版时才联合升级 `schema_version`。
+3. **`internal/*` 禁全局可变状态与散读环境变量**：
+   - 严禁包内 `var globalClient / defaultCfg`（避免多 Worktree 并发竞态与测试污染）；
+   - 环境变量与 CLI 参数只在 `cmd/` 入口读取并组装注入；所有外部 I/O（LLM、Docker、FS、模拟用户）必须经由接口（`WorkspaceExecutor`、`UserSimulator` 等）并显式透传 `context.Context`。
+4. **`cmd/` 极薄 + 禁跨线“顺手重构”**：
+   - `cmd/ar` / `cmd/ar-solve` 只负责参数解析与装配，不写业务逻辑，降低 A/B 线争抢 `main.go` 的概率；
+   - 不顺手改或批量格式化对方职责目录代码；修改跨线契约先更新 `internal/contracts` / `internal/domain` 并附带兼容单测。

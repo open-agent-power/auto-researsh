@@ -1,6 +1,6 @@
 # Auto Research 任务主线、A/B 分工与工程指南（v1.4）
 
-> **文档状态**：`Active Plan v1.4`（2026-12-06 对齐定版）。配合 [核心原则（v1.1）](principles.md)、[系统架构总览（v1.4）](architecture.md) 与 [开源复用与参考仓清单（v1.1）](reuse-catalog.md) 使用。
+> **文档状态**：`Active Plan v1.4`（2026-12-06 对齐定版）。配合 [核心原则（v1.2）](principles.md)、[系统架构总览（v1.4）](architecture.md) 与 [开源复用与参考仓清单（v1.1）](reuse-catalog.md) 使用。
 >
 > **总主线一句话**：**现有 Go 通用底盘已经落地封板；从现在起不再堆底座工具，按“动态任务滚动队列（`R1 → R2 → R3 → R4 → R5`）”推进——做完一轮实证达标后自动解锁下一轮，把 SWE 闭环打穿并持续沉淀「配方（Recipe）+ OKS」核心资产。**
 >
