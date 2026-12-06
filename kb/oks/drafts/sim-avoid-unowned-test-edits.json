@@ -1,0 +1,29 @@
+{
+  "applicability_scope": {
+    "cross_language": true,
+    "domain": "software-engineering",
+    "stages": [
+      "build",
+      "verify_repair"
+    ]
+  },
+  "candidate_id": "sim-avoid-unowned-test-edits",
+  "draft_path": "drafts/sim-avoid-unowned-test-edits.json",
+  "evidence_run_ids": [
+    "cand-go_bounded_queue_race_edge",
+    "cand-js_semver_range_matcher",
+    "cand-more_itertools_exactly_n_negative",
+    "repomap-more_itertools",
+    "swesearch-js_semver"
+  ],
+  "failure_pattern": "Agent attempted apply_edit on read-only test or harness files outside owned_paths across multi-language runs, triggering SG2_OWNED_PATHS_ONLY blocks.",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "SIM Anti-Pattern: Never call apply_edit on paths marked [READONLY] or outside owned_paths. Verify edge cases via public_test_cmd or allowlisted run_shell one-liners, then call finish_task.",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "sim",
+    "owned_paths",
+    "tool_ergonomics"
+  ]
+}

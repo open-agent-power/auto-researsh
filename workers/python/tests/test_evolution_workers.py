@@ -96,6 +96,93 @@ def test_reflect_gepa_sim_scrubs_paths_and_emits_schema_valid_drafts(tmp_path: p
     assert "test_alpha.py" not in unowned_card["proposed_anti_pattern"]
 
 
+def test_expel_paired_contrast_awm_sequence_and_wiki_reconciliation(tmp_path: pathlib.Path) -> None:
+    runs_root = tmp_path / "runs"
+    # Fast clean run on task_gamma (4 steps, 1 green test -> finish)
+    _make_mock_run(
+        runs_root,
+        "run-gamma-fast",
+        "task_gamma",
+        "passed",
+        [
+            {"type": "model_reply", "payload": {"cost_usd": 0.001}},
+            {"type": "aci_read_file", "payload": {"path": "pkg/x.py"}},
+            {"type": "model_reply", "payload": {"cost_usd": 0.001}},
+            {"type": "aci_apply_edit", "payload": {"path": "pkg/x.py", "diagnostic_count": 0}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+        ],
+    )
+    # Slow redundant-shell + edit-miss run on same task_gamma (ExpeL paired contrast!)
+    _make_mock_run(
+        runs_root,
+        "run-gamma-churn",
+        "task_gamma",
+        "passed",
+        [
+            *[{"type": "model_reply", "payload": {"cost_usd": 0.001}} for _ in range(9)],
+            {"type": "aci_edit_failed", "payload": {"path": "pkg/x.py", "reason": "target_not_found"}},
+            {"type": "aci_apply_edit", "payload": {"path": "pkg/x.py", "diagnostic_count": 0}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+        ],
+    )
+    # Second task with redundant green shells so overfit_check_passed becomes True
+    _make_mock_run(
+        runs_root,
+        "run-delta-churn",
+        "task_delta",
+        "passed",
+        [
+            *[{"type": "model_reply", "payload": {"cost_usd": 0.001}} for _ in range(6)],
+            {"type": "aci_apply_edit", "payload": {"path": "pkg/x.py", "diagnostic_count": 0}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+            {"type": "aci_run_shell", "payload": {"exit_code": 0, "timed_out": False}},
+        ],
+    )
+
+    # Seed an existing wiki card matching `sim-copy-exact-window-without-gutter` to verify ExpeL AGREE dedup.
+    wiki_dir = tmp_path / "wiki"
+    wiki_dir.mkdir(parents=True)
+    (wiki_dir / "sim-copy-exact-window-without-gutter.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "auto-research.oks-candidate/v0.4",
+                "candidate_id": "sim-copy-exact-window-without-gutter",
+                "draft_path": "drafts/sim-copy-exact-window-without-gutter.json",
+                "failure_pattern": "Agent failed apply_edit due to target_not_found.",
+                "evidence_run_ids": ["seed-1"],
+                "proposed_anti_pattern": "Copy exact multi-line anchors.",
+                "overfit_check_passed": True,
+                "reviewer_signoff": "human",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summaries = [analyze_single_run(rd) for rd in discover_run_dirs(runs_root)]
+    fast_summary = next(s for s in summaries if s["run_id"] == "run-gamma-fast")
+    assert fast_summary["awm_action_sequence"] == [
+        "read_file(<owned_file>)",
+        "apply_edit(<owned_file>)",
+        "run_shell(<public_test_cmd>:pass)",
+    ]
+
+    report = distill_oks_and_recipe_mutations(summaries, wiki_dir=wiki_dir)
+    assert len(report["expel_paired_contrasts"]) == 1
+    assert report["expel_paired_contrasts"][0]["winner_run_id"] == "run-gamma-fast"
+    assert report["expel_paired_contrasts"][0]["turn_saving"] == 7
+
+    # Existing wiki card reconciled via AGREE instead of duplicated into drafts!
+    assert any(r["candidate_id"] == "sim-copy-exact-window-without-gutter" and r["op"] == "AGREE" for r in report["expel_wiki_reconciliation"])
+    emitted_ids = {c["candidate_id"] for c in report["oks_draft_candidates"]}
+    assert "sim-copy-exact-window-without-gutter" not in emitted_ids
+    assert "expel-stop-after-first-green-test" in emitted_ids
+    assert any(p["pareto_optimal"] for p in report["gepa_pareto_candidates"])
+
+
 def test_train_rft_lora_curates_only_clean_passed_and_enforces_100_gate(tmp_path: pathlib.Path) -> None:
     runs_root = tmp_path / "runs"
     # 1. Clean passed run -> accepted

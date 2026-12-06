@@ -1,0 +1,24 @@
+{
+  "applicability_scope": {
+    "cross_language": true,
+    "domain": "software-engineering",
+    "stages": [
+      "plan"
+    ]
+  },
+  "candidate_id": "awm-repomap-first-navigation",
+  "draft_path": "drafts/awm-repomap-first-navigation.json",
+  "evidence_run_ids": [
+    "cand-more_itertools_exactly_n_negative"
+  ],
+  "failure_pattern": "Agent spent multiple turns issuing wildcard or repetitive search_code regexes to discover repository layout.",
+  "overfit_check_passed": false,
+  "proposed_anti_pattern": "AWM Sub-Workflow: Inspect FROZEN_TASK_CONTEXT.repo_map_summary on Turn 1 to locate [OWNED] files and 1-indexed symbol lines directly, reserving search_code for targeted cross-file references.",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "awm",
+    "repo_map",
+    "step_efficiency"
+  ]
+}

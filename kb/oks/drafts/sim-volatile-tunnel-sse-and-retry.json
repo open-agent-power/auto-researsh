@@ -1,0 +1,25 @@
+{
+  "applicability_scope": {
+    "cross_language": true,
+    "domain": "software-engineering",
+    "stages": [
+      "plan",
+      "build"
+    ]
+  },
+  "candidate_id": "sim-volatile-tunnel-sse-and-retry",
+  "draft_path": "drafts/sim-volatile-tunnel-sse-and-retry.json",
+  "evidence_run_ids": [
+    "repomap-more_itertools-v2"
+  ],
+  "failure_pattern": "Long non-streaming turns or transient tunnel spikes triggered endpoint_call_failed and froze UNKNOWN_PENDING budget.",
+  "overfit_check_passed": false,
+  "proposed_anti_pattern": "SIM Operational Rule: Enable SSE streaming (`--stream`) and bounded 502/503/504 backoff on volatile Colab vLLM tunnels while keeping Gemini failover configured.",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "sim",
+    "vllm",
+    "resilience"
+  ]
+}
