@@ -6,7 +6,7 @@
 | :--- | :--- | :--- |
 | Go `-race` 全测超 10 分钟 / `ar judge` 批量判卷过慢 | [go-race-and-batch-judge.md](go-race-and-batch-judge.md) | 批量 Go `-race` 判卷传 `--go-cache` 复用编译缓存；同机多代理禁止并行跑全量 `go test -race` |
 | 主线分支提升、老分支降级与仓库瘦身 | [git-branch-hygiene.md](git-branch-hygiene.md) | 升级主线时将原 `main`/参考分支降级为 `legacy/*`（配 `archive/*` tag），确认清单后再删无用分支 |
-| Colab/vLLM 隧道探活、Qwen 工具解析、Drive 同步与 Node 24 | [runtime-and-llm-endpoints.md](runtime-and-llm-endpoints.md) | 跑前 `Bearer` 探 `/v1/models`；兼容非 hermes JSON 输出；Drive 走云端会话；Node 24 不传目录给 `node --test` |
+| Colab/vLLM 隧道探活、Qwen 工具解析、Drive 同步、Node 24 与 Rootless Docker | [runtime-and-llm-endpoints.md](runtime-and-llm-endpoints.md) | 跑前 `Bearer` 探 `/v1/models`；Drive 走云端会话；Node 24 不传目录给 `node --test`；Rootless Docker 构建显式传 `--network=host` 代理并注意 `65532` subuid 缓存权限 |
 
 ## 录入纪律
 
