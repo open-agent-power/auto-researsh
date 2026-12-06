@@ -1,4 +1,16 @@
 {
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "candidate_id": "awm-four-step-surgical-repair",
+  "draft_path": "drafts/awm-four-step-surgical-repair.json",
+  "failure_pattern": "Multi-language defects solved cleanly in <=10 steps with zero regressions or repair churn.",
+  "evidence_run_ids": [
+    "cand-go_bounded_queue_race_edge",
+    "cand-js_semver_range_matcher",
+    "cp0-gemini-20261204-03",
+    "swesearch-js_semver"
+  ],
+  "proposed_anti_pattern": "AWM Template: (1) Read [OWNED] target window in plan stage -> (2) Apply minimal invariant-preserving edit and inspect post-edit snippet + stateless CLI diagnostics -> (3) Run public_test_cmd once -> (4) Call finish_task immediately upon exit_code=0.",
+  "overfit_check_passed": true,
   "applicability_scope": {
     "cross_language": true,
     "domain": "software-engineering",
@@ -8,19 +20,7 @@
       "verify_repair"
     ]
   },
-  "candidate_id": "awm-four-step-surgical-repair",
-  "draft_path": "drafts/awm-four-step-surgical-repair.json",
-  "evidence_run_ids": [
-    "cand-go_bounded_queue_race_edge",
-    "cand-js_semver_range_matcher",
-    "cp0-gemini-20261204-03",
-    "swesearch-js_semver"
-  ],
-  "failure_pattern": "Multi-language defects solved cleanly in <=10 steps with zero regressions or repair churn.",
-  "overfit_check_passed": true,
-  "proposed_anti_pattern": "AWM Template: (1) Read [OWNED] target window in plan stage -> (2) Apply minimal invariant-preserving edit and inspect post-edit snippet + stateless CLI diagnostics -> (3) Run public_test_cmd once -> (4) Call finish_task immediately upon exit_code=0.",
-  "reviewer_signoff": null,
-  "schema_version": "auto-research.oks-candidate/v0.4",
+  "reviewer_signoff": "feng",
   "tags": [
     "awm",
     "positive_workflow",

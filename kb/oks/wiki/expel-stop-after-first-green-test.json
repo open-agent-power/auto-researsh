@@ -1,4 +1,16 @@
 {
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "candidate_id": "expel-stop-after-first-green-test",
+  "draft_path": "drafts/expel-stop-after-first-green-test.json",
+  "failure_pattern": "Paired trajectory contrast showed agent re-running green run_shell commands multiple times after a valid owned_paths edit, inflating turns and token spend up to 3x.",
+  "evidence_run_ids": [
+    "cand-go_bounded_queue_race_edge",
+    "cand-more_itertools_exactly_n_negative",
+    "repomap-more_itertools",
+    "swesearch-js_semver"
+  ],
+  "proposed_anti_pattern": "ExpeL Contrastive Rule: Once apply_edit returns zero stateless CLI diagnostics and public_test_cmd exits 0 on an owned_paths diff, call finish_task immediately without repeating identical test runs.",
+  "overfit_check_passed": true,
   "applicability_scope": {
     "cross_language": true,
     "domain": "software-engineering",
@@ -7,19 +19,7 @@
       "verify_repair"
     ]
   },
-  "candidate_id": "expel-stop-after-first-green-test",
-  "draft_path": "drafts/expel-stop-after-first-green-test.json",
-  "evidence_run_ids": [
-    "cand-go_bounded_queue_race_edge",
-    "cand-more_itertools_exactly_n_negative",
-    "repomap-more_itertools",
-    "swesearch-js_semver"
-  ],
-  "failure_pattern": "Paired trajectory contrast showed agent re-running green run_shell commands multiple times after a valid owned_paths edit, inflating turns and token spend up to 3x.",
-  "overfit_check_passed": true,
-  "proposed_anti_pattern": "ExpeL Contrastive Rule: Once apply_edit returns zero stateless CLI diagnostics and public_test_cmd exits 0 on an owned_paths diff, call finish_task immediately without repeating identical test runs.",
-  "reviewer_signoff": null,
-  "schema_version": "auto-research.oks-candidate/v0.4",
+  "reviewer_signoff": "feng",
   "tags": [
     "expel",
     "step_efficiency",

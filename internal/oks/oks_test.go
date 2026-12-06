@@ -192,7 +192,7 @@ func TestModelTierFilteringDeprecationAndRealDraftAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AuditDrafts(kb/oks) failed: %v", err)
 	}
-	if len(items) < 7 {
-		t.Fatalf("expected >=7 drafts in kb/oks/drafts, got %d", len(items))
+	if len(items) < 4 {
+		t.Fatalf("expected >=4 unpromoted drafts in kb/oks/drafts, got %d", len(items))
 	}
 }
