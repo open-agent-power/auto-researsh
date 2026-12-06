@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
 )
 
@@ -418,8 +419,14 @@ func Evaluate(ctx context.Context, req EvaluateRequest) (*BatchVerdict, error) {
 		req.DatasetSplit = "dev"
 	}
 
-	base := summarizeBatch(req.BaselineTrials)
-	cand := summarizeBatch(req.CandidateTrials)
+	rawBase := summarizeBatch(req.BaselineTrials)
+	rawCand := summarizeBatch(req.CandidateTrials)
+
+	basePart := partitionFormalTrials(req.BaselineTrials)
+	candPart := partitionFormalTrials(req.CandidateTrials)
+
+	base := summarizeBatch(basePart.formalTrials)
+	cand := summarizeBatch(candPart.formalTrials)
 
 	basePassAt1 := base.passAt1()
 	candPassAt1 := cand.passAt1()
@@ -444,7 +451,7 @@ func Evaluate(ctx context.Context, req EvaluateRequest) (*BatchVerdict, error) {
 	candAvgRepair := cand.avgRepairRounds()
 	repairDelta := candAvgRepair - baseAvgRepair
 
-	infraRate := math.Max(base.infraErrorRate(), cand.infraErrorRate())
+	infraRate := math.Max(rawBase.infraErrorRate(), rawCand.infraErrorRate())
 	roundedInfra := round6(infraRate)
 
 	// Pair baseline vs candidate by shared TaskID in sorted order.
@@ -569,6 +576,12 @@ func Evaluate(ctx context.Context, req EvaluateRequest) (*BatchVerdict, error) {
 				"baseline_zero_regression_rate":  round6(baseZeroReg),
 				"candidate_zero_regression_rate": round6(candZeroReg),
 				"stop_gate_blocked_count":        cand.stopGateBlocked,
+				"baseline_fallback_excluded":     basePart.fallbackExcluded,
+				"candidate_fallback_excluded":    candPart.fallbackExcluded,
+				"baseline_infra_excluded":        basePart.infraExcluded,
+				"candidate_infra_excluded":       candPart.infraExcluded,
+				"baseline_failure_attribution":   basePart.attributionCounts,
+				"candidate_failure_attribution":  candPart.attributionCounts,
 			},
 			Economics: map[string]any{
 				"baseline_avg_cost_usd":       round6(baseAvgCost),
@@ -579,9 +592,13 @@ func Evaluate(ctx context.Context, req EvaluateRequest) (*BatchVerdict, error) {
 				"wall_clock_regression_ratio": round6(wallRegRatio),
 			},
 			Complexity: map[string]any{
-				"baseline_avg_repair_rounds":  round6(baseAvgRepair),
-				"candidate_avg_repair_rounds": round6(candAvgRepair),
-				"repair_rounds_delta":         round6(repairDelta),
+				"baseline_avg_repair_rounds":        round6(baseAvgRepair),
+				"candidate_avg_repair_rounds":       round6(candAvgRepair),
+				"repair_rounds_delta":               round6(repairDelta),
+				"baseline_avg_clarification_rounds": round6(basePart.avgClarifyRounds),
+				"candidate_avg_clarification_rounds": round6(candPart.avgClarifyRounds),
+				"baseline_avg_intent_hit_rate":      round6(basePart.avgIntentHitRate),
+				"candidate_avg_intent_hit_rate":     round6(candPart.avgIntentHitRate),
 			},
 		},
 		PairedOutcomes: PairedOutcomes{
@@ -595,6 +612,83 @@ func Evaluate(ctx context.Context, req EvaluateRequest) (*BatchVerdict, error) {
 		InfraErrorRate: &roundedInfra,
 		VerdictReason:  reason,
 	}, nil
+}
+
+type partitionedBatch struct {
+	formalTrials      []judge.TaskTrial
+	fallbackExcluded  int
+	infraExcluded     int
+	attributionCounts map[string]int
+	avgClarifyRounds  float64
+	avgIntentHitRate  float64
+}
+
+func partitionFormalTrials(trials []judge.TaskTrial) partitionedBatch {
+	attrCounts := map[string]int{
+		string(domain.FailureIntentGap):      0,
+		string(domain.FailureToolFriction):   0,
+		string(domain.FailureModelReasoning): 0,
+		string(domain.FailureInfraNoise):     0,
+	}
+	attrs := make([]domain.TrialAttribution, len(trials))
+	byRunID := make(map[string]judge.TaskTrial, len(trials))
+	var clarifySum int
+	var hitSum float64
+	frictionCount := 0
+
+	for i, tr := range trials {
+		fc := tr.FailureCategory
+		if fc == "" && tr.Status == judge.StatusInfraError {
+			fc = domain.FailureInfraNoise
+		}
+		if fc != "" && fc.IsValid() {
+			attrCounts[string(fc)]++
+		}
+		if tr.Friction != nil {
+			clarifySum += tr.Friction.ClarificationRounds
+			hitSum += tr.Friction.IntentHitRate
+			frictionCount++
+		}
+		attrs[i] = domain.TrialAttribution{
+			RunID:             tr.RunID,
+			TaskID:            tr.TaskID,
+			RecipeID:          tr.RecipeID,
+			Passed:            tr.Status == judge.StatusPassed,
+			FallbackTriggered: tr.FallbackTriggered,
+			FallbackModel:     tr.FallbackModel,
+			FailureCategory:   fc,
+			Friction:          tr.Friction,
+		}
+		byRunID[tr.RunID] = tr
+	}
+
+	included, excluded := domain.FilterFormalTrials(attrs)
+	formal := make([]judge.TaskTrial, 0, len(included))
+	for _, inc := range included {
+		formal = append(formal, byRunID[inc.RunID])
+	}
+	fbExcluded := 0
+	infExcluded := 0
+	for _, exc := range excluded {
+		if exc.FallbackTriggered {
+			fbExcluded++
+		}
+		if exc.FailureCategory == domain.FailureInfraNoise {
+			infExcluded++
+		}
+	}
+
+	out := partitionedBatch{
+		formalTrials:      formal,
+		fallbackExcluded:  fbExcluded,
+		infraExcluded:     infExcluded,
+		attributionCounts: attrCounts,
+	}
+	if frictionCount > 0 {
+		out.avgClarifyRounds = float64(clarifySum) / float64(frictionCount)
+		out.avgIntentHitRate = hitSum / float64(frictionCount)
+	}
+	return out
 }
 
 func runEvalStats(ctx context.Context, pythonBin, scriptPath string, rows []pairedRow) (float64, []float64, error) {

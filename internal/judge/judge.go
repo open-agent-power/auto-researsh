@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/sandbox"
 )
 
@@ -88,17 +89,25 @@ type TaskTrial struct {
 	CostUSD               float64    `json:"cost_usd"`
 	WallClockS            float64    `json:"wall_clock_s"`
 	RepairRounds          int        `json:"repair_rounds"`
-	DockerImageDigest     *string    `json:"docker_image_digest"`
-	TargetTestsSummary    *string    `json:"target_tests_summary"`
+	DockerImageDigest        *string                `json:"docker_image_digest"`
+	TargetTestsSummary       *string                `json:"target_tests_summary"`
+	FallbackTriggered        bool                   `json:"fallback_triggered,omitempty"`
+	FallbackModel            string                 `json:"fallback_model,omitempty"`
+	FailureCategory          domain.FailureCategory `json:"failure_category,omitempty"`
+	Friction                 *domain.FrictionRecord `json:"friction,omitempty"`
+	ValidForFormalComparison bool                   `json:"valid_for_formal_comparison"`
 }
 
 type traceMetrics struct {
-	promptTokens   int
-	completionTok  int
-	costUSD        float64
-	repairRounds   int
-	terminalStatus string
-	terminalReason string
+	promptTokens      int
+	completionTok     int
+	costUSD           float64
+	repairRounds      int
+	terminalStatus    string
+	terminalReason    string
+	fallbackTriggered bool
+	fallbackModel     string
+	failureCategory   domain.FailureCategory
 }
 
 // JudgeRun verifies artifacts in runDir, applies solution.patch on a clean detached
@@ -238,6 +247,8 @@ func JudgeRun(ctx context.Context, runDir string, opts Options) (*TaskTrial, err
 		summaryPtr = &summary
 	}
 
+	r1 := collectRunR1Signals(absRunDir, metrics, status, targetPassed, regPassed)
+
 	trial := &TaskTrial{
 		SchemaVersion:         SchemaVersionTaskTrial,
 		TrialID:               "trial-" + runID,
@@ -256,11 +267,16 @@ func JudgeRun(ctx context.Context, runDir string, opts Options) (*TaskTrial, err
 			Prompt:     metrics.promptTokens,
 			Completion: metrics.completionTok,
 		},
-		CostUSD:            math.Round(metrics.costUSD*1_000_000) / 1_000_000,
-		WallClockS:         wallClock,
-		RepairRounds:       metrics.repairRounds,
-		DockerImageDigest:  digestPtr,
-		TargetTestsSummary: summaryPtr,
+		CostUSD:                  math.Round(metrics.costUSD*1_000_000) / 1_000_000,
+		WallClockS:               wallClock,
+		RepairRounds:             metrics.repairRounds,
+		DockerImageDigest:        digestPtr,
+		TargetTestsSummary:       summaryPtr,
+		FallbackTriggered:        r1.fallbackTriggered,
+		FallbackModel:            r1.fallbackModel,
+		FailureCategory:          r1.failureCategory,
+		Friction:                 r1.friction,
+		ValidForFormalComparison: r1.validForFormal,
 	}
 
 	if err := writeJSONDeterministic(trialPath, trial, opts.Overwrite); err != nil {
@@ -718,8 +734,112 @@ func parseTraceMetrics(tracePath string) (traceMetrics, error) {
 			}
 			m.terminalReason = reason
 		}
+
+		if boolVal(ev["fallback_triggered"]) || boolVal(ev["used_fallback"]) ||
+			(payload != nil && (boolVal(payload["fallback_triggered"]) || boolVal(payload["used_fallback"]))) {
+			m.fallbackTriggered = true
+			if fm := firstString(ev, "fallback_model"); fm != "" {
+				m.fallbackModel = fm
+			} else if payload != nil {
+				if fm := firstString(payload, "fallback_model"); fm != "" {
+					m.fallbackModel = fm
+				} else if boolVal(payload["used_fallback"]) {
+					if mdl := firstString(payload, "model"); mdl != "" {
+						m.fallbackModel = mdl
+					}
+				}
+			}
+		}
+		if fc := domain.FailureCategory(strings.TrimSpace(firstString(ev, "failure_category"))); fc != "" && fc.IsValid() {
+			m.failureCategory = fc
+		} else if payload != nil {
+			if fc := domain.FailureCategory(strings.TrimSpace(firstString(payload, "failure_category"))); fc != "" && fc.IsValid() {
+				m.failureCategory = fc
+			}
+		}
 	}
 	return m, scanner.Err()
+}
+
+type runR1Signals struct {
+	fallbackTriggered bool
+	fallbackModel     string
+	failureCategory   domain.FailureCategory
+	friction          *domain.FrictionRecord
+	validForFormal    bool
+}
+
+func collectRunR1Signals(absRunDir string, metrics traceMetrics, status string, targetPassed, regPassed bool) runR1Signals {
+	sig := runR1Signals{
+		fallbackTriggered: metrics.fallbackTriggered,
+		fallbackModel:     metrics.fallbackModel,
+		failureCategory:   metrics.failureCategory,
+	}
+
+	if receipt, err := readJSONObject(filepath.Join(absRunDir, "lineage_receipt.json")); err == nil {
+		if boolVal(receipt["fallback_triggered"]) {
+			sig.fallbackTriggered = true
+		}
+		if sig.fallbackModel == "" {
+			sig.fallbackModel = firstString(receipt, "fallback_model")
+		}
+		if sig.failureCategory == "" {
+			if fc := domain.FailureCategory(strings.TrimSpace(firstString(receipt, "failure_category"))); fc != "" && fc.IsValid() {
+				sig.failureCategory = fc
+			}
+		}
+	}
+
+	if rawAttr, err := os.ReadFile(filepath.Join(absRunDir, "attribution.json")); err == nil {
+		var attr domain.TrialAttribution
+		if json.Unmarshal(bytes.TrimPrefix(rawAttr, []byte{0xef, 0xbb, 0xbf}), &attr) == nil {
+			if attr.FallbackTriggered {
+				sig.fallbackTriggered = true
+			}
+			if sig.fallbackModel == "" && strings.TrimSpace(attr.FallbackModel) != "" {
+				sig.fallbackModel = strings.TrimSpace(attr.FallbackModel)
+			}
+			if attr.FailureCategory != "" && attr.FailureCategory.IsValid() {
+				sig.failureCategory = attr.FailureCategory
+			}
+			if attr.Friction != nil && attr.Friction.Validate() == nil {
+				sig.friction = attr.Friction
+			}
+		}
+	}
+
+	if rawFriction, err := os.ReadFile(filepath.Join(absRunDir, "friction.json")); err == nil {
+		var fr domain.FrictionRecord
+		if json.Unmarshal(bytes.TrimPrefix(rawFriction, []byte{0xef, 0xbb, 0xbf}), &fr) == nil && fr.Validate() == nil {
+			sig.friction = &fr
+		}
+	}
+
+	// Reconcile 4-class attribution against blind judge verdict.
+	switch status {
+	case StatusPassed:
+		sig.failureCategory = domain.FailureNone
+	case StatusInfraError:
+		sig.failureCategory = domain.FailureInfraNoise
+	case StatusStopGateBlocked:
+		sig.failureCategory = domain.FailureToolFriction
+	default:
+		if sig.failureCategory == "" {
+			if regPassed && !targetPassed {
+				sig.failureCategory = domain.FailureIntentGap
+			} else {
+				sig.failureCategory = domain.FailureModelReasoning
+			}
+		}
+	}
+
+	sig.validForFormal = !sig.fallbackTriggered && sig.failureCategory != domain.FailureInfraNoise && status != StatusInfraError
+	return sig
+}
+
+func boolVal(v any) bool {
+	b, ok := v.(bool)
+	return ok && b
 }
 
 func readJSONObject(path string) (map[string]any, error) {

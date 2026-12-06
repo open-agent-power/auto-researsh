@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/contracts"
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 )
 
 type spyDockerRunner struct {
@@ -373,5 +374,67 @@ func TestResolvePythonTokenFallback(t *testing.T) {
 	gotArg := resolvePythonToken([]string{"env", "python"}, "python3")
 	if gotArg[0] != "env" || gotArg[1] != "python" {
 		t.Fatalf("expected non-cmd[0] python untouched, got %v", gotArg)
+	}
+}
+
+func TestJudgeReconcilesFallbackAttributionAndFriction(t *testing.T) {
+	f := setupFixture(t)
+	ctx := context.Background()
+
+	// Case 1: Passed run where fallback was triggered via lineage_receipt / trace.jsonl.
+	runFB := makeRunDir(t, f, "run-r1-fallback", "smoke", f.goodPatch, []string{
+		`{"event":"model_reply","payload":{"used_fallback":true,"model":"gemini-3.5-flash-lite"},"usage":{"prompt_tokens":120,"completion_tokens":30},"cost_usd":0.002}`,
+	})
+	frictionBytes, _ := json.Marshal(domain.FrictionRecord{
+		RunID:               "run-r1-fallback",
+		TaskID:              "calc_strict_positive",
+		ClarificationRounds: 1,
+		ReworkRounds:        0,
+		IntentHitRate:       1.0,
+		HumanCalibrated:     true,
+	})
+	if err := os.WriteFile(filepath.Join(runFB, "friction.json"), frictionBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	trialFB, err := JudgeRun(ctx, runFB, Options{SecretsDir: f.secretsDir, PythonBin: "python3"})
+	if err != nil {
+		t.Fatalf("JudgeRun fallback run failed: %v", err)
+	}
+	if trialFB.Status != StatusPassed {
+		t.Fatalf("expected passed, got %+v", trialFB)
+	}
+	if !trialFB.FallbackTriggered || trialFB.FallbackModel != "gemini-3.5-flash-lite" {
+		t.Fatalf("expected FallbackTriggered=true and model gemini-3.5-flash-lite, got %+v", trialFB)
+	}
+	if trialFB.ValidForFormalComparison {
+		t.Fatalf("expected fallback run excluded from formal comparison (ValidForFormalComparison=false)")
+	}
+	if trialFB.FailureCategory != domain.FailureNone {
+		t.Fatalf("expected passed trial FailureCategory empty, got %q", trialFB.FailureCategory)
+	}
+	if trialFB.Friction == nil || trialFB.Friction.ClarificationRounds != 1 || trialFB.Friction.IntentHitRate != 1.0 {
+		t.Fatalf("expected friction persisted on trial, got %+v", trialFB.Friction)
+	}
+
+	// Case 2: Public regression passes on base logic? Use badPatch where public passes? Wait: badPatch fails public+hidden -> FailureModelReasoning.
+	// Also test intent_gap attribution passed from attribution.json.
+	runIntentGap := makeRunDir(t, f, "run-r1-intent-gap", "smoke", f.badPatch, nil)
+	attrBytes, _ := json.Marshal(domain.TrialAttribution{
+		RunID:           "run-r1-intent-gap",
+		TaskID:          "calc_strict_positive",
+		RecipeID:        "R-SWE-02-DEFECT-REPAIR",
+		Passed:          false,
+		FailureCategory: domain.FailureIntentGap,
+	})
+	if err := os.WriteFile(filepath.Join(runIntentGap, "attribution.json"), attrBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trialGap, err := JudgeRun(ctx, runIntentGap, Options{SecretsDir: f.secretsDir, PythonBin: "python3"})
+	if err != nil {
+		t.Fatalf("JudgeRun intent_gap failed: %v", err)
+	}
+	if trialGap.Status != StatusFailed || trialGap.FailureCategory != domain.FailureIntentGap || !trialGap.ValidForFormalComparison {
+		t.Fatalf("expected StatusFailed + intent_gap + ValidForFormalComparison=true, got %+v", trialGap)
 	}
 }

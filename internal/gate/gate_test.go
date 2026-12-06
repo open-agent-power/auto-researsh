@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
 )
 
@@ -288,5 +289,81 @@ func TestEvaluateRejectsSplitMismatch(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "dataset_split") {
 		t.Fatalf("expected baseline dataset_split mismatch error, got %v", err)
+	}
+}
+
+func TestEvaluateStripsFallbackAndAggregatesAttribution(t *testing.T) {
+	govPath := filepath.Join("..", "..", "eval_packs", "governance.yaml")
+	gov, sha, err := LoadGovernance(govPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := syntheticBatch(15, 3, 5, 0, 0, 0.10)
+	// Inject intent_gap attribution on a baseline failure.
+	base[len(base)-1].FailureCategory = domain.FailureIntentGap
+	base[len(base)-1].Friction = &domain.FrictionRecord{
+		RunID:               base[len(base)-1].RunID,
+		TaskID:              base[len(base)-1].TaskID,
+		ClarificationRounds: 0,
+		IntentHitRate:       0.4,
+	}
+
+	cand := syntheticBatch(15, 3, 12, 0, 0, 0.10)
+	// Add an extra pass on task-15 that triggered fallback: must be excluded from formal stats!
+	cand = append(cand, judge.TaskTrial{
+		SchemaVersion:         judge.SchemaVersionTaskTrial,
+		TrialID:               "trial-fb-extra",
+		RunID:                 "run-15-r-fb",
+		TaskID:                "task-15",
+		DatasetSplit:          "dev",
+		RecipeID:              "R-SWE-03-INTENT-DELTA-SPEC",
+		RecipeContentSHA256:   strings.Repeat("a", 64),
+		Status:                judge.StatusPassed,
+		IsolationMode:         judge.IsolationRootlessDocker,
+		PatchApplied:          true,
+		TargetTestsPassed:     true,
+		RegressionTestsPassed: true,
+		FallbackTriggered:     true,
+		FallbackModel:         "gemini-3.5-flash-lite",
+		CostUSD:               0.10,
+		WallClockS:            8.0,
+		Friction: &domain.FrictionRecord{
+			RunID:               "run-15-r-fb",
+			TaskID:              "task-15",
+			ClarificationRounds: 1,
+			IntentHitRate:       1.0,
+		},
+	})
+
+	v, err := Evaluate(context.Background(), EvaluateRequest{
+		BatchID:                "b-r1-strip",
+		DatasetSplit:           "dev",
+		BaselineBatchID:        "base",
+		CandidateBatchID:       "cand",
+		Governance:             gov,
+		GovernancePolicySHA256: sha,
+		BaselineTrials:         base,
+		CandidateTrials:        cand,
+	})
+	if err != nil {
+		t.Fatalf("Evaluate failed: %v", err)
+	}
+	if v.Verdict != VerdictKeep {
+		t.Fatalf("expected VerdictKeep after stripping fallback pass, got %s (%s)", v.Verdict, v.VerdictReason)
+	}
+	// Candidate pass@1 must remain 36/45 = 0.8 (not 37/46) after excluding the fallback run.
+	if got := v.Metrics4D.Delivery["candidate_pass_at_1"]; got != 0.8 {
+		t.Fatalf("expected candidate_pass_at_1 == 0.8 after fallback exclusion, got %v", got)
+	}
+	if got := v.Metrics4D.Safety["candidate_fallback_excluded"]; got != 1 {
+		t.Fatalf("expected candidate_fallback_excluded == 1, got %v", got)
+	}
+	baseAttrs, ok := v.Metrics4D.Safety["baseline_failure_attribution"].(map[string]int)
+	if !ok || baseAttrs[string(domain.FailureIntentGap)] != 1 {
+		t.Fatalf("expected baseline intent_gap count == 1, got %#v", v.Metrics4D.Safety["baseline_failure_attribution"])
+	}
+	if got := v.Metrics4D.Complexity["candidate_avg_clarification_rounds"]; got != 1.0 {
+		t.Fatalf("expected candidate_avg_clarification_rounds == 1, got %v", got)
 	}
 }
