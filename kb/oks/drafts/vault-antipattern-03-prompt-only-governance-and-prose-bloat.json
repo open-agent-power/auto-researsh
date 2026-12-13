@@ -1,0 +1,39 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "go",
+      "python",
+      "typescript",
+      "agents"
+    ],
+    "code_anchors": [
+      "docs/core/principles.md",
+      "cmd/ar/main.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-core",
+    "when_not_to_use": "无法代码化的纯主观审美边界或团队高层产品愿景声明"
+  },
+  "candidate_id": "vault-antipattern-03-prompt-only-governance-and-prose-bloat",
+  "draft_path": "drafts/vault-antipattern-03-prompt-only-governance-and-prose-bloat.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/03-prompt-only-governance-and-prose-bloat.md@e332ce1"
+  ],
+  "failure_pattern": "反模式 · 纯 Prompt/Skills 治国与条件反射堆文档（违背倒金字塔）（来源：vault/anti-patterns/03-prompt-only-governance-and-prose-bloat.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **拿 `SKILL.md` 当安全与流程控制面**：在 Markdown 里反复强调“请务必先对齐、绝对不要删测试、不要越界改文件”，但没有任何后端中间件或脚本拦截——长程多轮后模型必然遗忘或合理化绕过； 2. **每次踩坑就往 `AGENTS.md` 追加 10 行警告**：几个月后规则文件膨胀到几千行，新旧规则互相打架，强模型产生严重 Prompt Drag（反而越写越笨、越写越慢）； 3. **用不断重写“宏观架构文档/蓝图”代替跑通最小代码与真实评测**（文档自娱自乐）。 同类错误踩第 2 次时，按信任优先级从高到低在**最高可行层**根治，文档永远是垫底手段：",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "bloat",
+    "governance",
+    "inverted-pyramid",
+    "prompt-drag",
+    "skills",
+    "swe-core"
+  ]
+}

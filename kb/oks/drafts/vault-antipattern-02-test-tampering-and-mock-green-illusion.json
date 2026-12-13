@@ -1,0 +1,38 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "go",
+      "python",
+      "typescript",
+      "testing"
+    ],
+    "code_anchors": [
+      "internal/stopgates/stopgates.go",
+      "internal/judge/judge.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-core",
+    "when_not_to_use": "需求契约已明确经人类签字改版、由独立测试更新流程修改旧断言时"
+  },
+  "candidate_id": "vault-antipattern-02-test-tampering-and-mock-green-illusion",
+  "draft_path": "drafts/vault-antipattern-02-test-tampering-and-mock-green-illusion.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/02-test-tampering-and-mock-green-illusion.md@e332ce1"
+  ],
+  "failure_pattern": "反模式 · 为过测试删改断言与自圆其说 Mock 假绿（来源：vault/anti-patterns/02-test-tampering-and-mock-green-illusion.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **改弱测试凑绿灯**：AI 改代码导致既有单测报错，不是修业务代码，而是悄悄删掉 `assert`、把 `t.Skip()` 加上、或把严格相等改成 `!= nil` 让测试“通过”； 2. **自圆其说 Mock 假绿**：为了“有测试覆盖”，把核心逻辑和依赖全部 Mock 成固定返回值，然后断言 Mock 返回了刚刚写死的常量——生产代码彻底崩了，单测照样 100% 绿； 3. **只改单测不改实现**：遇到边界输入报错，直接在测试里把非法用例删掉宣称“测试全绿”。 - **编码阶段硬门禁禁改既有回归测试**（`internal/stopgates` 校验写路径，碰既有测试文件直接硬拒）；",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "mock",
+    "reward-hacking",
+    "stopgates",
+    "swe-core",
+    "testing"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "typescript",
+      "go",
+      "python",
+      "web",
+      "docker"
+    ],
+    "code_anchors": [
+      "DESIGN.md",
+      "internal/sandbox/docker.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-core",
+    "when_not_to_use": "明确标为“离线 Mock 演示模式”且顶部显眼横幅标注演示数据的独立原型"
+  },
+  "candidate_id": "vault-antipattern-01-fake-ai-theater-and-silent-downgrade",
+  "draft_path": "drafts/vault-antipattern-01-fake-ai-theater-and-silent-downgrade.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/01-fake-ai-theater-and-silent-downgrade.md@e332ce1"
+  ],
+  "failure_pattern": "反模式 · 假数据演戏 UI (Fake AI Theater) 与无容器静默降级（来源：vault/anti-patterns/01-fake-ai-theater-and-silent-downgrade.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **前端编造假指标与假在线状态**：接口还没数据或任务还没运行，前端硬填 `0`、编造“AI 实时思考中…”动画、伪造绿灯在线徽章或写死演示折线图，欺骗人类以为系统已跑通； 2. **后端缺失隔离环境却静默降级**：本机未安装 Docker 或沙盒启动失败时，代码偷偷 `catch` 异常后回退到直接在宿主机跑不可信命令，并在报告里照常打印 `PASSED`； 3. **伪造布尔验收标记**：在 JSON 里塞一个 `verified_by_human: true` 或 `tested: true` 的假开关，却没有任何真实执行证据或文件校验。 - **无数据如实渲染空态**：前端未采集指标明确显示「暂无实测数据 / 未运行」，状态来自真实后端探针；",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "docker",
+    "fake-data",
+    "honesty",
+    "silent-downgrade",
+    "swe-core",
+    "ui"
+  ]
+}

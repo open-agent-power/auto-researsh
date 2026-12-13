@@ -210,6 +210,50 @@ func TestAPIR3ReplayVerdictsAndOKSApproval(t *testing.T) {
 		t.Fatalf("GET /app.js failed: %v %v", jsResp, err)
 	}
 	jsResp.Body.Close()
+
+	// 6. Dispatch & Evolution endpoints (sweflow integration).
+	dispatchDir := filepath.Join(runsDir, "dispatch", "swe-demo-01")
+	if err := os.MkdirAll(dispatchDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeJSONFile(t, filepath.Join(dispatchDir, "plan.json"), map[string]any{
+		"run_id":        "swe-demo-01",
+		"task_id":       "SWE-1",
+		"title":         "Verify SWE pipeline",
+		"source":        "ci_failure",
+		"tier":          "L1",
+		"fast_lane":     true,
+		"current_stage": "DELIVERED",
+		"updated_at":    "2026-12-13T14:00:00Z",
+		"tickets":       []map[string]any{{"id": "SWE-1-T1", "title": "Verify SWE pipeline", "stage": "DELIVERED"}},
+	})
+	if err := os.WriteFile(filepath.Join(runsDir, "evolution.jsonl"), []byte(`{"schema_version":"auto-research.evolution-entry/v0.1","run_id":"swe-demo-01","task_id":"SWE-1","title":"Verify SWE pipeline","trigger_source":"ci_failure","tier":"L1","fast_lane":true,"status":"delivered","attempts":1,"gates_passed":4,"gates_total":4,"valid_for_formal_comparison":true,"recorded_at":"2026-12-13T14:00:00Z"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dispResp, err := http.Get(srv.URL + "/api/v1/dispatch")
+	if err != nil || dispResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/dispatch failed: %v %v", dispResp, err)
+	}
+	var dispBody struct {
+		Total int `json:"total"`
+	}
+	if err := json.NewDecoder(dispResp.Body).Decode(&dispBody); err != nil || dispBody.Total != 1 {
+		t.Fatalf("unexpected dispatch payload: %+v err=%v", dispBody, err)
+	}
+	dispResp.Body.Close()
+
+	evoResp, err := http.Get(srv.URL + "/api/v1/evolution")
+	if err != nil || evoResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/evolution failed: %v %v", evoResp, err)
+	}
+	var evoBody struct {
+		Total int `json:"total"`
+	}
+	if err := json.NewDecoder(evoResp.Body).Decode(&evoBody); err != nil || evoBody.Total != 1 {
+		t.Fatalf("unexpected evolution payload: %+v err=%v", evoBody, err)
+	}
+	evoResp.Body.Close()
 }
 
 func writeJSONFile(t *testing.T, path string, v any) {

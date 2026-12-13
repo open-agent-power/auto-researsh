@@ -1,0 +1,40 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "go",
+      "python",
+      "typescript",
+      "backend"
+    ],
+    "code_anchors": [
+      "docs/core/principles.md",
+      "internal/domain/domain.go",
+      "internal/api/server.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-backend",
+    "when_not_to_use": "语言级只读常量定义（如不可变版本字符串、正则预编译常量）"
+  },
+  "candidate_id": "vault-antipattern-04-over-abstraction-global-state-and-hardcoded-env",
+  "draft_path": "drafts/vault-antipattern-04-over-abstraction-global-state-and-hardcoded-env.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/04-over-abstraction-global-state-and-hardcoded-env.md@e332ce1"
+  ],
+  "failure_pattern": "反模式 · 无实证过度抽象、全局可变状态与硬编码环境路径（来源：vault/anti-patterns/04-over-abstraction-global-state-and-hardcoded-env.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **为假想未来提前套 5 层抽象**：只有 1 种实现却手写 `Factory -> Manager -> Provider -> Strategy -> BaseHandler`，增加阅读与修改成本却无任何实际收益； 2. **包级全局可变状态**：在 `internal/*` 定义 `var defaultStore / var activeClient / var globalCache`，一跑并发树搜索或并行 `go test -race` 立刻出现数据竞态与测试互相污染； 3. **深层散读环境变量与硬编码路径/端口**：在深层业务函数里到处写 `os.Getenv(\"API_KEY\")`、硬编码 `/home/xxx/...` 或写死 `:8080` 端口，换一台机器或并发跑测直接炸掉。 - **遵守三次法则与奥卡姆减法**：有第 2 个真实实现需求（如 SWE + `scientific-computing` 两个 `DomainPack`）再抽薄接口，绝不无实证套壳；",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "env",
+    "global-state",
+    "hardcoded-paths",
+    "over-engineering",
+    "race",
+    "swe-backend"
+  ]
+}

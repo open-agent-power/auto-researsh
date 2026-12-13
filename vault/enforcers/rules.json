@@ -1,0 +1,113 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "description": "Machine-executable Policy-as-Code rules bound 1-to-1 to SWE craft cards in vault/. Executed by `python3 scripts/swe_vault.py enforce`.",
+  "rules": [
+    {
+      "rule_id": "enforcer-go-4layer-boundaries",
+      "card_id": "backend-01-layered-boundaries-and-dependency-inversion",
+      "severity": "error",
+      "kind": "go_layer_boundaries",
+      "message": "Go 4-layer one-way dependency matrix violation inside internal/.",
+      "fix_hint": "Keep contracts/domain stdlib-only; never import judge/gate from execution packages or agentloop/aci/scheduler from evaluation packages."
+    },
+    {
+      "rule_id": "enforcer-no-ai-slop-gradient",
+      "card_id": "ui-01-visual-hierarchy-and-anti-slop",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["frontend/src/**/*.css", "frontend/src/**/*.ts"],
+      "exclude_globs": ["**/*.test.*", "**/tests/**"],
+      "pattern": "#7[cC]3[aA][eE][dD]",
+      "message": "Forbidden default AI purple-cyan slop color (#7C3AED) detected in frontend styles/source.",
+      "fix_hint": "Use DESIGN.md botanical muted semantic tokens (Sage / Sand / Lavender / Rose) on soft mist canvas."
+    },
+    {
+      "rule_id": "enforcer-no-http-default-client",
+      "card_id": "backend-03-explicit-error-bounds-timeouts-and-race-safety",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/sweflow/**/*.go", "internal/domain/**/*.go", "internal/api/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bhttp\\.(DefaultClient|Get|Post|Head)\\b",
+      "message": "Timeout-less http.DefaultClient / http.Get call detected in production Go package.",
+      "fix_hint": "Use an injected *http.Client with explicit Timeout and context.Context."
+    },
+    {
+      "rule_id": "enforcer-no-scattered-env-in-core",
+      "card_id": "antipattern-04-over-abstraction-global-state-and-hardcoded-env",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/contracts/**/*.go", "internal/domain/**/*.go", "internal/sweflow/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bos\\.(Getenv|LookupEnv)\\(",
+      "message": "Scattered environment variable lookup inside core internal package.",
+      "fix_hint": "Parse environment variables strictly in cmd/ entrypoints and inject via Config struct."
+    },
+    {
+      "rule_id": "enforcer-no-shell-concat-in-sweflow",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/sweflow/**/*.go", "internal/sandbox/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "exec\\.Command(?:Context)?\\([^\\n]*\"(?:sh|bash)\"\\s*,\\s*\"-c\"",
+      "message": "Shell string execution (`sh -c` / `bash -c`) detected in hardened execution package.",
+      "fix_hint": "Pass explicit argv slices to exec.CommandContext to prevent command injection."
+    },
+    {
+      "rule_id": "enforcer-no-test-skip-tampering",
+      "card_id": "antipattern-02-test-tampering-and-mock-green-illusion",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/domain/*_test.go", "internal/sweflow/*_test.go", "internal/api/*_test.go"],
+      "exclude_globs": [],
+      "pattern": "\\bt\\.Skip(?:f|Now)?\\(",
+      "message": "Regression test tampering: t.Skip() detected in core test suite.",
+      "fix_hint": "Fix the underlying defect or isolate live opt-in tests; never skip core deterministic tests."
+    },
+    {
+      "rule_id": "enforcer-no-sql-fstring-injection",
+      "card_id": "backend-05-schema-migrations-and-query-safety",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["scripts/swe_*.py", "scripts/knowledge_*.py", "workers/**/*.py"],
+      "exclude_globs": ["**/tests/**"],
+      "pattern": "execute\\(\\s*f[\"']\\s*(?:SELECT|INSERT|UPDATE|DELETE)\\b",
+      "message": "Unsafe f-string SQL query interpolation detected in Python.",
+      "fix_hint": "Use parameterized `?` SQL placeholders instead of f-string interpolation."
+    },
+    {
+      "rule_id": "enforcer-no-brittle-nth-child-e2e",
+      "card_id": "eval-02-semantic-holdout-and-playwright-visual-proof",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["frontend/tests/**/*", "tests/**/*.py"],
+      "exclude_globs": ["tests/test_swe_vault.py"],
+      "pattern": ":nth-child\\(",
+      "message": "Brittle CSS `:nth-child(` selector detected in E2E/test file.",
+      "fix_hint": "Use semantic data-testid or ARIA role locators (`getByTestId` / `getByRole`)."
+    },
+    {
+      "rule_id": "enforcer-no-fake-bool-verified",
+      "card_id": "antipattern-01-fake-ai-theater-and-silent-downgrade",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["recipes/**/*.json", "eval_packs/**/*.yaml"],
+      "exclude_globs": [],
+      "pattern": "\"verified_by_human\"\\s*:\\s*true",
+      "message": "Unbacked fake boolean `verified_by_human: true` detected.",
+      "fix_hint": "Record concrete provenance, test output, or explicit reviewer signoff with artifact hash."
+    },
+    {
+      "rule_id": "enforcer-no-leaked-tokens",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["cmd/**/*.go", "internal/**/*.go", "scripts/**/*.py", "docs/**/*.md", "vault/**/*.md", "recipes/**/*.json"],
+      "exclude_globs": [],
+      "pattern": "(?:github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}|AIzaSy[A-Za-z0-9_\\-]{20,}|sk-proj-[A-Za-z0-9_\\-]{20,}|ctx7sk-[A-Za-z0-9_\\-]{16,})",
+      "message": "Possible real API key or GitHub token leaked inside tracked repository file.",
+      "fix_hint": "Move secrets immediately to gitignored `.env.local` and rotate the exposed credential."
+    }
+  ]
+}

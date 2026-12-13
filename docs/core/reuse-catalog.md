@@ -1,22 +1,23 @@
-# Auto Research 开源复用、前沿标杆与参考清单（v2.0 封版）
+# Auto Research 开源复用、前沿标杆与参考清单（v2.1）
 
-> **文档状态**：`Active Reference Catalog v2.0`（2026-12-13 封版）。贯彻**“外部事实走实时权威源、本地参考源码浅克隆到仓外 `$AR_LIBRARY_DIR`、结论沉淀为轻指针资产卡、绝不把第三方源码塞进本 Git 仓”**原则。
+> **文档状态**：`Active Reference Catalog v2.1`（2026-12-13 更新）。贯彻**“外部事实走实时权威源、本地参考源码浅克隆到仓外 `$AR_LIBRARY_DIR`、结论沉淀为轻指针资产卡、绝不把第三方源码塞进本 Git 仓”**原则。
 
 ---
 
-## 1. 2025–2026 自动化运维、评测与知识防腐核心标杆（v2.0 新增重点）
+## 1. 2025–2026 硬控制面、实时控台、演进引擎与运维核心标杆
 
 | 能力维度 | 标杆项目 / 工程范式 | 核心机制 | 我们直接吸收什么 |
 | :--- | :--- | :--- | :--- |
-| **自动运维编排** | **OpenAI Symphony** | `Poll → Dispatch → Resolve → Land` 守护进程 + `WORKFLOW.md` + Proof-of-Work 交付契约 | 独立 Worktree 派发 + 必须携带构建/测试/变更证据包才允许 Land PR |
-| **仓库自主维护** | **GitHub Agentic Workflows (`gh-aw` / Repo Assist)** | Markdown 运维策略 + GitHub Actions + **Safe Outputs 权限隔离**（只读沙盒推理，受限作业筛查后落盘） | 低风险 L1 维护（Issue 分诊去重、CI 排查、过期档案清理）直接跑在 GitHub 原生流 |
-| **生产反馈闭环** | **Sentry Seer + Autofix** | 串联分布式 Trace/面包屑做根因定位 → 自动修复 PR + 外部伪造异常投毒筛查 | 把线上报错与真实体验异常转成高信噪比工单，严防噪音反馈驱使乱改 |
-| **防作弊体验验证** | **StrongDM Software Factory** | 仓库外不可见 **Holdout Scenarios** + 外部依赖仿真（DTU）+ 多步交互 **Satisfaction 满意度** | 仓外隐藏端到端用户场景防 Reward Hacking，结合轨迹满意度检验真实意图 |
-| **Agent 评测工程** | **Anthropic《Demystifying Evals for AI Agents》** + **Promptfoo** / **Inspect AI** / **Braintrust** | Code + Model + Human 三层裁判；Capability vs Regression 双集；`pass@k` vs `pass^k`；Production-to-Eval 回路 | 运维主路径卡 **`pass^k`**；每次真实翻车一键固化为永久 Regression 用例；CI 卡口参考 Promptfoo，多轮轨迹参考 Inspect AI |
-| **视觉证据交付** | **Playwright CLI / MCP Visual Proof-of-Work** | 在 CI 沙盒运行 Playwright 捕获改造前后全页截图/关键帧，通过 `github-script` 直接发 PR 评论证据卡 | **起步零空壳面板**：用 GitHub PR 原生视觉证据卡 + 九宫格拼图承接人工 1 分钟终审 |
-| **复利档案除腐** | **EveryInc `Compound Engineering`** + **Code-Anchored Staleness** | `Plan → Work → Review → Compound` + **`/ce-compound-refresh`**；经验卡绑定 `code_anchors` 路径，PR 改锚定文件即触发漂移核验 | 放弃易误杀的复杂多卡自动扣分，改用「代码锚点死链自动标 `stale` + 人工打回显式勾选」 |
-| **强模型极简快车道** | **Microsoft *Freehand*** + **Codex / Claude Code Harness 极简实证** | 过度脚手架带来 Token 拖累与 Prompt Drag；强模型配合极简上下文与条件分流通过率更高 | 确立 **L1 短路快车道** 与 **AX/UX/DX 上下文分离** |
-| **实时 API 真值源** | **Context7** / 官方 Docs MCP / GitHub Code Search | 实时按版本检索框架官方文档与源码 | 第 1 步接入的外部实时源，彻底消灭本地抄写的过期 API 教程 |
+| **硬拦截与持久化状态机** | **OpenHands 生产架构** / **Temporal & Restate** / **LangGraph Checkpoints** | 拒绝纯 Prompt Skills 管治理；用 FSM + Policy Middleware 按状态物理开关工具权限，每步落 Checkpoint 支持断电恢复与回滚 | 确立 Go 后端作为硬控制面：`internal/store` SQLite WAL 做 Checkpoint，`internal/stopgates` 做硬拦截中间件 |
+| **实时驾驶舱与交互协议** | **Vibe Kanban** / **Conductor** / **AG-UI Protocol** | 多任务看板分发 + 独立 Worktree 进度监控 + 结构化 SSE 状态流与交互式决策微件 | 升级现有 `internal/api`（SSE）+ `frontend/src/r3-console.ts` 为任务分发拓扑、进度灯与成品验收控台 |
+| **自动运维编排** | **OpenAI Symphony** / **GitHub Agentic Workflows (`gh-aw`)** | `Poll → Dispatch → Resolve → Land` + `WORKFLOW.md` + **Safe Outputs 权限隔离**（只读沙盒推理，受限作业筛查落盘） | L1 低风险运维闭环、白名单权限隔离与 Proof-of-Work 交付契约 |
+| **生产反馈闭环** | **Sentry Seer + Autofix** | 串联分布式 Trace/面包屑做根因定位 → 自动修复 PR + 外部伪造异常投毒筛查 | 线上报错与真实运行异常自动入账，严防不可信输入提示词注入 |
+| **防作弊体验验证** | **StrongDM Software Factory** + **Playwright CLI/MCP** | 仓外不可见 **Holdout Scenarios** + 满意度评测 + CI 自动截全页/关键帧视觉证据 | 仓外语义级 Holdout 防 Reward Hacking + 改造前后九宫格关键帧供人类 1 分钟审美/体验验收 |
+| **Agent 评测工程** | **Anthropic《Demystifying Evals for AI Agents》** + **Promptfoo** / **Inspect AI** / **Braintrust** | Code + Model + Human 三层裁判；Capability vs Regression 双集；`pass@k` vs `pass^k`；Production-to-Eval 回路 | 日常 PR 跑 `k=1`，核心基线跑 `pass^3`；真实翻车与 `Human Fixup Diff` 一键固化为永久 Regression 用例 |
+| **双速真实演进引擎** | **Contextual Bandit + Dynamic Thompson Sampling** / **EvoAgentX**（**GEPA + TextGrad + AFlow**） | 快环用带时间衰减的贝叶斯多臂老虎机在线优化策略/记忆选择；慢环用文本错误梯度 + 帕累托演化 + 工作流图变异 | 彻底告别“写复盘文档”假进化：快环按 4 路自动信号在线更新策略权重，慢环用 `evolve_recipe.py` 经 Holdout 验证升级配方 |
+| **复利档案除腐** | **EveryInc `Compound Engineering`** + **Code-Anchored Staleness** | `/ce-compound-refresh` 定期清理；资产卡绑定 `code_anchors` 文件路径，PR 改锚定文件即触发漂移标 `stale` | 放弃易误杀的脆性多卡自动扣分，改采「代码锚点死链自动标 `stale` + 人工打回显式勾选」 |
+| **强模型极简快车道** | **Microsoft *Freehand*** + **Codex / Claude Code 实证** | 过度脚手架造成强模型 Token 拖累与 Prompt Drag | 确立 **L1 短路快车道** 与后端上下文精准编译 |
+| **实时 API 真值源** | **Context7** / 官方 Docs MCP / GitHub Code Search | 实时按版本检索框架官方文档与源码 | 第 1 步接入的外部实时源，消灭本地抄写的过期 API 教程 |
 
 ---
 
@@ -29,29 +30,29 @@ export AR_LIBRARY_DIR="${AR_LIBRARY_DIR:-$HOME/autoresearch-library}"
 mkdir -p "$AR_LIBRARY_DIR/references" "$AR_LIBRARY_DIR/papers"
 ```
 
-### 2.1 A / B 线按需拆解的开源参考仓（均核验宽松协议）
+### 2.1 A / B 线按需拆解的开源参考仓
 
 | 对接模块 | 开源项目 | 许可证 | 主看方 | 拆解目标 |
 | :--- | :--- | :--- | :--- | :--- |
-| **需求澄清与活规格** | [`github/spec-kit`](https://github.com/github/spec-kit) / [`Fission-AI/OpenSpec`](https://github.com/Fission-AI/OpenSpec) | `MIT` | **A + B** | `/clarify` 显式门禁与棕色地带增量 `Delta Specs` |
-| **复利工程与档案刷新** | [`EveryInc/compound-engineering-plugin`](https://github.com/EveryInc/compound-engineering-plugin) | 核对上游许可 | **A + B** | `/ce-compound` 沉淀格式与 `/ce-compound-refresh` 过期扫描思路 |
-| **CI 评测卡口与轨迹审阅** | [`promptfoo/promptfoo`](https://github.com/promptfoo/promptfoo) / [`UKGovernmentBEIS/inspect_ai`](https://github.com/UKGovernmentBEIS/inspect_ai) | `MIT` / `MIT` | **B 线主看** | YAML 回归门禁与多轮 Agent 轨迹/工具错误审阅 |
-| **小样本配方演化** | [`codelion/openevolve`](https://github.com/codelion/openevolve) / [`SakanaAI/ShinkaEvolve`](https://github.com/SakanaAI/ShinkaEvolve) / [`stanfordnlp/dspy`](https://github.com/stanfordnlp/dspy) | `Apache-2.0` / `MIT` | **A 线主看** | 轻量演化环、新颖性拒绝去重与 GEPA 反思（支撑 `evolve_recipe.py`） |
+| **硬控制面与事件流** | [`All-Hands-AI/OpenHands`](https://github.com/All-Hands-AI/OpenHands) | `MIT` | **A + B** | 事件溯源状态机、工具拦截中间件与安全边界设计 |
+| **实时前端协议与看板** | [`ag-ui-protocol/ag-ui`](https://github.com/ag-ui-protocol/ag-ui) / `vibe-kanban` | 核对上游许可 | **A 线主看** | 双向 SSE 状态流事件结构与多任务进度/验收卡片交互 |
+| **复利工程与档案刷新** | [`EveryInc/compound-engineering-plugin`](https://github.com/EveryInc/compound-engineering-plugin) | 核对上游许可 | **A + B** | 沉淀格式与 `/ce-compound-refresh` 过期扫描思路 |
+| **CI 评测卡口与轨迹审阅** | [`promptfoo/promptfoo`](https://github.com/promptfoo/promptfoo) / [`UKGovernmentBEIS/inspect_ai`](https://github.com/UKGovernmentBEIS/inspect_ai) | `MIT` / `MIT` | **B 线主看** | YAML 回归门禁与多轮 Agent 轨迹审阅 |
+| **双速演进与配方优化** | [`EvoAgentX/EvoAgentX`](https://github.com/EvoAgentX/EvoAgentX) / [`codelion/openevolve`](https://github.com/codelion/openevolve) / [`SakanaAI/ShinkaEvolve`](https://github.com/SakanaAI/ShinkaEvolve) / [`stanfordnlp/dspy`](https://github.com/stanfordnlp/dspy) | `MIT` / `Apache-2.0` | **A 线主看** | GEPA 帕累托演化、TextGrad 错误梯度、新颖性拒绝去重（支撑 `evolve_recipe.py`） |
 | **容器沙盒与防污染采题** | [`dagger/container-use`](https://github.com/dagger/container-use) / [`SWE-bench/SWE-smith`](https://github.com/SWE-bench/SWE-smith) / [`multi-swe-bench/multi-swe-bench`](https://github.com/multi-swe-bench/multi-swe-bench) | `Apache-2.0` / `MIT` | **B 线主看** | 强化隔离沙盒与防污染 `fail2pass` 考题构建 |
-| **经验迁移参考** | [`zorazrw/agent-workflow-memory`](https://github.com/zorazrw/agent-workflow-memory) / [`LeapLabTHU/ExpeL`](https://github.com/LeapLabTHU/ExpeL) | `Apache-2.0` | **A + B** | 跨任务工作流模板抽取与正反经验对比 |
 
 ---
 
-## 3. 本仓与试验田已确定复用的成熟底座组件
+## 3. 本仓已确定复用的成熟底座组件
 
 | 能力领域 | 选定组件 | 许可证 | 落点 |
 | :--- | :--- | :--- | :--- |
-| **纯 Go 原子存储** | [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite) | `BSD-3-Clause` | `internal/store`（零 CGO WAL 账本） |
+| **纯 Go 原子存储** | [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite) | `BSD-3-Clause` | `internal/store`（零 CGO WAL 账本与 FSM Checkpoint） |
 | **本地/Colab 模型推理** | [`vllm-project/vllm`](https://github.com/vllm-project/vllm) | `Apache-2.0` | Colab A100+（OpenAI API + Prefix Cache，配合 Gemini 兜底） |
-| **代码无状态静态检查** | `go vet` / `pyright --outputjson` / `tsc --noEmit` + `ar check-boundaries` | `MIT/BSD/Apache-2.0` | L1 确定性物理与边界门禁 |
+| **无状态静态与边界门禁** | `go vet` / `pyright --outputjson` / `tsc --noEmit` + `ar check-boundaries` | `MIT/BSD/Apache-2.0` | L1 确定性物理与单向依赖防火墙 |
 | **隔离沙盒运行时** | 标准强化 Docker（`--network=none --read-only --user`，3 个共享基础镜像） | `Apache-2.0` | `internal/sandbox/` + `docker/*.Dockerfile` |
-| **Web E2E 与统计检验** | `Playwright` / Python `eval_stats.py`（McNemar / Bootstrap） | `Apache-2.0 / MIT` | L3 体验截帧验证 & `internal/gate` |
-| **轻知识库引擎** | Open Knowledge Studio (`oks` CLI + FTS5 + `sync_oks.py`) | 团队自有/内部 | 垂类资产库召回、生命周期与死链检腐 |
+| **Web 控台、E2E 与统计** | `@antv/x6` / `Playwright` / Python `eval_stats.py`（McNemar / Bootstrap） | `MIT / Apache-2.0` | `frontend/src/r3-console.ts`、L3 截帧对比与 `internal/gate` |
+| **轻知识库引擎** | Open Knowledge Studio (`oks` CLI + FTS5 + `sync_oks.py`) | 团队自有/内部 | SWE 5 组垂类手艺资产召回、生命周期与死链检腐 |
 
 ---
 

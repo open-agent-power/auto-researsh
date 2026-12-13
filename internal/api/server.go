@@ -20,6 +20,7 @@ import (
 	"github.com/open-agent-power/auto-research-agentarts/internal/gate"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
 	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
+	"github.com/open-agent-power/auto-research-agentarts/internal/sweflow"
 )
 
 // Config configures local artifact roots served by the R3 HTTP/SSE console backend.
@@ -60,6 +61,8 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/v1/runs", s.handleRuns)
 	mux.HandleFunc("/api/v1/runs/", s.handleRunSubroute)
 	mux.HandleFunc("/api/v1/verdicts", s.handleVerdicts)
+	mux.HandleFunc("/api/v1/dispatch", s.handleDispatch)
+	mux.HandleFunc("/api/v1/evolution", s.handleEvolution)
 	mux.HandleFunc("/api/v1/oks/drafts", s.handleOKSDrafts)
 	mux.HandleFunc("/api/v1/oks/wiki", s.handleOKSWiki)
 	mux.HandleFunc("/api/v1/oks/promote", s.handleOKSPromote)
@@ -559,4 +562,83 @@ func (s *server) serveAllowlistedAsset(w http.ResponseWriter, name, contentType 
 	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
+}
+
+type dispatchRecord struct {
+	Plan  sweflow.DispatchPlan `json:"plan"`
+	Proof *sweflow.ProofBundle `json:"proof,omitempty"`
+}
+
+func (s *server) handleDispatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	dispatchRoot := filepath.Join(s.cfg.RunsDir, "dispatch")
+	entries, err := os.ReadDir(dispatchRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		writeJSON(w, http.StatusOK, map[string]any{"total": 0, "dispatches": []dispatchRecord{}})
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var records []dispatchRecord
+	for _, entry := range entries {
+		if !entry.IsDir() || !isSafeID(entry.Name()) {
+			continue
+		}
+		planPath := filepath.Join(dispatchRoot, entry.Name(), "plan.json")
+		rawPlan, err := os.ReadFile(planPath)
+		if err != nil {
+			continue
+		}
+		var plan sweflow.DispatchPlan
+		if json.Unmarshal(bytes.TrimPrefix(rawPlan, []byte{0xef, 0xbb, 0xbf}), &plan) != nil {
+			continue
+		}
+		rec := dispatchRecord{Plan: plan}
+		if rawProof, err := os.ReadFile(filepath.Join(dispatchRoot, entry.Name(), "proof_bundle.json")); err == nil {
+			var proof sweflow.ProofBundle
+			if json.Unmarshal(bytes.TrimPrefix(rawProof, []byte{0xef, 0xbb, 0xbf}), &proof) == nil {
+				rec.Proof = &proof
+			}
+		}
+		records = append(records, rec)
+	}
+	sort.Slice(records, func(i, j int) bool {
+		return records[i].Plan.UpdatedAt > records[j].Plan.UpdatedAt
+	})
+	if records == nil {
+		records = []dispatchRecord{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":      len(records),
+		"dispatches": records,
+	})
+}
+
+func (s *server) handleEvolution(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	evoPath := filepath.Join(s.cfg.RunsDir, "evolution.jsonl")
+	rawEvents, err := readTraceEvents(evoPath)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	entries := make([]sweflow.EvolutionEntry, 0, len(rawEvents))
+	for _, raw := range rawEvents {
+		var item sweflow.EvolutionEntry
+		if json.Unmarshal(raw, &item) == nil && item.RunID != "" {
+			entries = append(entries, item)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":   len(entries),
+		"entries": entries,
+	})
 }
