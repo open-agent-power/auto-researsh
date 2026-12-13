@@ -24,13 +24,49 @@ func (auditWorker) Execute(_ context.Context, req sweflow.WorkerRequest) (sweflo
 	}, nil
 }
 
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string {
+	return strings.Join(*s, ",")
+}
+
+func (s *stringSliceFlag) Set(val string) error {
+	*s = append(*s, val)
+	return nil
+}
+
+func parseWorkerArgv(rawCmd string, extraArgs []string) ([]string, error) {
+	trimmed := strings.TrimSpace(rawCmd)
+	if trimmed == "" {
+		if len(extraArgs) > 0 {
+			return nil, fmt.Errorf("--worker-arg requires --worker-cmd")
+		}
+		return nil, nil
+	}
+	if strings.HasPrefix(trimmed, "[") {
+		var argv []string
+		if err := json.Unmarshal([]byte(trimmed), &argv); err != nil {
+			return nil, fmt.Errorf("invalid --worker-cmd JSON argv array: %w", err)
+		}
+		if len(argv) == 0 || strings.TrimSpace(argv[0]) == "" {
+			return nil, fmt.Errorf("--worker-cmd JSON argv array must contain a non-empty executable")
+		}
+		argv = append(argv, extraArgs...)
+		return argv, nil
+	}
+	argv := make([]string, 0, 1+len(extraArgs))
+	argv = append(argv, trimmed)
+	argv = append(argv, extraArgs...)
+	return argv, nil
+}
+
 func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: ar-swe run [--repo .] [--runs-dir runs] [--run-id <id>] [--task-id <id>] [--title <str>] [--stack go|typescript|python] [--source ci_failure|human] [--target-path <rel>]")
+		fmt.Fprintln(os.Stderr, "usage: ar-swe run [--repo .] [--runs-dir runs] [--run-id <id>] [--task-id <id>] [--title <str>] [--stack go|typescript|python] [--source ci_failure|human] [--target-path <rel>] [--worker-cmd <bin|json-argv>] [--worker-arg <arg> ...] [--use-worktree] [--worker-timeout 5m]")
 		return 2
 	}
 	if args[0] != "run" {
@@ -50,7 +86,24 @@ func run(args []string) int {
 	targetPath := fs.String("target-path", "internal/api/server.go", "primary target path for code_anchors recall")
 	tier := fs.String("tier", "", "optional explicit tier override (L1|L2|L3)")
 	maxRetries := fs.Int("max-retries", 2, "maximum internal self-heal attempts")
+	workerCmd := fs.String("worker-cmd", "", "optional external coding CLI binary or JSON argv array (e.g. codex or '[\"codex\",\"exec\"]'); defaults to built-in auditWorker")
+	var workerArgs stringSliceFlag
+	fs.Var(&workerArgs, "worker-arg", "repeatable argument appended to --worker-cmd (parsed without shell)")
+	var useWorktree bool
+	fs.BoolVar(&useWorktree, "use-worktree", false, "run external worker inside an isolated detached git worktree")
+	fs.BoolVar(&useWorktree, "worktree", false, "alias for --use-worktree")
+	workerTimeout := fs.Duration("worker-timeout", 5*time.Minute, "timeout for each external worker attempt")
 	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+
+	workerArgv, err := parseWorkerArgv(*workerCmd, workerArgs)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "invalid worker flags: %v\n", err)
+		return 2
+	}
+	if len(workerArgv) == 0 && useWorktree {
+		fmt.Fprintln(os.Stderr, "invalid worker flags: --use-worktree / --worktree requires --worker-cmd")
 		return 2
 	}
 
@@ -73,6 +126,16 @@ func run(args []string) int {
 		targetPaths = append(targetPaths, tp)
 	}
 
+	var worker sweflow.Worker = auditWorker{}
+	if len(workerArgv) > 0 {
+		worker = &sweflow.CommandWorker{
+			RepoRoot:    absRepo,
+			Argv:        workerArgv,
+			UseWorktree: useWorktree,
+			Timeout:     *workerTimeout,
+		}
+	}
+
 	eng, err := sweflow.NewEngine(sweflow.EngineConfig{
 		RepoRoot: absRepo,
 		RunsDir:  outRuns,
@@ -85,7 +148,7 @@ func run(args []string) int {
 			RepoRoot: absRepo,
 			TopK:     5,
 		},
-		Worker: auditWorker{},
+		Worker: worker,
 		Verifier: &sweflow.CommandGateVerifier{
 			RepoRoot: absRepo,
 			Commands: []sweflow.GateCommand{
@@ -128,7 +191,18 @@ func run(args []string) int {
 		return 1
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	totalTimeout := 3 * time.Minute
+	if len(workerArgv) > 0 && *workerTimeout > 0 {
+		attempts := *maxRetries
+		if attempts <= 0 {
+			attempts = 3
+		}
+		candidate := time.Duration(attempts)*(*workerTimeout) + 2*time.Minute
+		if candidate > totalTimeout {
+			totalTimeout = candidate
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), totalTimeout)
 	defer cancel()
 
 	outcome, err := eng.Run(ctx, rid, sweflow.WorkItem{

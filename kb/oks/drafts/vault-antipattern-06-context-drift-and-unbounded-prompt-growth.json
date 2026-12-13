@@ -1,0 +1,41 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "go",
+      "python",
+      "typescript",
+      "agents",
+      "llm"
+    ],
+    "code_anchors": [
+      "internal/agentloop/prefix_cache.go",
+      "internal/agentloop/loop.go",
+      "scripts/swe_vault.py"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-core",
+    "when_not_to_use": "单轮零工具调用、总上下文恒小于 2K tokens 的极简问答接口"
+  },
+  "candidate_id": "vault-antipattern-06-context-drift-and-unbounded-prompt-growth",
+  "draft_path": "drafts/vault-antipattern-06-context-drift-and-unbounded-prompt-growth.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/06-context-drift-and-unbounded-prompt-growth.md@55eabf8"
+  ],
+  "failure_pattern": "反模式 · 长程上下文漂移与 Prompt 无界膨胀（来源：vault/anti-patterns/06-context-drift-and-unbounded-prompt-growth.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **整份日志与历史全量滚雪球**：每轮把数万行编译输出、完整源码或全历史工具返回值原样追加进消息数组，引发 Lost-in-the-Middle 注意力坍塌、指令漂移与费用指数级飙升。 2. **动态头部击穿 Prefix Cache**：每轮在 System Prompt 开头插入当前时间戳、步数或乱序工具定义，导致 KV Prefix Cache 命中率归零、首字延迟（TTFT）暴涨。 3. **无门控灌入全量知识库**：不设相似度阈值与字符预算硬上限，把无关规范卡片整包注入上下文造成 Prompt Drag。 ```go",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "agents",
+    "anti-pattern",
+    "compaction",
+    "context-drift",
+    "prefix-cache",
+    "prompt-bloat",
+    "swe-core"
+  ]
+}

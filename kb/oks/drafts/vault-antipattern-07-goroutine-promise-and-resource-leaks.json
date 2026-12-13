@@ -1,0 +1,42 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "go",
+      "typescript",
+      "python",
+      "backend",
+      "concurrency"
+    ],
+    "code_anchors": [
+      "internal/proxy/egress.go",
+      "internal/sandbox/docker.go",
+      "internal/api/server.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-backend",
+    "when_not_to_use": "执行完毕即刻退出且不驻留长循环的一次性短命 CLI 脚本"
+  },
+  "candidate_id": "vault-antipattern-07-goroutine-promise-and-resource-leaks",
+  "draft_path": "drafts/vault-antipattern-07-goroutine-promise-and-resource-leaks.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/07-goroutine-promise-and-resource-leaks.md@55eabf8"
+  ],
+  "failure_pattern": "反模式 · Goroutine/Promise 泄漏与连接句柄未释放（来源：vault/anti-patterns/07-goroutine-promise-and-resource-leaks.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **孤儿 Goroutine 永久阻塞**：后台 goroutine 向无缓冲 channel 写回结果，而调用方因超时或提前返回不再读取，导致 goroutine 与其闭包内存永久泄漏。 2. **忘记关闭 I/O 句柄与定时器**：忽略 `resp.Body.Close()`、`rows.Close()`、`file.Close()`、`ticker.Stop()` 或 `cancel()`，连接池与文件描述符（FD）在数小时内耗尽报 `too many open files`。 3. **悬浮 Promise 与未注销前端订阅**：路由切换或组件卸载时不取消 `AbortController`、`EventSource` 与 `setInterval`，幽灵回调持续发请求并覆盖新页面状态。 ```go",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "concurrency",
+    "context",
+    "defer",
+    "goroutine-leak",
+    "promise",
+    "resource-leak",
+    "swe-backend"
+  ]
+}

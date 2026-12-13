@@ -108,6 +108,61 @@
       "pattern": "(?:github_pat_[A-Za-z0-9_]{20,}|ghp_[A-Za-z0-9]{20,}|AIzaSy[A-Za-z0-9_\\-]{20,}|sk-proj-[A-Za-z0-9_\\-]{20,}|ctx7sk-[A-Za-z0-9_\\-]{16,})",
       "message": "Possible real API key or GitHub token leaked inside tracked repository file.",
       "fix_hint": "Move secrets immediately to gitignored `.env.local` and rotate the exposed credential."
+    },
+    {
+      "rule_id": "enforcer-no-transition-all-css",
+      "card_id": "ui-10-motion-discipline-and-micro-interactions",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["frontend/src/**/*.css"],
+      "exclude_globs": [],
+      "pattern": "transition\\s*:\\s*all\\b",
+      "message": "Forbidden `transition: all` detected in frontend CSS (causes layout reflow & jank).",
+      "fix_hint": "Transition explicit GPU-composited properties (`transform`, `opacity`) with bounded duration tokens."
+    },
+    {
+      "rule_id": "enforcer-no-eval-or-new-function",
+      "card_id": "ui-11-frontend-bundle-and-web-vitals-performance",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["frontend/src/**/*.ts"],
+      "exclude_globs": ["**/*.test.*", "**/tests/**"],
+      "pattern": "\\beval\\(|\\bnew\\s+Function\\(",
+      "message": "Dynamic code execution (`eval` or `new Function`) detected in frontend source.",
+      "fix_hint": "Remove dynamic code evaluation to preserve strict CSP safety and bundle tree-shaking."
+    },
+    {
+      "rule_id": "enforcer-no-sleep-in-core-go-tests",
+      "card_id": "antipattern-08-flaky-time-dependent-and-order-coupled-tests",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/domain/*_test.go", "internal/sweflow/*_test.go", "internal/api/*_test.go"],
+      "exclude_globs": [],
+      "pattern": "\\btime\\.Sleep\\(",
+      "message": "Wall-clock `time.Sleep(` detected in core Go test suite (source of CI flakiness).",
+      "fix_hint": "Use deterministic channels, contexts, or injected clocks instead of wall-clock sleeps."
+    },
+    {
+      "rule_id": "enforcer-no-unbounded-http-body-readall",
+      "card_id": "antipattern-05-n-plus-one-and-unbounded-memory-reads",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/api/**/*.go", "internal/sweflow/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bio\\.ReadAll\\(\\s*r\\.Body\\s*\\)",
+      "message": "Unbounded `io.ReadAll(r.Body)` detected in HTTP handler without explicit byte cap.",
+      "fix_hint": "Wrap request body with `http.MaxBytesReader` or `io.LimitReader` before reading."
+    },
+    {
+      "rule_id": "enforcer-no-jwt-parse-unverified",
+      "card_id": "backend-06-auth-jwt-rbac-and-session-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "cmd/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bParseUnverified\\(",
+      "message": "Unverified JWT parsing (`ParseUnverified`) detected in production Go code.",
+      "fix_hint": "Verify token signatures with an explicit algorithm whitelist (`EdDSA`/`RS256`) and full claims checks."
     }
   ]
 }

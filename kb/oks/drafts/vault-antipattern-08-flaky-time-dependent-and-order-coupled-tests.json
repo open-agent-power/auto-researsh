@@ -1,0 +1,41 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "go",
+      "python",
+      "typescript",
+      "testing",
+      "ci"
+    ],
+    "code_anchors": [
+      "internal/api/server_test.go",
+      "internal/store/sqlite_test.go",
+      "internal/sweflow/sweflow_test.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-core",
+    "when_not_to_use": "明确标记为长时稳定性浸泡压测（Soak Test）的独立非门禁套件"
+  },
+  "candidate_id": "vault-antipattern-08-flaky-time-dependent-and-order-coupled-tests",
+  "draft_path": "drafts/vault-antipattern-08-flaky-time-dependent-and-order-coupled-tests.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/08-flaky-time-dependent-and-order-coupled-tests.md@55eabf8"
+  ],
+  "failure_pattern": "反模式 · 依赖墙钟 Sleep、固定端口与顺序耦合的脆弱测试（来源：vault/anti-patterns/08-flaky-time-dependent-and-order-coupled-tests.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **用 `time.Sleep` 赌异步完成**：写 `time.Sleep(100 * time.Millisecond)` 等待后台协程落盘，本机空载偶发通过，上 CI 高负载随机失败，严重摧毁团队对红灯的信任。 2. **固定路径、固定端口与真实时钟耦合**：硬编码 `/tmp/test.db`、`:8080`、直接读 `time.Now()` 或依赖 Go `map` 随机迭代顺序，导致并行测试互相抢锁、跨午夜或跨时区莫名崩盘。 3. **测试间隐式顺序耦合**：`TestB` 依赖 `TestA` 写入的全局状态或数据库记录，单独 `-run TestB` 或开启 `-shuffle=on` 立刻失败。 ```go",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "clock",
+    "determinism",
+    "flaky-tests",
+    "isolation",
+    "swe-core",
+    "testing"
+  ]
+}
