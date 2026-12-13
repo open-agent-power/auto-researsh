@@ -1,76 +1,64 @@
-# Auto Research 核心原则、双轨松紧与解耦红线（v1.2）
+# Auto Research 核心原则、防腐机制与解耦红线（v2.0 封版）
 
-> 写这份文档只为一件事：**既不被死板流程拖死进度，也不因为随手乱试陷入“颅内高潮 / 假提效”——并确保团队始终围绕“把人类模糊想法变成真实可用软件、沉淀可复利配方资产”前进。**
-
----
-
-## 一、三大产品锚点（一切取舍的原点）
-
-1. **使用感与真实有效第一**：不仅代码补丁能过测试，更重要的是接得住人类一开始说不清的模糊意图，用最少反例和返工做出真正好用、符合预期的软件。只要超过三成失败卡在工具难用或需求跑偏，立刻停掉新花样，先修体验与对齐机制。
-2. **极致做减法与底盘封板**：用最少、最轻的架构达成效果。**现有 14 个 Go 核心包正式封板为领域无关底盘（Chassis），不再继续堆厚底层工具**；后续只围绕核心闭环增量构建轻量可插拔模块：
-   - 纯 Go 内环 `agentloop` 消灭 Go ↔ Python 跨进程胶水；
-   - 无状态 CLI（`go vet` / `pyright --outputjson` / `tsc --noEmit`）替代常驻 LSP（LSP 入 P2）；
-   - 标准强化 Docker（`--network=none --read-only --user`，共享 **3 个基础底座镜像**：Python / Go / Node+Playwright）替代早期 gVisor（gVisor 入 P2）；
-   - 前期纯 CLI + `runs/` JSON 闭环替代前端与 API（M4+ 套壳）；
-   - 进化优先走**非参数小样本演化**（OpenEvolve + ShinkaEvolve + GEPA + OKS），攒够 100+ 盲审轨迹再在 P2 训 LoRA。
-3. **“防拐杖变牢笼（Crutch-to-Cage）”与奥卡姆剪枝**：
-   - 严苛约束对弱模型（如 32B）是防错拐杖，但写死在底盘里对强模型或跨学科任务就是牢笼。**阶段流转和约束松紧度必须由 Recipe（配方）动态控制，不锁死在内核**；
-   - 配方进化引入**奥卡姆复杂度剪枝**：同等交付与安全指标下，阶段更少、约束更轻、耗时更短的配方永远胜出，严防越改越臃肿（Bloat）。
+> **核心守则**：既不被重型框架与流程官僚拖死，也不放任 AI 在多轮迭代中把项目写烂。**本轮 `v2.0` 文档正式封版后不再叠写规划文档，一切后续进展只认运行命令与实测证据。**
 
 ---
 
-## 二、核心解法：双轨松紧机制（彻底解决“太严拖死 vs 太松幻觉”）
+## 一、三不原则（止损边界）
 
-按场景切为两档速度：**平时 90% 时间轻装快跑，只有 10% 定版宣称时才动重锤。**
-
-### 模式 1 · 日常快跑模式（90% 开发与探索时间 — 极速、零官僚）
-> 适用场景：A 线调工具手感、试意图反例澄清、改 `experimental_params`、验证新进化假设是不是废话。
-
-- **只守 3 条不可破的物理底线**：
-  1. **不准删改或跳过测试**（`stopgates` 硬拦截，防止自欺）；
-  2. **选手方不偷看 B 线仓外隐藏断言与模拟器完整答案**（保持真盲审意义）；
-  3. **API Key / 私有隧道 URL 绝不写进 Git**（只走环境变量）。
-- **其余全部放开、怎么快怎么来**：
-  - 高频实验参数直接放进 Recipe 的 `experimental_params`，免改 Schema、免评审；
-  - 挑 **1–3 道真实任务** 顺手跑一下，看真实补丁质量、意图命中与工具手感就能决定留或弃；
-  - **绝对不拿“15 道独立题 + 3 次重复 + McNemar p 值”去卡日常试错！**
-
-### 模式 2 · 正式定版 / 晋升门槛（10% 关键节点 — 才动重锤）
-> 适用场景：**仅当**你要把某个候选配方固化为默认主配方、在周会宣布“显著优于基线”、或准备做参数微调/对外汇报结论时。
-
-- **此时必须同时满足 4 件事（缺一不可）**：
-  1. **独立盲审**：B 线 `judge` 验完 5 条 SHA-256，既有回归测试零回退（一票否决）；
-  2. **端到端总账与干净对照**：把生成、澄清、重试、树搜索分支、反思与 GPU 时长全算进总账；**凡触发兜底切模型的试次（`fallback_triggered: true`）自动剥离出正式对照统计，绝不串账**；
-  3. **足够样本**：`<15` 道独立题时如实写“**初步有效（小样本待扩量）**”，不拿 3 题波动当普遍规律；
-  4. **单页试验卡留痕**：把结论和 4 类一级失败归因写进 [实验台账](../experiments/README.md)。
+1. **不再自建底层 Coding Agent Harness**：底层写代码、跑终端、管理上下文直接交给宿主 Agent（Antigravity / Codex / Claude Code + 现成 Skills），吃满原厂模型与 Harness 联合训练的红利。实证研究（如 Microsoft *Freehand* 与 Codex/Claude Code 多模型评测）反复证明：**脚手架是弱模型的拐杖，过度脚手架只会给强模型带来 Token 拖累与指令冲突（Prompt Drag）**。
+2. **不幻想“100% 无人值守造软件”**：高风险新功能与产品手感必须保留极简人工拍板点（制片人模式），只对 L1 低风险运维放开高度自治。
+3. **不把易过期的外部资料抄成死文本塞进本地库**：框架 API、SDK 用法与前沿文献全部走实时权威源检索，本地垂类库只存**外部查不到的实战资产卡 + 外部原文轻指针**。
 
 ---
 
-## 三、行动必有依据、失败必有归因、知识定期减法
+## 二、自适应双轨速度：L1 短路快车道 vs L2/L3 完整闭环
 
-1. **行动必有依据（OKS 溯源闭环）**：每拆解完 1 个开源参考仓或读完 1 篇论文，不写长篇读后感，直接总结 `< 2 KB` 的标准 OKS 依据卡放进 `kb/oks/drafts/`（`evidence_run_ids` 标注 `repo:<owner/name>@<sha>` 或 `paper:<slug>`），人工审核后 `ar oks promote` 进 `wiki/`。此后新增模块或调整配方，直接引用对应的 **`OKS-xxx`** 编号。
-2. **失败 4 类一级归因标签**：所有失败轨迹统一打标归因，避免盲目乱改——`intent_gap`（意图未对齐）/ `tool_friction`（工具或编辑手感差）/ `model_reasoning`（模型推理能力不足）/ `infra_noise`（环境/Docker/隧道故障）。
-3. **及时归档与 OKS 定期做减法**：
-   - `docs/core/` 永远只保留核心导航与 4–5 份高信噪比文档；
-   - `docs/experiments/` 中被新基线替代或证伪的记录，当天 `git mv` 移入 `docs/archive/experiments/`；
-   - `kb/oks/wiki/` 卡片须标注适用模型档位（`model_tier`），一旦模型换代或发现卡片互掐/拖后腿，及时标记 `deprecated` 并移出活跃召回池。
+防审批疲劳、防重流程拖慢强模型，按任务风险直接分流：
+
+- **L1 短路快车道（低风险维护：修明确报错、小 Bug、补单测、清死代码与过期档案）**：
+  - **直接跳过 S1 反例选择题和 S2 复杂切片**，走极速直通线：`痛点输入 → 独立 Worktree 修改 → L1/L2 确定性物理与回归门禁全过 → 自动开 Draft PR（附精简证据摘要）`。
+- **L2 / L3 完整制片人闭环（中/高风险：新功能、高歧义体验变更、跨模块/核心契约修改）**：
+  - 必过 **介入 B（体验边界反例签字 + `Explicit Non-Goals` 确认）** 与 **介入 E（Proof-of-Work 证据卡终审）**。
+- **日常探索（Mode 1）vs 正式定版（Mode 2）**：
+  - 日常 90% 探索守 3 条物理底线（不删改回归测试、不偷看仓外 Holdout 断言、密钥绝不入 Git），1–3 题看真实结果即可决策；
+  - 只有固化默认主配方、晋升核心资产或对外宣布显著更优时，才启用 Mode 2（独立盲审 + 剥离 `fallback_triggered` 与 `infra_noise` + 统计检验与端到端算账）。
 
 ---
 
-## 四、极简解耦与防腐化红线（4 条硬约束）
+## 三、防止项目腐烂的 4 把机械手术刀
 
-除上述产品原则外，只额外守住这 **4 条低耦合硬线**（能用脚本自动检查的不靠口头喊，其余一律放手快跑）：
+AI 持续迭代会同时引发 4 类腐烂，凡能靠脚本机械拦截的，绝不靠口头提醒：
 
-1. **4 层单向依赖矩阵（`ar check-boundaries` 长期看门）**：
-   - **底层契约零反向依赖**：`internal/contracts` 与 `internal/domain` 仅依赖 Go 标准库（及单向基础定义），**严禁** import 任何实现包（`agentloop` / `aci` / `scheduler` / `sandbox` / `judge` / `gate` / `store`）；
-   - **执行侧隔离评测侧**：`agentloop` / `aci` / `stopgates` / `scheduler` **严禁** import `judge` / `gate` / `evalpack`；
-   - **考场侧不调选手代码**：`judge` / `gate` / `evalpack` **严禁** import `agentloop` / `aci` / `scheduler`，只通过 `runs/` 工件与契约数据交互；
-   - **调度/内环只认 `domain.DomainPack` 接口**：禁止在内核写死 `domain.SWEPack` 具体类型，具体插件只在 `cmd/` 入口装配注入。
-2. **跨语言契约遵循「Additive-Only（只增不破坏）」**：
-   - `contracts/*.schema.json` 与 `runs/<run_id>/` 工件做小迭代时**只允许追加可选字段**（如 `fallback_triggered`、`failure_category`），读写双方对缺失字段必须有安全默认值，禁止原地改名或删旧字段；只有破坏性改版时才联合升级 `schema_version`。
+1. **防架构与代码腐烂**：
+   - **单向依赖防火墙**（`ar check-boundaries` 越界即红灯）；
+   - **五层倒金字塔纠错**（沿用 `media-autoresearch` 的 `verify-and-evolve`：同类错误踩第 2 次必须下沉到 **Layer 1 可复用组件 → Layer 2 Schema → Layer 3 物理 Linter → Layer 4 行为回归单测**，严禁条件反射往 `AGENTS.md` 叠警告文字）；
+   - 定期清理死代码与废弃配置（Zero Dead Code）。
+2. **防需求与功能腐烂**：
+   - `Project Profile` 中强制写死 **`Explicit Non-Goals`（本项目明确不需要什么）**，分诊与方案评审命中 Non-Goals 一票否决；
+   - **奥卡姆减法门禁**：任何进化提案若增加代码/配置复杂度却无真实痛点缓解或指标提升，默认拒绝。
+3. **防测试与评测腐烂**：
+   - **测试所有权隔离**：编码 Agent 禁止擅自删改或削弱既有回归断言（除非 `DeltaSpec` 显式变更并经人工确认）；
+   - **仓外 Holdout 场景**：核心端到端用户场景存放在编码 Agent 不可见的目录，根除 Reward Hacking；
+   - 核心主路径盯 **`pass^k`（连续多次全过）**，而非偶尔碰巧过一次的 `pass@k`。
+4. **防知识库与档案腐烂（放弃脆性多卡自动扣分，改用双铁证）**：
+   - 一次任务往往同时召回 3–4 张 OKS 卡，纯脚本自动扣分存在严重的多因归因噪声，极易误杀好卡；
+   - 改为**两条确定性除腐铁证**：① **Code-Anchored 死链漂移检测**（每张卡声明 `code_anchors` 文件/符号路径与 `last_verified_commit`，PR 改动对应锚点或删除 API 时由 CI / `/compound-refresh` 自动标 `stale`）；② **人工打回显式勾选**（介入 E 人工打回时可选勾选“是否被某张旧卡误导”，精确淘汰零误杀）。
+
+---
+
+## 四、极简解耦与防腐化工程红线（4 条硬约束）
+
+1. **4 层单向依赖矩阵（`ar check-boundaries` 看门）**：
+   - **底层契约零反向依赖**：`internal/contracts` 与 `internal/domain` 仅依赖标准库（及单向基础定义），严禁 import 任何实现包（`agentloop` / `aci` / `scheduler` / `sandbox` / `judge` / `gate` / `store`）；
+   - **执行侧隔离评测侧**：`agentloop` / `aci` / `stopgates` / `scheduler` 严禁 import `judge` / `gate` / `evalpack`；
+   - **考场侧不反向调选手包**：`judge` / `gate` / `evalpack` 严禁 import `agentloop` / `aci` / `scheduler`，只通过 `runs/` 工件与契约交互；
+   - **内核只认 `domain.DomainPack` 接口**：禁止在调度或内核写死具体领域插件（如 `domain.SWEPack`），具体插件只在 `cmd/` 入口装配注入。
+2. **跨语言契约 `Additive-Only`（只增不破坏）**：
+   - `contracts/*.schema.json` 与 `runs/<run_id>/` 工件小迭代只允许追加可选字段（如 `fallback_triggered`、`failure_category`），读写双方对缺失字段须安全兜底，禁止原地改名或删旧字段；破坏性改版须联合升级 `schema_version`。
 3. **`internal/*` 禁全局可变状态与散读环境变量**：
-   - 严禁包内 `var globalClient / defaultCfg`（避免多 Worktree 并发竞态与测试污染）；
-   - 环境变量与 CLI 参数只在 `cmd/` 入口读取并组装注入；所有外部 I/O（LLM、Docker、FS、模拟用户）必须经由接口（`WorkspaceExecutor`、`UserSimulator` 等）并显式透传 `context.Context`。
+   - 严禁包内 `var globalClient / defaultCfg`（避免多 Worktree 并发 `-race` 竞态与测试串状态）；
+   - 环境变量与 CLI 参数只在 `cmd/` 入口读取装配注入；所有外部 I/O（LLM、Docker、FS、模拟用户）必须过接口并显式透传 `context.Context`。
 4. **`cmd/` 极薄 + 禁跨线“顺手重构”**：
-   - `cmd/ar` / `cmd/ar-solve` 只负责参数解析与装配，不写业务逻辑，降低 A/B 线争抢 `main.go` 的概率；
-   - 不顺手改或批量格式化对方职责目录代码；修改跨线契约先更新 `internal/contracts` / `internal/domain` 并附带兼容单测。
+   - `cmd/ar` / `cmd/ar-solve` 只做参数解析与依赖组装，不堆业务逻辑；
+   - 改己方模块时不顺手重构或批量格式化对方职责目录；跨线接口调整先更新 `internal/contracts` / `internal/domain` 并附带兼容单测。
