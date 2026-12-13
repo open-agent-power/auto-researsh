@@ -1,0 +1,21 @@
+{
+  "id": "01-botanical-mist-workbench",
+  "title": "Botanical Mist Workbench",
+  "archetype": "Calm light scientific & engineering control plane",
+  "best_for": [
+    "Long-session research & engineering workbenches",
+    "Workflow canvas + inspector drawer layouts",
+    "Multi-page evidence review with low visual fatigue"
+  ],
+  "when_not_to_use": "Avoid for dark-room NOC wallboards, sub-second financial trading terminals, or marketing landing pages requiring high-saturation hero art.",
+  "preview_swatches": [
+    "#F4F5F2",
+    "#FFFFFF",
+    "#2F5B41",
+    "#8D7956",
+    "#796B8D"
+  ],
+  "owner": "ui-craft-team",
+  "ttl_days": 90,
+  "updated": "2026-12-14"
+}

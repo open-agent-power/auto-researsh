@@ -1,0 +1,35 @@
+{
+  "schema_version": "auto-research.pricing-catalog/v0.1",
+  "models": {
+    "gemini-2.5-pro": {
+      "input_per_1m_usd": 1.25,
+      "cached_input_per_1m_usd": 0.3125,
+      "output_per_1m_usd": 10.0
+    },
+    "gemini-2.5-flash": {
+      "input_per_1m_usd": 0.3,
+      "cached_input_per_1m_usd": 0.075,
+      "output_per_1m_usd": 2.5
+    },
+    "claude-sonnet-4": {
+      "input_per_1m_usd": 3.0,
+      "cached_input_per_1m_usd": 0.3,
+      "output_per_1m_usd": 15.0
+    },
+    "gpt-5": {
+      "input_per_1m_usd": 1.25,
+      "cached_input_per_1m_usd": 0.125,
+      "output_per_1m_usd": 10.0
+    },
+    "codex-mini": {
+      "input_per_1m_usd": 1.5,
+      "cached_input_per_1m_usd": 0.375,
+      "output_per_1m_usd": 6.0
+    },
+    "local-vllm": {
+      "input_per_1m_usd": 0.0,
+      "cached_input_per_1m_usd": 0.0,
+      "output_per_1m_usd": 0.0
+    }
+  }
+}

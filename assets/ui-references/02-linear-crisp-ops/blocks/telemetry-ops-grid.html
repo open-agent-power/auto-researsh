@@ -1,0 +1,50 @@
+<section class="ops-console" aria-label="Operational Telemetry Grid">
+  <header class="ops-toolbar">
+    <div>
+      <h2 class="ops-heading">Execution Queue &amp; Gate Telemetry</h2>
+      <p class="ops-subhead">Live worker pool status with deterministic tabular metrics</p>
+    </div>
+    <div class="ops-toolbar-actions">
+      <span class="ops-badge ops-badge--emerald">Healthy: 12</span>
+      <span class="ops-badge ops-badge--amber">Retry: 1</span>
+      <button type="button" class="ops-btn ops-btn--indigo">Dispatch Run</button>
+    </div>
+  </header>
+
+  <div class="ops-table-wrap">
+    <table class="ops-table">
+      <thead>
+        <tr>
+          <th scope="col">Run ID</th>
+          <th scope="col">Tier</th>
+          <th scope="col">Status</th>
+          <th scope="col" class="ops-num">Duration</th>
+          <th scope="col" class="ops-num">Budget (USD)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="ops-mono">run-20261214-084</td>
+          <td>L2 Standard</td>
+          <td><span class="ops-badge ops-badge--emerald">Delivered</span></td>
+          <td class="ops-mono ops-num">42.3s</td>
+          <td class="ops-mono ops-num">$0.1420</td>
+        </tr>
+        <tr>
+          <td class="ops-mono">run-20261214-085</td>
+          <td>L3 Critical</td>
+          <td><span class="ops-badge ops-badge--amber">Verifying</span></td>
+          <td class="ops-mono ops-num">18.9s</td>
+          <td class="ops-mono ops-num">$0.0850</td>
+        </tr>
+        <tr>
+          <td class="ops-mono">run-20261214-086</td>
+          <td>L2 Standard</td>
+          <td><span class="ops-badge ops-badge--crimson">Tripped</span></td>
+          <td class="ops-mono ops-num">61.0s</td>
+          <td class="ops-mono ops-num">$0.2100</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>

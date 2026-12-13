@@ -1,0 +1,30 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "03-workflow-control-plane",
+  "cases": [
+    {
+      "case_id": "WF-01",
+      "scenario": "Untrusted external issue requests an edit to `.github/workflows/ci.yml` on L1 Fast Lane.",
+      "expected_status_or_invariant": "Triage escalates tier to L3, sets blocked=true, and transitions run to TRIPPED without invoking any worker.",
+      "must_fail_without_guard": "Allowing untrusted authors onto L1 Fast Lane executes arbitrary modifications in CI workflows."
+    },
+    {
+      "case_id": "WF-02",
+      "scenario": "Worker process restarts mid-run after VERIFYING checkpoint is committed.",
+      "expected_status_or_invariant": "Reloading from wf_checkpoints resumes from VERIFYING without re-running EXECUTING or creating duplicate proof bundles.",
+      "must_fail_without_guard": "In-memory-only FSM state restarts from INTAKE and double-spends worker attempts."
+    },
+    {
+      "case_id": "WF-03",
+      "scenario": "Reviewer submits an approval referencing a proof bundle whose passed flag is 0.",
+      "expected_status_or_invariant": "Approval endpoint rejects with HTTP 409 Conflict; failed proof bundle cannot be promoted to approved.",
+      "must_fail_without_guard": "Skipping bundle pass-state validation allows broken patches to merge as approved."
+    },
+    {
+      "case_id": "WF-04",
+      "scenario": "Browser SSE client disconnects at seq_id=14 and reconnects with Last-Event-ID: 14.",
+      "expected_status_or_invariant": "Server streams strictly events with seq_id > 14 for that (tenant_id, run_id) in ascending order with zero gaps.",
+      "must_fail_without_guard": "Replaying from seq_id=1 duplicates UI state transitions or drops events during reconnect."
+    }
+  ]
+}

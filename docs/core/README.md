@@ -1,11 +1,14 @@
-# Auto Research 核心文档导航（`docs/core/` · v2.1）
+# Auto Research 核心文档导航（`docs/core/` · v2.2）
 
 > **防跑偏 30 秒速查**：
 > - **唯一远端主仓与活跃分支**：`https://github.com/open-agent-power/auto-researsh.git` · 分支 **`main`**
-> - **核心定位（v2.1 硬机制控制面 + 实操手艺资产库）**：
->   1. **保留 Web 控台 + Go 确定性后端 + Python 演进引擎**，彻底拒绝“纯 `SKILL.md` 提示词治国”——流程状态、工具权限、门禁拦截与断点恢复全由后端代码硬执行，底层写代码苦力调用现成强模型/宿主执行器；
->   2. **拒绝“责任转移”**：不靠繁琐前置问卷和频繁中途打断折磨人；起飞前一次收口、起飞后后台内部自愈跑到底，**人的注意力只留给 4 件事：看 UI 审美、看解决的实际问题、看真实评测对比、亲自体验**；
->   3. **尽快补齐软件工程硬核手艺资产**：借鉴 `media-autoresearch` 靠 100+ 手艺卡跑顺的经验，快速建设 5 组可召回 SWE 实战资产卡（`ui-craft` / `backend-arch` / `fullstack-recipes` / `eval-and-qa` / `anti-patterns`），并用 **4 路全自动信号** 驱动真实演进与防腐蚀。
+> - **核心定位（v2.2 极薄棘轮控制壳 + 4 层可执行资产 + 注意力对齐看板）**：
+>   1. **极薄 Karpathy 棘轮与不可变裁判（`internal/sweflow` + `project-harness.json`）**：高频编码外包给现成强宿主执行器（[worker_adapter.py](../../scripts/worker_adapter.py)），Go 控制面只管多项目解耦、Worktree 隔离与 `changes.patch`/隔离分支导出、门禁前不可变测试/规则 SHA-256 防篡改、三态预算与同错熔断（[pricing-catalog.json](../../config/pricing-catalog.json)）；
+>   2. **4 层可执行工程资产，告别纯 `.md` 约束**：
+>      - **UI 视觉定调原型库**（[assets/ui-references/](../../assets/ui-references/README.md)）：立项选定即通过 `swe_vault.py freeze-ui` 冻结为 W3C Design Tokens 与 CSS 变量；
+>      - **按业务组织的后端模块包**（`assets/business-modules/`：`01-iam-workspace` / `02-billing-quota-ledger` / `03-workflow-control-plane`）：含真实 `sqlite3` 实测的 `schema.sql`、`module.manifest.json`（独占表/公共接口/事件）、契约 Schema、业务级 `enforcers.json` 与验收矩阵；
+>      - **Policy-as-Code 机械硬门禁**（[rules.json](../../vault/enforcers/rules.json) + 业务模块规则）与 **改造版 OKS 治理**（`L0–L3` 预算截断、`signal` 报错精准召回、`TTL`/漂移体检、`capture-fixup` 隐式纠偏与统一 [assets/catalog.json](../../assets/catalog.json)）；
+>   3. **人类注意力对齐工作台（`internal/api` + `frontend/src/r3-console.ts`）**：顶栏极简预算胶囊、总览页待拍板成品证据卡（`POST /api/v1/runs/{id}/decision` 幂等回写遥测）与统一资产健康灯；底层保持 `internal/domain.DomainPack` 隔离，**先跑透软件工程闭环，长期平滑迁移至科研与材料自动化**。
 
 ## 核心文档清单（永远保持 ≤ 5 份高信噪比文档）
 

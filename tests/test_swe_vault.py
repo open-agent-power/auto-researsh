@@ -1,5 +1,8 @@
+import datetime as dt
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -129,6 +132,300 @@ updated: 2026-12-13
             self.assertIn("enforcer-no-scattered-env-in-core", hit_rules)
             self.assertIn("enforcer-no-ai-slop-gradient", hit_rules)
             self.assertIn("enforcer-no-test-skip-tampering", hit_rules)
+
+    def test_validate_assets_passes_real_repo_and_catches_broken_sql_and_missing_owned_tables(self) -> None:
+        rep = swe_vault.validate_assets(REPO_ROOT)
+        self.assertTrue(rep["ok"], f"expected real repo assets valid, got errors: {rep['errors']}")
+        self.assertEqual(rep["ui_presets_checked"], 3)
+        self.assertEqual(rep["business_modules_checked"], 3)
+        self.assertEqual(rep["sql_tables_verified"], 14)
+
+        # Copy assets into a temp dir and inject broken SQL + missing owned_table + bad CSS
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "assets", root / "assets")
+            # Create dummy anchored files for module 03 so only injected errors trigger
+            for rel_anchor in (
+                "internal/sweflow/engine.go",
+                "internal/sweflow/modules.go",
+                "internal/store/sqlite.go",
+                "internal/api/server.go",
+            ):
+                p = root / rel_anchor
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("package stub\n", encoding="utf-8")
+
+            # 1) Break SQL syntax in module 01
+            m1_sql = root / "assets" / "business-modules" / "01-iam-workspace" / "schema.sql"
+            m1_sql.write_text("CREATE TABL broken_syntax (id TEXT;\n", encoding="utf-8")
+
+            # 2) Drop a declared owned_table from module 02 schema.sql
+            m2_sql = root / "assets" / "business-modules" / "02-billing-quota-ledger" / "schema.sql"
+            m2_sql.write_text("CREATE TABLE IF NOT EXISTS billing_plans (plan_id TEXT PRIMARY KEY);\n", encoding="utf-8")
+
+            # 3) Inject forbidden transition: all in preset 01 CSS
+            p1_css = root / "assets" / "ui-references" / "01-botanical-mist-workbench" / "blocks" / "proof-workbench-card.css"
+            p1_css.write_text(p1_css.read_text(encoding="utf-8") + "\n.bad { transition: all 200ms; }\n", encoding="utf-8")
+
+            bad = swe_vault.validate_assets(root)
+            self.assertFalse(bad["ok"])
+            joined = "\n".join(bad["errors"])
+            self.assertIn("SQLite execution error", joined)
+            self.assertIn("declared owned_table `billing_reservations` was not created", joined)
+            self.assertIn("forbidden `transition: all`", joined)
+
+    def test_enforce_merges_business_module_enforcers(self) -> None:
+        rep = swe_vault.enforce_vault_rules(REPO_ROOT)
+        self.assertTrue(rep["ok"], f"unexpected repo enforcement violations: {rep['violations']}")
+        # 15 vault rules + 6 business module rules = 21
+        self.assertGreaterEqual(rep["rules_evaluated"], 21)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "assets" / "business-modules", root / "assets" / "business-modules")
+            # Inject float money column in billing schema & JWT none alg in Go
+            bad_sql = root / "assets" / "business-modules" / "02-billing-quota-ledger" / "bad_migration.sql"
+            bad_sql.write_text("CREATE TABLE t (amount_micro_usd REAL NOT NULL);\n", encoding="utf-8")
+            (root / "internal" / "auth").mkdir(parents=True)
+            (root / "internal" / "auth" / "jwt.go").write_text(
+                "package auth\nvar m = jwt.SigningMethodNone\n", encoding="utf-8"
+            )
+            (root / "internal" / "wf").mkdir(parents=True)
+            (root / "internal" / "wf" / "bypass.go").write_text(
+                "package wf\nvar SkipHumanApproval = true\n", encoding="utf-8"
+            )
+
+            bad_rep = swe_vault.enforce_vault_rules(root)
+            self.assertFalse(bad_rep["ok"])
+            hit_rules = {v["rule_id"] for v in bad_rep["violations"]}
+            self.assertIn("bm-billing-no-float-money-sql", hit_rules)
+            self.assertIn("bm-iam-no-jwt-none-alg", hit_rules)
+            self.assertIn("bm-wf-no-bypass-approval-flag", hit_rules)
+
+    def test_recall_signal_mode_progressive_l0_l2_ttl_and_telemetry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "vault" / "anti-patterns").mkdir(parents=True)
+            (root / "vault" / "ui-craft").mkdir(parents=True)
+
+            # High-scoring fresh anti-pattern card
+            (root / "vault" / "anti-patterns" / "ap1.md").write_text(
+                """---
+id: ap-timeout-retry
+title: Timeout Retry Guard
+asset_type: anti-pattern
+vertical: swe-core
+status: verified
+applies_to: [go]
+when_not_to_use: never
+tags: [timeout, retry, error]
+code_anchors: []
+last_verified_commit: ""
+provenance: test
+references: [https://owasp.org/]
+verified_runs: 2
+updated: 2026-12-10
+---
+
+""" + ("Always bound HTTP retries with explicit context deadlines and backoff jitter. " * 15),
+                encoding="utf-8",
+            )
+
+            # Low-scoring fresh card for L0 title-only check
+            (root / "vault" / "ui-craft" / "ui1.md").write_text(
+                """---
+id: ui-retry-banner
+title: Inline Banner Spacing
+asset_type: ui-craft
+vertical: web-ui
+status: verified
+applies_to: [go, typescript]
+when_not_to_use: cli only
+tags: [spacing, banner]
+code_anchors: []
+last_verified_commit: ""
+provenance: test
+references: [https://component.gallery/]
+verified_runs: 1
+updated: 2026-12-10
+---
+
+Shows a quiet retry banner when network timeout occurs in browser views.
+""",
+                encoding="utf-8",
+            )
+
+            # Stale TTL anti-pattern card (older than 180 days from 2026-12-14)
+            (root / "vault" / "anti-patterns" / "stale.md").write_text(
+                """---
+id: ap-stale-timeout
+title: Legacy Timeout Recovery
+asset_type: anti-pattern
+vertical: swe-core
+status: verified
+applies_to: [go]
+when_not_to_use: never
+tags: [timeout, retry, error]
+code_anchors: []
+last_verified_commit: ""
+provenance: test
+references: [https://owasp.org/]
+verified_runs: 1
+updated: 2025-01-01
+---
+
+Legacy timeout card that should be hidden by TTL gate unless include_stale is set.
+""",
+                encoding="utf-8",
+            )
+
+            ref_today = dt.date(2026, 12, 14)
+            telem = root / "runs" / "asset-telemetry.jsonl"
+
+            # Signal mode: top_k=2 default, floor=0.9 default, excludes stale & non-troubleshooting UI card
+            sig_hits = swe_vault.recall_cards(
+                root,
+                query="timeout retry error",
+                mode="signal",
+                ttl_days=180,
+                telemetry_file=telem,
+                reference_date=ref_today,
+            )
+            self.assertEqual([h["id"] for h in sig_hits], ["ap-timeout-retry"])
+            self.assertLessEqual(len(sig_hits), 2)
+            self.assertEqual(sig_hits[0]["explain"]["mode"], "signal")
+            self.assertFalse(sig_hits[0]["stale_ttl"])
+
+            # Verify telemetry JSONL recorded the hit
+            lines = telem.read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(lines), 1)
+            rec = json.loads(lines[0])
+            self.assertEqual(rec["mode"], "signal")
+            self.assertEqual(rec["hit_ids"], ["ap-timeout-retry"])
+
+            # Stale card appears only when include_stale=True
+            stale_hits = swe_vault.recall_cards(
+                root,
+                query="timeout retry error",
+                mode="signal",
+                ttl_days=180,
+                include_stale=True,
+                reference_date=ref_today,
+            )
+            stale_map = {h["id"]: h for h in stale_hits}
+            self.assertIn("ap-stale-timeout", stale_map)
+            self.assertTrue(stale_map["ap-stale-timeout"]["stale_ttl"])
+
+            # L0 vs L2 truncation check: lower floor to 0.2, title_only_floor=1.0
+            budget_hits = swe_vault.recall_cards(
+                root,
+                query="timeout retry",
+                floor=0.2,
+                title_only_floor=1.0,
+                preview_chars=120,
+                reference_date=ref_today,
+            )
+            by_id = {h["id"]: h for h in budget_hits}
+            self.assertIn("ap-timeout-retry", by_id)
+            self.assertIn("ui-retry-banner", by_id)
+            self.assertEqual(by_id["ui-retry-banner"]["disclosure_level"], "L0")
+            self.assertEqual(by_id["ui-retry-banner"]["preview"], "")
+            self.assertIn(by_id["ap-timeout-retry"]["disclosure_level"], {"L2", "L3"})
+            self.assertTrue(by_id["ap-timeout-retry"]["preview"].endswith("..."))
+
+    def test_freeze_ui_generates_valid_css_variables_and_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "frozen-theme"
+            res = swe_vault.freeze_ui_preset(REPO_ROOT, "01-botanical-mist-workbench", out_dir)
+            self.assertTrue(res["ok"])
+            self.assertGreaterEqual(res["tokens_count"], 20)
+
+            json_file = out_dir / "design-tokens.json"
+            css_file = out_dir / "design-tokens.css"
+            self.assertTrue(json_file.exists())
+            self.assertTrue(css_file.exists())
+
+            tokens_doc = json.loads(json_file.read_text(encoding="utf-8"))
+            self.assertEqual(tokens_doc["color"]["bg"]["canvas"]["$value"], "#F4F5F2")
+
+            css_text = css_file.read_text(encoding="utf-8")
+            self.assertIn(":root {", css_text)
+            self.assertIn("--color-bg-canvas: #F4F5F2;", css_text)
+            self.assertIn('--font-family-ui: "Segoe UI", "PingFang SC", system-ui, sans-serif;', css_text)
+            self.assertNotIn("#7C3AED", css_text.upper())
+            self.assertNotIn("transition: all", css_text.lower())
+
+    def test_catalog_builds_unified_inventory_with_telemetry_hits(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "catalog.json"
+            cat = swe_vault.build_asset_catalog(REPO_ROOT, out_path=out_file)
+            self.assertTrue(out_file.exists())
+            self.assertEqual(cat["schema_version"], "auto-research.asset-catalog/v0.1")
+            self.assertEqual(cat["summary"]["ui_references"], 3)
+            self.assertEqual(cat["summary"]["business_modules"], 3)
+            self.assertGreaterEqual(cat["summary"]["enforcer_rules"], 21)
+            self.assertGreaterEqual(cat["summary"]["vault_cards"], 40)
+
+            # Verify telemetry hit counting in a temp workspace
+            troot = Path(tmp) / "repo"
+            shutil.copytree(REPO_ROOT / "assets", troot / "assets")
+            (troot / "runs").mkdir(parents=True)
+            (troot / "runs" / "asset-telemetry.jsonl").write_text(
+                json.dumps({"hit_ids": ["01-botanical-mist-workbench", "02-billing-quota-ledger"]}) + "\n",
+                encoding="utf-8",
+            )
+            tcat = swe_vault.build_asset_catalog(troot, out_path=troot / "assets" / "catalog.json")
+            ui_hits = {u["id"]: u["hit_count"] for u in tcat["ui_references"]}
+            bm_hits = {m["module_id"]: m["hit_count"] for m in tcat["business_modules"]}
+            self.assertEqual(ui_hits["01-botanical-mist-workbench"], 1)
+            self.assertEqual(bm_hits["02-billing-quota-ledger"], 1)
+
+    def test_capture_fixup_in_temp_git_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = {
+                "GIT_AUTHOR_NAME": "Test User",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test User",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+                "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=str(root), env=env, check=True)
+            sample = root / "service.py"
+            sample.write_text("def calc(x):\n    return x + 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "service.py"], cwd=str(root), env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "agent patch"], cwd=str(root), env=env, check=True)
+
+            # Human applies a fixup commit
+            sample.write_text("def calc(x):\n    if x < 0:\n        raise ValueError('neg')\n    return x + 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "service.py"], cwd=str(root), env=env, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "human fixup"], cwd=str(root), env=env, check=True)
+
+            res = swe_vault.capture_human_fixup(
+                root,
+                base_ref="HEAD~1",
+                head_ref="HEAD",
+                run_id="swe-run-999",
+                runs_dir="runs",
+                kb_dir="kb/oks",
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["candidate_id"], "fixup-swe-run-999")
+            self.assertEqual(res["modified_files"], ["service.py"])
+            self.assertGreaterEqual(res["changed_lines"], 2)
+
+            draft = json.loads((root / "kb" / "oks" / "drafts" / "fixup-swe-run-999.json").read_text(encoding="utf-8"))
+            self.assertEqual(draft["schema_version"], "auto-research.oks-candidate/v0.4")
+            self.assertFalse(draft["overfit_check_passed"])
+            self.assertIsNone(draft["reviewer_signoff"])
+            self.assertEqual(draft["evidence_run_ids"], ["swe-run-999"])
+
+            evo_lines = (root / "runs" / "evolution.jsonl").read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(evo_lines), 1)
+            evo = json.loads(evo_lines[0])
+            self.assertEqual(evo["status"], "human_fixup")
+            self.assertEqual(evo["run_id"], "swe-run-999")
+            self.assertEqual(evo["human_fixup_lines"], res["changed_lines"])
 
 
 if __name__ == "__main__":

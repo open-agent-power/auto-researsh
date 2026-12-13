@@ -1,0 +1,28 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "03-workflow-control-plane",
+  "rules": [
+    {
+      "rule_id": "bm-wf-no-polling-sleep-loop",
+      "card_id": "backend-02-sqlite-wal-idempotency-and-state-machines",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/api/**/*.go", "internal/sweflow/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "for\\s*\\{\\s*time\\.Sleep\\(",
+      "message": "Uncancellable `for { time.Sleep(...) }` polling loop detected in workflow/API package.",
+      "fix_hint": "Use `select` with `ctx.Done()` and `time.NewTicker` so SSE streams and FSM workers exit cleanly."
+    },
+    {
+      "rule_id": "bm-wf-no-bypass-approval-flag",
+      "card_id": "antipattern-01-fake-ai-theater-and-silent-downgrade",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "recipes/**/*.json"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "SkipHumanApproval\\s*[:=]\\s*true|\"skip_human_approval\"\\s*:\\s*true",
+      "message": "Forbidden human approval bypass flag detected in workflow execution or recipe.",
+      "fix_hint": "Require explicit reviewer decision recorded against an immutable proof bundle hash."
+    }
+  ]
+}

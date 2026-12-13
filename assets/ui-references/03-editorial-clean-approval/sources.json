@@ -1,0 +1,27 @@
+{
+  "preset_id": "03-editorial-clean-approval",
+  "registry_standard": "https://ui.shadcn.com/docs/registry",
+  "design_systems": [
+    {
+      "name": "Shopify Polaris",
+      "url": "https://polaris.shopify.com/",
+      "what_to_borrow": "High-clarity approval footers, explicit destructive confirmation patterns, and structured form callouts."
+    },
+    {
+      "name": "Stripe Documentation",
+      "url": "https://docs.stripe.com/",
+      "what_to_borrow": "68ch reading measure, crisp typographic hierarchy, and clean inline code evidence blocks."
+    },
+    {
+      "name": "Radix UI Primitives",
+      "url": "https://www.radix-ui.com/primitives",
+      "what_to_borrow": "Accessible AlertDialog and keyboard focus-return behavior for irreversible approval actions."
+    },
+    {
+      "name": "W3C Design Tokens Format",
+      "url": "https://tr.designtokens.org/format/",
+      "what_to_borrow": "Standardized token interchange for editorial typography and semantic action surfaces."
+    }
+  ],
+  "mobbin_links": []
+}

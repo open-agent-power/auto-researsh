@@ -1,0 +1,53 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "03-workflow-control-plane",
+  "domain": "Task Triage, Durable Run FSM, Checkpoints, Gate Proof Bundles, Human Approvals & SSE Replay",
+  "owner": "sweflow-core-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "sweflow.Triage",
+    "sweflow.NewEngine",
+    "sweflow.Engine.Run",
+    "sweflow.AppendEvolutionEntry",
+    "sweflow.RecordHumanFixup",
+    "store.OpenSQLiteStore",
+    "store.SQLiteStore.AppendEvent",
+    "api.NewHandler"
+  ],
+  "owned_tables": [
+    "wf_runs",
+    "wf_checkpoints",
+    "wf_proof_bundles",
+    "wf_approvals",
+    "wf_stream_events"
+  ],
+  "published_events": [
+    "workflow.run.triaged.v1",
+    "workflow.run.checkpointed.v1",
+    "workflow.run.completed.v1",
+    "workflow.approval.decided.v1"
+  ],
+  "subscribed_events": [
+    "billing.quota.threshold_reached.v1",
+    "iam.api_key.revoked.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "Temporal",
+      "url": "https://github.com/temporalio/temporal",
+      "focus": "Durable workflow history replay, deterministic state transitions, and activity retry bounds"
+    },
+    {
+      "name": "Hatchet",
+      "url": "https://github.com/hatchet-dev/hatchet",
+      "focus": "Event-driven task dispatch, worker step durability, and live log/SSE streaming"
+    }
+  ],
+  "code_anchors": [
+    "internal/sweflow/engine.go",
+    "internal/sweflow/modules.go",
+    "internal/store/sqlite.go",
+    "internal/api/server.go"
+  ]
+}

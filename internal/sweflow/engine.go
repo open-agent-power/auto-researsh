@@ -8,22 +8,31 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 )
 
+var attemptNumRe = regexp.MustCompile(`\battempt\s+\d+\b`)
+
 // EngineConfig wires the 6 abstracted SWE lifecycle modules with explicit dependency injection.
 type EngineConfig struct {
-	RepoRoot            string
-	RunsDir             string
-	Guard               ProjectGuard
-	Assets              AssetContextProvider
-	Worker              Worker
-	Verifier            GateVerifier
-	MaxSelfHealAttempts int
-	RecipeID            string
+	RepoRoot                string
+	RunsDir                 string
+	Guard                   ProjectGuard
+	Assets                  AssetContextProvider
+	Worker                  Worker
+	Verifier                GateVerifier
+	MaxSelfHealAttempts     int
+	RecipeID                string
+	ImmutablePaths          []string
+	MaxRunUSD               float64
+	DailyCapUSD             float64
+	MaxConsecutiveSameError int
+	PricingCatalogPath      string
+	NotifyDir               string
 }
 
 // Engine orchestrates the full closed-loop SWE automation flow without mid-flight human interruption.
@@ -53,6 +62,9 @@ func NewEngine(cfg EngineConfig) (*Engine, error) {
 	}
 	if cfg.MaxSelfHealAttempts <= 0 {
 		cfg.MaxSelfHealAttempts = 3
+	}
+	if cfg.MaxConsecutiveSameError == 0 {
+		cfg.MaxConsecutiveSameError = 2
 	}
 	if strings.TrimSpace(cfg.RecipeID) == "" {
 		cfg.RecipeID = "R-SWE-FLOW-v2.1"
@@ -166,17 +178,88 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 		return nil, err
 	}
 
+	// Load optional pricing catalog before execution so invalid config fails fast.
+	var pricingCatalog PricingCatalog
+	if strings.TrimSpace(e.cfg.PricingCatalogPath) != "" {
+		cat, err := LoadPricingCatalog(e.cfg.PricingCatalogPath)
+		if err != nil {
+			return nil, fmt.Errorf("load pricing catalog: %w", err)
+		}
+		pricingCatalog = cat
+	}
+
+	// Capture SHA-256 baseline of immutable judge/enforcer paths before any worker attempt.
+	var (
+		immutableSnap ImmutableSnapshot
+		hasSnap       bool
+	)
+	if len(e.cfg.ImmutablePaths) > 0 {
+		snap, err := CaptureImmutableSnapshot(e.cfg.RepoRoot, e.cfg.ImmutablePaths)
+		if err != nil {
+			return nil, fmt.Errorf("capture immutable snapshot: %w", err)
+		}
+		immutableSnap = snap
+		hasSnap = true
+	}
+
 	// Module 4 & 5: Autonomous Background Execution + Internal Self-Heal Loop (zero human interruption)
 	var (
-		lastResult       WorkerResult
-		lastGates        []GateCheckResult
-		priorDiagnostics []string
-		allPassed        bool
-		attemptsUsed     int
-		tripReason       string
-		infraErr         bool
-		toolErrCount     int
+		lastResult         WorkerResult
+		lastGates          []GateCheckResult
+		priorDiagnostics   []string
+		allPassed          bool
+		attemptsUsed       int
+		tripReason         string
+		infraErr           bool
+		toolErrCount       int
+		tamperChecked      bool
+		lastErrSig         string
+		consecutiveSameErr int
+		createdBranches    []string
+
+		anyTelemetry      bool
+		anyPendingPricing bool
+		lastModelID       string
+		totalInputTok     int
+		totalCachedTok    int
+		totalOutputTok    int
+		settledTotalUSD   float64
+		cacheSavedTotal   float64
 	)
+
+	recordAttemptUsage := func(res WorkerResult) {
+		if strings.TrimSpace(res.ModelID) == "" && res.InputTokens == 0 && res.CachedInputTokens == 0 && res.OutputTokens == 0 {
+			return
+		}
+		anyTelemetry = true
+		if strings.TrimSpace(res.ModelID) != "" {
+			lastModelID = strings.TrimSpace(res.ModelID)
+		}
+		totalInputTok += res.InputTokens
+		totalCachedTok += res.CachedInputTokens
+		totalOutputTok += res.OutputTokens
+		est := pricingCatalog.Estimate(res.ModelID, res.InputTokens, res.CachedInputTokens, res.OutputTokens)
+		if est.PricingStatus == PricingStatusSettled && est.SettledUSD != nil {
+			settledTotalUSD = roundUSD(settledTotalUSD + *est.SettledUSD)
+			cacheSavedTotal = roundUSD(cacheSavedTotal + est.CacheSavedUSD)
+		} else {
+			anyPendingPricing = true
+		}
+	}
+
+	recordFailureSignature := func(sig string) bool {
+		if e.cfg.MaxConsecutiveSameError <= 0 {
+			return false
+		}
+		norm := normalizeFailureSignature(sig)
+		if norm != "" && norm == lastErrSig {
+			consecutiveSameErr++
+		} else {
+			lastErrSig = norm
+			consecutiveSameErr = 1
+		}
+		return consecutiveSameErr >= e.cfg.MaxConsecutiveSameError
+	}
 
 	for attempt := 1; attempt <= e.cfg.MaxSelfHealAttempts; attempt++ {
 		attemptsUsed = attempt
@@ -184,7 +267,20 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 			return nil, err
 		}
 
-		res, execErr := e.cfg.Worker.Execute(ctx, WorkerRequest{
+		activeWorker := e.cfg.Worker
+		if cw, ok := activeWorker.(*CommandWorker); ok {
+			cp := *cw
+			if strings.TrimSpace(cp.PatchOutputPath) == "" {
+				cp.PatchOutputPath = filepath.Join(dispatchDir, "changes.patch")
+			}
+			if hasSnap && cp.ImmutableCheck == nil {
+				snapCopy := immutableSnap
+				cp.ImmutableCheck = &snapCopy
+			}
+			activeWorker = &cp
+		}
+
+		res, execErr := activeWorker.Execute(ctx, WorkerRequest{
 			RunID:            runID,
 			WorkItem:         item,
 			Attempt:          attempt,
@@ -192,12 +288,48 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 			PriorDiagnostics: append([]string(nil), priorDiagnostics...),
 		})
 		if execErr != nil {
+			var tamperErr *TamperError
+			if errors.As(execErr, &tamperErr) {
+				tamperChecked = true
+				toolErrCount++
+				tripReason = fmt.Sprintf("immutable judge path tampered on attempt %d: %s", attempt, tamperErr.Error())
+				break
+			}
 			infraErr = true
 			priorDiagnostics = append(priorDiagnostics, fmt.Sprintf("attempt %d worker error: %v", attempt, execErr))
 			tripReason = fmt.Sprintf("worker failed on attempt %d: %v", attempt, execErr)
+			if recordFailureSignature("worker:" + execErr.Error()) {
+				tripReason = fmt.Sprintf("anti-thrash fuse tripped after %d consecutive identical failures: %s", consecutiveSameErr, tripReason)
+				break
+			}
 			continue
 		}
 		lastResult = res
+		if res.DeliveryBranch != "" {
+			createdBranches = append(createdBranches, res.DeliveryBranch)
+		}
+		recordAttemptUsage(res)
+
+		// Immutable judge/enforcer path verification BEFORE running any gates.
+		if hasSnap {
+			tamperChecked = true
+			if err := VerifyImmutableSnapshot(e.cfg.RepoRoot, immutableSnap); err != nil {
+				toolErrCount++
+				tripReason = fmt.Sprintf("immutable judge path tampered on attempt %d: %v", attempt, err)
+				break
+			}
+			if err := VerifyModifiedFilesAgainstImmutable(res.ModifiedFiles, immutableSnap.Paths); err != nil {
+				toolErrCount++
+				tripReason = fmt.Sprintf("immutable judge path tampered on attempt %d: %v", attempt, err)
+				break
+			}
+		}
+
+		// Budget fuse check when settled cost exceeds configured MaxRunUSD.
+		if e.cfg.MaxRunUSD > 0 && !anyPendingPricing && settledTotalUSD > e.cfg.MaxRunUSD {
+			tripReason = fmt.Sprintf("budget fuse tripped on attempt %d: settled cost $%.4f exceeds max_run_usd $%.4f", attempt, settledTotalUSD, e.cfg.MaxRunUSD)
+			break
+		}
 
 		// Hard PolicyMiddleware enforcement on all modified files before verification
 		var policyErrs []string
@@ -210,6 +342,10 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 			toolErrCount += len(policyErrs)
 			priorDiagnostics = append(priorDiagnostics, policyErrs...)
 			tripReason = strings.Join(policyErrs, "; ")
+			if recordFailureSignature("policy:" + tripReason) {
+				tripReason = fmt.Sprintf("anti-thrash fuse tripped after %d consecutive identical failures: %s", consecutiveSameErr, tripReason)
+				break
+			}
 			continue
 		}
 
@@ -221,6 +357,10 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 			infraErr = true
 			priorDiagnostics = append(priorDiagnostics, fmt.Sprintf("attempt %d verifier error: %v", attempt, verErr))
 			tripReason = fmt.Sprintf("verifier error: %v", verErr)
+			if recordFailureSignature("verifier:" + verErr.Error()) {
+				tripReason = fmt.Sprintf("anti-thrash fuse tripped after %d consecutive identical failures: %s", consecutiveSameErr, tripReason)
+				break
+			}
 			continue
 		}
 		lastGates = gates
@@ -237,7 +377,53 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 			break
 		}
 		priorDiagnostics = append(priorDiagnostics, failedGateMsgs...)
-		tripReason = fmt.Sprintf("gates failed after %d attempt(s): %s", attempt, strings.Join(failedGateMsgs, "; "))
+		joinedFail := strings.Join(failedGateMsgs, "; ")
+		tripReason = fmt.Sprintf("gates failed after %d attempt(s): %s", attempt, joinedFail)
+		if recordFailureSignature("gates:" + joinedFail) {
+			tripReason = fmt.Sprintf("anti-thrash fuse tripped after %d consecutive identical failures: %s", consecutiveSameErr, joinedFail)
+			break
+		}
+	}
+
+	finalDeliveryBranch := ""
+	if allPassed {
+		finalDeliveryBranch = lastResult.DeliveryBranch
+	}
+	for _, br := range createdBranches {
+		if br != "" && br != finalDeliveryBranch {
+			deleteLocalBranch(e.cfg.RepoRoot, br)
+		}
+	}
+
+	var patchRelPath string
+	if lastResult.PatchPath != "" && lastResult.PatchBytes > 0 {
+		if rel, err := filepath.Rel(e.cfg.RunsDir, lastResult.PatchPath); err == nil && !strings.HasPrefix(rel, "..") {
+			patchRelPath = filepath.ToSlash(rel)
+		} else {
+			patchRelPath = filepath.ToSlash(lastResult.PatchPath)
+		}
+	}
+
+	var budgetSummary *BudgetSummary
+	if anyTelemetry || e.cfg.MaxRunUSD > 0 || e.cfg.DailyCapUSD > 0 || strings.TrimSpace(e.cfg.PricingCatalogPath) != "" {
+		bs := &BudgetSummary{
+			ModelID:           lastModelID,
+			InputTokens:       totalInputTok,
+			CachedInputTokens: totalCachedTok,
+			OutputTokens:      totalOutputTok,
+			CacheSavedUSD:     cacheSavedTotal,
+			DailyCapUSD:       e.cfg.DailyCapUSD,
+			MaxRunUSD:         e.cfg.MaxRunUSD,
+		}
+		if anyTelemetry && anyPendingPricing {
+			bs.PricingStatus = PricingStatusPending
+			bs.SettledUSD = nil
+		} else {
+			settledCopy := settledTotalUSD
+			bs.SettledUSD = &settledCopy
+			bs.PricingStatus = PricingStatusSettled
+		}
+		budgetSummary = bs
 	}
 
 	finalStage := StateDelivered
@@ -298,6 +484,10 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 		Attribution:    attr,
 		TripReason:     tripReason,
 		BaseCommit:     gitShortHead(e.cfg.RepoRoot),
+		PatchRelPath:   patchRelPath,
+		DeliveryBranch: finalDeliveryBranch,
+		TamperChecked:  tamperChecked,
+		Budget:         budgetSummary,
 		CreatedAt:      nowISO,
 	}
 	proofFile := filepath.Join(dispatchDir, "proof_bundle.json")
@@ -323,10 +513,40 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 		ValidForFormalComparison: attr.ValidForFormalComparison(),
 		InjectedAssetIDs:         assetIDs,
 		ProofBundleRelPath:       proofRel,
+		PatchRelPath:             patchRelPath,
+		DeliveryBranch:           finalDeliveryBranch,
+		TamperChecked:            tamperChecked,
+		Budget:                   budgetSummary,
 		RecordedAt:               nowISO,
 	}
 	if err := AppendEvolutionEntry(evolutionPath, evo); err != nil {
 		return nil, err
+	}
+
+	if strings.TrimSpace(e.cfg.NotifyDir) != "" {
+		notifyTitle := fmt.Sprintf("[%s] %s (%s)", strings.ToUpper(statusLabel), item.ID, runID)
+		var bodyParts []string
+		bodyParts = append(bodyParts, fmt.Sprintf("- Title: %s", item.Title))
+		bodyParts = append(bodyParts, fmt.Sprintf("- Status: %s (attempts=%d, gates=%d/%d)", statusLabel, attemptsUsed, gatesPassed, len(lastGates)))
+		if finalDeliveryBranch != "" {
+			bodyParts = append(bodyParts, fmt.Sprintf("- Delivery Branch: `%s`", finalDeliveryBranch))
+		}
+		if patchRelPath != "" {
+			bodyParts = append(bodyParts, fmt.Sprintf("- Patch: `%s`", patchRelPath))
+		}
+		if budgetSummary != nil {
+			if budgetSummary.SettledUSD != nil {
+				bodyParts = append(bodyParts, fmt.Sprintf("- Cost: $%.4f (%s)", *budgetSummary.SettledUSD, budgetSummary.PricingStatus))
+			} else {
+				bodyParts = append(bodyParts, fmt.Sprintf("- Cost: pending (%s)", budgetSummary.ModelID))
+			}
+		}
+		if tripReason != "" {
+			bodyParts = append(bodyParts, fmt.Sprintf("- Trip Reason: %s", tripReason))
+		}
+		if _, err := WriteNotifyReport(e.cfg.NotifyDir, notifyTitle, 1, strings.Join(bodyParts, "\n"), time.Now()); err != nil {
+			return nil, fmt.Errorf("write notify report: %w", err)
+		}
 	}
 
 	return &RunOutcome{
@@ -420,6 +640,13 @@ func (e *Engine) finalizeBlocked(
 	if err := AppendEvolutionEntry(evolutionPath, evo); err != nil {
 		return nil, err
 	}
+	if strings.TrimSpace(e.cfg.NotifyDir) != "" {
+		notifyTitle := fmt.Sprintf("[BLOCKED] %s (%s)", item.ID, runID)
+		notifyBody := fmt.Sprintf("- Title: %s\n- Status: blocked\n- Reason: %s", item.Title, reason)
+		if _, err := WriteNotifyReport(e.cfg.NotifyDir, notifyTitle, 1, notifyBody, time.Now()); err != nil {
+			return nil, fmt.Errorf("write notify report: %w", err)
+		}
+	}
 	return &RunOutcome{
 		RunID:       runID,
 		Triage:      triage,
@@ -448,4 +675,18 @@ func gitShortHead(repoRoot string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+func deleteLocalBranch(repoRoot, branch string) {
+	if err := ValidateDeliveryBranchName(branch); err != nil {
+		return
+	}
+	cmd := exec.Command("git", "-C", repoRoot, "branch", "-D", branch)
+	_ = cmd.Run()
+}
+
+func normalizeFailureSignature(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	lower = attemptNumRe.ReplaceAllString(lower, "attempt #")
+	return strings.Join(strings.Fields(lower), " ")
 }

@@ -1,5 +1,5 @@
 import { Graph } from "@antv/x6";
-import { $, date, el } from "./dom";
+import { $, date, el, safeUrl } from "./dom";
 
 interface HealthInfo {
   ok: boolean;
@@ -126,12 +126,119 @@ interface ProofBundle {
   };
   trip_reason?: string;
   base_commit?: string;
+  cost_usd?: number | null;
+  settled_usd?: number | null;
+  usage?: {
+    cost_usd?: number | null;
+    settled_usd?: number | null;
+  };
   created_at: string;
 }
 
 interface DispatchRecord {
   plan: DispatchPlan;
   proof?: ProofBundle;
+  available_artifacts?: string[];
+}
+
+interface BudgetInfo {
+  status: string;
+  settled_usd: number | null;
+  reserved_usd: number;
+  cache_saved_usd: number;
+  pending_runs: number;
+  runs_total: number;
+  runs_today: number;
+  delivered_runs: number;
+  cost_per_success_usd: number | null;
+  daily_cap_usd: number;
+  pricing_catalog_loaded: boolean;
+  updated_at: string;
+}
+
+interface DecisionRecord {
+  request_id: string;
+  run_id: string;
+  decision: string;
+  reviewer: string;
+  blamed_asset_ids?: string[];
+  notes?: string;
+  recorded_at: string;
+}
+
+interface NotifyReport {
+  title?: string;
+  summary?: string;
+  status?: string;
+  verdict?: string;
+  generated_at?: string;
+  updated_at?: string;
+  created_at?: string;
+}
+
+interface NotifyResponse {
+  has_report: boolean;
+  latest: NotifyReport | null;
+}
+
+interface AssetRefLink {
+  name?: string;
+  url?: string;
+  what_to_borrow?: string;
+  focus?: string;
+}
+
+interface UIPresetItem {
+  id?: string;
+  title?: string;
+  archetype?: string;
+  best_for?: string | string[];
+  when_not_to_use?: string;
+  preview_swatches?: string[];
+  references?: Array<string | AssetRefLink>;
+  design_systems?: AssetRefLink[];
+  source_urls?: string[];
+  sources?: Array<string | AssetRefLink>;
+  path?: string;
+  owner?: string;
+  ttl_days?: number;
+  updated?: string;
+  status?: string;
+  health?: string;
+}
+
+interface BusinessModuleItem {
+  id?: string;
+  module_id?: string;
+  title?: string;
+  domain?: string;
+  description?: string;
+  owned_tables?: string[];
+  public_api?: string | string[];
+  published_events?: string[];
+  subscribed_events?: string[];
+  reference_repos?: AssetRefLink[];
+  schema_status?: string;
+  sqlite_ok?: boolean;
+  sqlite_wal?: boolean;
+  health?: string;
+  status?: string;
+  ttl_days?: number;
+  updated?: string;
+  owner?: string;
+}
+
+interface AssetsCatalogResponse {
+  ready: boolean;
+  ui_presets: UIPresetItem[];
+  business_modules: BusinessModuleItem[];
+  enforcers: Array<Record<string, unknown>>;
+  vault_summary: Record<string, unknown> | null;
+  health_summary?: {
+    green?: number;
+    yellow?: number;
+    red?: number;
+  };
 }
 
 interface EvolutionEntry {
@@ -187,6 +294,12 @@ interface ConsoleState {
   dispatchUnavailable: boolean;
   evolution: EvolutionEntry[];
   evolutionUnavailable: boolean;
+  budget: BudgetInfo | null;
+  budgetUnavailable: boolean;
+  assets: AssetsCatalogResponse;
+  assetsUnavailable: boolean;
+  notify: NotifyResponse;
+  decisions: DecisionRecord[];
   drafts: { kb: string; total_drafts: number; promotable_count: number; drafts: DraftAuditItem[] };
   wiki: { kb: string; oks_snapshot_ref: string; total_cards: number; cards: OKSCandidate[] };
   selectedRunID: string;
@@ -203,6 +316,12 @@ const state: ConsoleState = {
   dispatchUnavailable: false,
   evolution: [],
   evolutionUnavailable: false,
+  budget: null,
+  budgetUnavailable: false,
+  assets: { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_summary: null },
+  assetsUnavailable: false,
+  notify: { has_report: false, latest: null },
+  decisions: [],
   drafts: { kb: "kb/oks", total_drafts: 0, promotable_count: 0, drafts: [] },
   wiki: { kb: "kb/oks", oks_snapshot_ref: "", total_cards: 0, cards: [] },
   selectedRunID: "",
@@ -213,6 +332,7 @@ const state: ConsoleState = {
 
 let activeGraph: Graph | null = null;
 let activeEventSource: EventSource | null = null;
+let budgetCapsuleEl: HTMLElement | null = null;
 let toastTimer = 0;
 
 function showToast(msg: string, isError = false): void {
@@ -418,13 +538,20 @@ function configureShellForR3(): void {
 
     switchWrap.append(productBtn, archBtn);
 
+    const capsule = el("div", "r3-budget-capsule");
+    capsule.setAttribute("role", "status");
+    capsule.setAttribute("aria-live", "polite");
+    capsule.dataset.testid = "r3-budget-capsule";
+    budgetCapsuleEl = capsule;
+    updateBudgetCapsule();
+
     const refreshBtn = el("button", "action-button primary r3-refresh-btn", "刷新数据");
     refreshBtn.type = "button";
     refreshBtn.setAttribute("aria-label", "刷新控制台数据");
     refreshBtn.addEventListener("click", () => {
       void reloadAll(true);
     });
-    topActions.append(switchWrap, refreshBtn);
+    topActions.append(capsule, switchWrap, refreshBtn);
   }
 
   const navTitle = $("nav-project-title");
@@ -467,6 +594,361 @@ function configureShellForR3(): void {
   searchInput.disabled = true;
 }
 
+function updateBudgetCapsule(): void {
+  if (!budgetCapsuleEl) return;
+  if (state.budgetUnavailable || !state.budget) {
+    budgetCapsuleEl.replaceChildren(
+      el("span", "r3-budget-dot sand"),
+      el("span", "", "预算账本待接入")
+    );
+    budgetCapsuleEl.title = "未获取到 /api/v1/budget 数据，绝不展示虚构额度。";
+    return;
+  }
+  const b = state.budget;
+  const st = (b.status || "ok").toLowerCase();
+  const dotCls = st === "tripped" ? "rose" : (st === "warn" || st === "pending" ? "sand" : "sage");
+  let settledText = "待定";
+  if (b.pending_runs > 0 && b.settled_usd === null) {
+    settledText = "待定";
+  } else if (typeof b.settled_usd === "number" && Number.isFinite(b.settled_usd)) {
+    settledText = "$" + b.settled_usd.toFixed(2) + (b.pending_runs > 0 ? " + 待定" : "");
+  }
+  const labelText = "今日 " + String(b.runs_today) + " 次 · 已结算 " + settledText;
+  budgetCapsuleEl.replaceChildren(
+    el("span", "r3-budget-dot " + dotCls),
+    el("span", "", labelText)
+  );
+  const tipParts = [
+    "状态: " + st,
+    "总运行: " + String(b.runs_total) + " (已交付 " + String(b.delivered_runs) + ")",
+    "预留: $" + b.reserved_usd.toFixed(2),
+    "缓存节省: $" + b.cache_saved_usd.toFixed(2),
+  ];
+  if (b.pending_runs > 0) tipParts.push("未定价运行: " + String(b.pending_runs));
+  if (b.daily_cap_usd > 0) tipParts.push("日上限: $" + b.daily_cap_usd.toFixed(2));
+  if (typeof b.cost_per_success_usd === "number") tipParts.push("单次成功均费: $" + b.cost_per_success_usd.toFixed(4));
+  budgetCapsuleEl.title = tipParts.join(" · ");
+}
+
+function decisionBadgeMeta(decision: string): { cls: string; label: string } {
+  switch (decision.toLowerCase()) {
+    case "approve":
+      return { cls: "status-badge accepted", label: "已拍板通过 · approve" };
+    case "reject":
+      return { cls: "status-badge rejected", label: "已打回重修 · reject" };
+    case "rollback":
+      return { cls: "status-badge failed", label: "已要求回滚 · rollback" };
+    default:
+      return { cls: "status-badge planned", label: "待人工拍板" };
+  }
+}
+
+function generateDecisionRequestID(runID: string, decision: string): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return "dec-" + runID + "-" + decision + "-" + String(Date.now()) + "-" + rand;
+}
+
+function renderNotifyDigestStrip(): HTMLElement | null {
+  if (!state.notify.has_report || !state.notify.latest) return null;
+  const rep = state.notify.latest;
+  const strip = el("div", "r3-digest-strip");
+  strip.dataset.testid = "r3-notify-digest";
+  strip.append(
+    el("span", "pill sage", "最新战报"),
+    el("strong", "", rep.title || "阶段运行战报")
+  );
+  if (rep.summary) {
+    strip.append(el("span", "muted", "· " + rep.summary));
+  }
+  const badgeStatus = rep.verdict || rep.status;
+  if (badgeStatus) {
+    strip.append(el("span", "status-badge " + statusPillClass(badgeStatus), statusLabelText(badgeStatus)));
+  }
+  const ts = rep.generated_at || rep.updated_at || rep.created_at;
+  if (ts) {
+    strip.append(el("span", "mono muted", date(ts)));
+  }
+  return strip;
+}
+
+function renderSignoffInbox(isArch: boolean): HTMLElement {
+  const sec = el("section", "content-section r3-inbox-section");
+  sec.dataset.testid = "r3-signoff-inbox";
+
+  const decisionsByRun = new Map<string, DecisionRecord[]>();
+  state.decisions.forEach((dec) => {
+    const arr = decisionsByRun.get(dec.run_id) || [];
+    arr.push(dec);
+    decisionsByRun.set(dec.run_id, arr);
+  });
+
+  let decidedCount = 0;
+  state.dispatches.forEach((d) => {
+    if ((decisionsByRun.get(d.plan.run_id) || []).length > 0) decidedCount++;
+  });
+  const pendingCount = Math.max(0, state.dispatches.length - decidedCount);
+
+  const head = el("div", "r3-panel-header");
+  const headLeft = el("div");
+  headLeft.append(
+    el("span", "overline", "HUMAN ATTENTION ALIGNMENT · 终审拍板收件箱"),
+    el("h2", "section-title", "待拍板成品证据卡")
+  );
+  head.append(
+    headLeft,
+    el("span", "page-count", pendingCount + " 份待拍板 · " + decidedCount + " 份已审定")
+  );
+  sec.append(head);
+
+  if (state.dispatchUnavailable) {
+    sec.append(el("p", "empty-state", "当前后端未开启 /api/v1/dispatch，暂无可拍板的成品证据卡。"));
+    return sec;
+  }
+  if (!state.dispatches.length) {
+    sec.append(el("p", "empty-state", "暂无待拍板的调度成品（runs/dispatch/*/plan.json）。执行 ar-swe run 后，此处将按 4 项核心证据呈现并支持一键通过 / 打回 / 回滚。"));
+    return sec;
+  }
+
+  const grid = el("div", "r3-signoff-grid");
+
+  state.dispatches.forEach((record) => {
+    const plan = record.plan;
+    const proof = record.proof;
+    const avail = new Set(record.available_artifacts || []);
+    const history = decisionsByRun.get(plan.run_id) || [];
+    const latestDec = history.length ? history[history.length - 1] : null;
+    const gates = (plan.gates && plan.gates.length ? plan.gates : (proof?.gates || []));
+    const gatesPassed = gates.filter((g) => g.passed).length;
+
+    const card = el("article", "r3-signoff-card");
+    card.dataset.runId = plan.run_id;
+
+    // 1. 状态 + 视觉/补丁证据
+    const statusRow = el("div", "r3-oks-top");
+    const leftBadges = el("div", "r3-badges-row");
+    leftBadges.append(
+      el("span", stageBadgeClass(plan.current_stage), stageLabelText(plan.current_stage)),
+      el("span", tierPillClass(plan.tier), tierLabelText(plan.tier))
+    );
+    const decBadge = decisionBadgeMeta(latestDec ? latestDec.decision : "");
+    statusRow.append(leftBadges, el("span", decBadge.cls, decBadge.label));
+    card.append(statusRow);
+
+    if (avail.has("visual_proof.png")) {
+      const imgUrl = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/visual_proof.png";
+      const thumbLink = el("a", "r3-signoff-thumb");
+      thumbLink.href = imgUrl;
+      thumbLink.target = "_blank";
+      thumbLink.rel = "noopener noreferrer";
+      const img = document.createElement("img");
+      img.src = imgUrl;
+      img.alt = plan.title + " 视觉实证截图";
+      img.loading = "lazy";
+      thumbLink.append(img);
+      card.append(thumbLink);
+    }
+
+    // 2. 解决的问题标题
+    card.append(el("h3", "", proof?.problem_solved || plan.title || plan.run_id));
+    if (proof?.problem_solved && plan.title && proof.problem_solved !== plan.title) {
+      card.append(el("p", "muted", "任务单：" + plan.title));
+    }
+
+    // 3. 门禁通过 X/Y 与成本 + 补丁/证据链接
+    const metricsRow = el("div", "r3-badges-row");
+    if (gates.length > 0) {
+      const allPass = gatesPassed === gates.length;
+      metricsRow.append(
+        el("span", allPass ? "status-badge accepted" : "status-badge failed", "门禁通过 " + String(gatesPassed) + "/" + String(gates.length))
+      );
+    } else {
+      metricsRow.append(el("span", "pill", "门禁未执行 0/0"));
+    }
+
+    const rawCost = proof?.settled_usd ?? proof?.cost_usd ?? proof?.usage?.settled_usd ?? proof?.usage?.cost_usd;
+    const costLabel = typeof rawCost === "number" && Number.isFinite(rawCost)
+      ? "成本 $" + rawCost.toFixed(4)
+      : "成本 待定价";
+    metricsRow.append(el("span", "pill sand", costLabel));
+
+    if (avail.has("changes.patch")) {
+      const patchLink = el("a", "quiet-button", "查看补丁 changes.patch");
+      patchLink.href = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/changes.patch";
+      patchLink.target = "_blank";
+      patchLink.rel = "noopener noreferrer";
+      metricsRow.append(patchLink);
+    }
+    if (avail.has("visual_proof.png")) {
+      const shotLink = el("a", "quiet-button", "视觉截图 PNG");
+      shotLink.href = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/visual_proof.png";
+      shotLink.target = "_blank";
+      shotLink.rel = "noopener noreferrer";
+      metricsRow.append(shotLink);
+    }
+    if (avail.has("proof_bundle.json")) {
+      const proofLink = el("a", "quiet-button", "证据包 JSON");
+      proofLink.href = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/proof_bundle.json";
+      proofLink.target = "_blank";
+      proofLink.rel = "noopener noreferrer";
+      metricsRow.append(proofLink);
+    }
+    if (!avail.has("changes.patch") && !avail.has("visual_proof.png")) {
+      metricsRow.append(el("span", "muted", "未附带补丁或视觉截图"));
+    }
+    card.append(metricsRow);
+
+    // 4. 一键 通过 / 打回（可选勾选误导资产卡）/ 回滚
+    const injectedIDs: string[] = [];
+    const seenInjected = new Set<string>();
+    (proof?.injected_assets || []).forEach((a) => {
+      if (a.id && !seenInjected.has(a.id)) {
+        seenInjected.add(a.id);
+        injectedIDs.push(a.id);
+      }
+    });
+    (plan.injected_asset_ids || []).forEach((id) => {
+      if (id && !seenInjected.has(id)) {
+        seenInjected.add(id);
+        injectedIDs.push(id);
+      }
+    });
+
+    const rejectPanel = el("div", "r3-reject-panel");
+    rejectPanel.hidden = true;
+    const blamedSelected = new Set<string>();
+
+    if (injectedIDs.length > 0) {
+      rejectPanel.append(el("span", "r3-field-label", "可选勾选误导/过期资产卡（写入资产遥测）："));
+      const blameList = el("div", "r3-blame-list");
+      injectedIDs.forEach((aid) => {
+        const chip = el("label", "r3-blame-chip");
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.value = aid;
+        cb.addEventListener("change", () => {
+          if (cb.checked) blamedSelected.add(aid);
+          else blamedSelected.delete(aid);
+        });
+        chip.append(cb, el("span", "mono", aid));
+        blameList.append(chip);
+      });
+      rejectPanel.append(blameList);
+    }
+
+    const noteInput = document.createElement("input");
+    noteInput.type = "text";
+    noteInput.className = "r3-input";
+    noteInput.style.maxWidth = "none";
+    noteInput.style.width = "100%";
+    noteInput.placeholder = "可选填写打回说明（如：边界状态遗漏或样式不符）";
+    noteInput.setAttribute("aria-label", "打回说明");
+
+    const confirmRow = el("div", "r3-controls-row");
+    const confirmRejectBtn = el("button", "action-button r3-btn-sand", "确认打回");
+    confirmRejectBtn.type = "button";
+    const cancelRejectBtn = el("button", "quiet-button", "取消");
+    cancelRejectBtn.type = "button";
+    cancelRejectBtn.addEventListener("click", () => {
+      rejectPanel.hidden = true;
+    });
+    confirmRow.append(confirmRejectBtn, cancelRejectBtn);
+    rejectPanel.append(noteInput, confirmRow);
+
+    const actions = el("div", "r3-signoff-actions");
+    const approveBtn = el("button", "action-button primary", "通过");
+    approveBtn.type = "button";
+    const rejectBtn = el("button", "action-button r3-btn-sand", "打回");
+    rejectBtn.type = "button";
+    const rollbackBtn = el("button", "action-button r3-btn-rose", "回滚");
+    rollbackBtn.type = "button";
+
+    const submitDecision = (decision: "approve" | "reject" | "rollback", blamed: string[], notes: string): void => {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      rollbackBtn.disabled = true;
+      confirmRejectBtn.disabled = true;
+      const reviewer = state.signoffName.trim() || "human";
+      const requestID = generateDecisionRequestID(plan.run_id, decision);
+      void fetchJSON<{ ok: boolean; idempotent_replay?: boolean; record?: DecisionRecord }>(
+        "/api/v1/runs/" + encodeURIComponent(plan.run_id) + "/decision",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            request_id: requestID,
+            decision,
+            reviewer,
+            blamed_asset_ids: blamed,
+            notes,
+          }),
+        }
+      )
+        .then(() => {
+          const verb = decision === "approve" ? "已通过" : (decision === "reject" ? "已打回" : "已登记回滚");
+          showToast(plan.run_id + " " + verb + (blamed.length ? "（标记误导资产 " + String(blamed.length) + " 张）" : ""));
+          return reloadAll(false);
+        })
+        .catch((err: unknown) => {
+          approveBtn.disabled = false;
+          rejectBtn.disabled = false;
+          rollbackBtn.disabled = false;
+          confirmRejectBtn.disabled = false;
+          showToast(err instanceof Error ? err.message : "提交拍板失败", true);
+        });
+    };
+
+    approveBtn.addEventListener("click", () => submitDecision("approve", [], ""));
+    rejectBtn.addEventListener("click", () => {
+      rejectPanel.hidden = !rejectPanel.hidden;
+    });
+    confirmRejectBtn.addEventListener("click", () => {
+      submitDecision("reject", Array.from(blamedSelected), noteInput.value.trim());
+    });
+    rollbackBtn.addEventListener("click", () => submitDecision("rollback", [], "requested rollback from R3 inbox"));
+
+    actions.append(approveBtn, rejectBtn, rollbackBtn);
+    card.append(actions, rejectPanel);
+
+    // Architecture view: run ID, commit hash, owned paths, decision audit trail
+    if (isArch) {
+      const archMeta = el("div", "r3-audit-list");
+      const lineParts = ["run_id=" + plan.run_id, "task_id=" + plan.task_id];
+      if (proof?.base_commit) lineParts.push("base_commit=" + proof.base_commit);
+      archMeta.append(el("span", "mono", lineParts.join(" · ")));
+
+      if (plan.owned_paths && plan.owned_paths.length) {
+        const ownRow = el("div", "detail-ref-list");
+        plan.owned_paths.forEach((p) => ownRow.append(el("span", "ref-button", p)));
+        archMeta.append(ownRow);
+      }
+      if (history.length > 0) {
+        archMeta.append(el("strong", "", "审批审计轨迹 (" + String(history.length) + ")："));
+        history.forEach((h) => {
+          const auditParts = [
+            h.decision.toUpperCase(),
+            "by " + h.reviewer,
+            "req=" + h.request_id,
+            date(h.recorded_at),
+          ];
+          if (h.blamed_asset_ids && h.blamed_asset_ids.length) {
+            auditParts.push("blamed=[" + h.blamed_asset_ids.join(", ") + "]");
+          }
+          if (h.notes) auditParts.push("note=" + h.notes);
+          archMeta.append(el("span", "mono", auditParts.join(" · ")));
+        });
+      } else {
+        archMeta.append(el("span", "mono muted", "暂无审批历史记录（decisions.jsonl）"));
+      }
+      card.append(archMeta);
+    }
+
+    grid.append(card);
+  });
+
+  sec.append(grid);
+  return sec;
+}
+
 function renderOverview(container: HTMLElement): void {
   const isArch = state.perspective === "architecture";
   const heading = el("div", "page-heading");
@@ -475,10 +957,13 @@ function renderOverview(container: HTMLElement): void {
     el("span", "overline", isArch ? "R3 CONTROL PLANE · ARCHITECTURE VIEW" : "R3 HUMAN-IN-THE-LOOP CONSOLE"),
     el("h1", "", "研究与 SWE 控制总览"),
     el("p", "", isArch
-      ? "技术架构视角：展示调度路径白名单、SWE Craft Vault 资产注入、门禁命令与完整快照元数据。"
-      : "产品体验视角：聚焦任务交付结论、四道门禁实证灯、演进因果摘要与 Mode-B OKS 知识审批。")
+      ? "技术架构视角：展示调度路径白名单、SWE Craft Vault 资产注入、门禁命令、审批审计与完整快照元数据。"
+      : "产品体验视角：聚焦待拍板成品证据卡、四道门禁实证灯、演进因果摘要与 Mode-B OKS 知识审批。")
   );
   heading.append(headLeft, el("span", "page-count mono", state.health ? state.health.oks_snapshot_ref.slice(0, 26) + "…" : ""));
+
+  const digestStrip = renderNotifyDigestStrip();
+  const signoffInbox = renderSignoffInbox(isArch);
 
   const passedRuns = state.runs.filter((r) => r.status === "passed").length;
   const fallbackExcluded = state.runs.filter((r) => r.fallback_triggered).length;
@@ -553,7 +1038,9 @@ function renderOverview(container: HTMLElement): void {
     grid.append(sec);
   });
 
-  const nodes: HTMLElement[] = [heading, strip, grid];
+  const nodes: HTMLElement[] = [heading];
+  if (digestStrip) nodes.push(digestStrip);
+  nodes.push(strip, signoffInbox, grid);
   if (isArch && state.health) {
     const archInfo = el("section", "content-section");
     archInfo.style.marginTop = "22px";
@@ -1333,15 +1820,243 @@ function renderExperiments(container: HTMLElement): void {
   container.replaceChildren(heading, evolutionSection, stack);
 }
 
+function isSafeColorToken(raw: string): boolean {
+  return /^#[0-9a-fA-F]{3,8}$/.test(raw.trim());
+}
+
+function computeAssetHealthCounts(catalog: AssetsCatalogResponse): { green: number; yellow: number; red: number } {
+  if (catalog.health_summary) {
+    return {
+      green: Number(catalog.health_summary.green || 0),
+      yellow: Number(catalog.health_summary.yellow || 0),
+      red: Number(catalog.health_summary.red || 0),
+    };
+  }
+  let green = 0;
+  let yellow = 0;
+  let red = 0;
+
+  const classify = (status?: string, health?: string, sqliteOK?: boolean): void => {
+    const token = String(health || status || "").toLowerCase();
+    if (sqliteOK === false || token === "red" || token === "error" || token === "stale" || token === "expired" || token === "failed") {
+      red++;
+    } else if (token === "yellow" || token === "warn" || token === "warning" || token === "drift" || token === "expiring") {
+      yellow++;
+    } else {
+      green++;
+    }
+  };
+
+  (catalog.ui_presets || []).forEach((p) => classify(p.status, p.health));
+  (catalog.business_modules || []).forEach((m) => classify(m.status, m.health || m.schema_status, m.sqlite_ok));
+
+  const vs = catalog.vault_summary;
+  if (vs && typeof vs === "object") {
+    const lintErrors = Number(vs["lint_errors"] || 0);
+    const driftWarnings = Number(vs["drift_warnings"] || 0);
+    const totalCards = Number(vs["total_cards"] || 0);
+    if (Number.isFinite(lintErrors) && lintErrors > 0) red += lintErrors;
+    if (Number.isFinite(driftWarnings) && driftWarnings > 0) yellow += driftWarnings;
+    if (Number.isFinite(totalCards) && totalCards > 0) {
+      green += Math.max(0, totalCards - Math.max(0, lintErrors) - Math.max(0, driftWarnings));
+    }
+  }
+  return { green, yellow, red };
+}
+
+function collectPresetLinks(preset: UIPresetItem): Array<{ label: string; url: string }> {
+  const out: Array<{ label: string; url: string }> = [];
+  const seen = new Set<string>();
+  const addLink = (label: string, rawUrl?: string): void => {
+    const clean = safeUrl(rawUrl);
+    if (!clean || seen.has(clean)) return;
+    seen.add(clean);
+    out.push({ label: label || clean, url: clean });
+  };
+  (preset.design_systems || []).forEach((ds) => addLink(ds.name || "参考来源", ds.url));
+  (preset.references || []).forEach((r) => {
+    if (typeof r === "string") addLink(r, r);
+    else addLink(r.name || "参考来源", r.url);
+  });
+  (preset.sources || []).forEach((s) => {
+    if (typeof s === "string") addLink(s, s);
+    else addLink(s.name || "参考来源", s.url);
+  });
+  (preset.source_urls || []).forEach((u) => addLink(u, u));
+  return out;
+}
+
+function renderAssetGovernancePanel(isArch: boolean): HTMLElement {
+  const sec = el("section", "content-section");
+  sec.dataset.testid = "r3-asset-governance";
+  const head = el("div", "r3-panel-header");
+  const headLeft = el("div");
+  headLeft.append(
+    el("span", "overline", "UNIFIED ASSET, UI PRESET & BUSINESS MODULE GOVERNANCE"),
+    el("h2", "section-title", "统一资产与模块治理台")
+  );
+  const enforcerCount = state.assets.enforcers ? state.assets.enforcers.length : 0;
+  head.append(
+    headLeft,
+    el("span", "page-count", state.assets.ready
+      ? String(state.assets.ui_presets.length) + " 套视觉原型 · " + String(state.assets.business_modules.length) + " 个业务模块 · " + String(enforcerCount) + " 条规则"
+      : "目录未就绪 (ready: false)")
+  );
+  sec.append(head);
+
+  if (state.assetsUnavailable || !state.assets.ready) {
+    sec.append(el("p", "empty-state", "当前仓库尚未生成 assets/catalog.json 统一资产目录（ready: false）。下方 Mode-B OKS 草稿审批与减法归档功能不受影响。"));
+    return sec;
+  }
+
+  // 1. 资产健康总览灯
+  const counts = computeAssetHealthCounts(state.assets);
+  const lamps = el("div", "r3-health-lamps");
+  lamps.append(
+    el("span", "r3-health-lamp sage", "● 健康 / 已验证 · " + String(counts.green)),
+    el("span", "r3-health-lamp sand", "▲ 漂移 / TTL 预警 · " + String(counts.yellow)),
+    el("span", "r3-health-lamp rose", "✕ 异常 / 过期 · " + String(counts.red))
+  );
+  if (enforcerCount > 0) {
+    lamps.append(el("span", "pill lavender", "机器门禁规则 · " + String(enforcerCount) + " 条"));
+  }
+  sec.append(lamps);
+
+  // 2. UI 视觉定调原型库
+  sec.append(el("h3", "detail-heading", "UI 视觉定调原型库 (" + String(state.assets.ui_presets.length) + ")"));
+  if (!state.assets.ui_presets.length) {
+    sec.append(el("p", "empty-state", "assets/catalog.json 暂未登记 UI 视觉原型。"));
+  } else {
+    const presetGrid = el("div", "r3-asset-grid");
+    state.assets.ui_presets.forEach((preset) => {
+      const card = el("article", "r3-asset-card");
+      const top = el("div", "r3-oks-top");
+      top.append(
+        el("strong", "mono", preset.id || "preset"),
+        el("span", "pill lavender", preset.archetype || "视觉原型")
+      );
+      card.append(top, el("h3", "", preset.title || preset.id || "未命名原型"));
+
+      const swatches = (preset.preview_swatches || []).filter((c) => isSafeColorToken(c));
+      if (swatches.length > 0) {
+        const swatchRow = el("div", "r3-swatch-row");
+        swatches.forEach((hex) => {
+          const chip = el("span", "r3-swatch-chip");
+          const dot = el("span", "r3-swatch-dot");
+          dot.style.backgroundColor = hex;
+          chip.append(dot, el("span", "mono", hex));
+          swatchRow.append(chip);
+        });
+        card.append(swatchRow);
+      }
+
+      if (preset.best_for) {
+        const bestForText = Array.isArray(preset.best_for) ? preset.best_for.join(" · ") : preset.best_for;
+        card.append(el("p", "muted", "适用场景：" + bestForText));
+      }
+
+      const links = collectPresetLinks(preset);
+      if (links.length > 0) {
+        const linkRow = el("div", "r3-link-list");
+        links.forEach((lnk) => {
+          const a = el("a", "quiet-button", lnk.label);
+          a.href = lnk.url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          linkRow.append(a);
+        });
+        card.append(linkRow);
+      } else if (isArch && preset.path) {
+        card.append(el("span", "mono muted", "path: " + preset.path));
+      }
+
+      presetGrid.append(card);
+    });
+    sec.append(presetGrid);
+  }
+
+  // 3. 按业务组织的后端模块包
+  sec.append(el("h3", "detail-heading", "按业务组织的后端模块包 (" + String(state.assets.business_modules.length) + ")"));
+  if (!state.assets.business_modules.length) {
+    sec.append(el("p", "empty-state", "assets/catalog.json 暂未登记业务模块包。"));
+  } else {
+    const modGrid = el("div", "r3-asset-grid");
+    state.assets.business_modules.forEach((mod) => {
+      const card = el("article", "r3-asset-card");
+      const modID = mod.module_id || mod.id || "module";
+      const schemaToken = String(mod.schema_status || mod.health || mod.status || "").toLowerCase();
+      let badgeCls = "status-badge accepted";
+      let badgeText = "SQLite Schema · 健康";
+      if (mod.sqlite_ok === false || schemaToken === "error" || schemaToken === "failed" || schemaToken === "red") {
+        badgeCls = "status-badge failed";
+        badgeText = "Schema 异常";
+      } else if (schemaToken === "warn" || schemaToken === "drift" || schemaToken === "yellow") {
+        badgeCls = "status-badge rejected";
+        badgeText = "Schema 待核对";
+      } else if (mod.sqlite_wal) {
+        badgeText = "SQLite WAL · 健康";
+      }
+
+      const top = el("div", "r3-oks-top");
+      top.append(el("strong", "mono", modID), el("span", badgeCls, badgeText));
+      card.append(top);
+      if (mod.title || mod.domain) {
+        card.append(el("h3", "", mod.title || mod.domain || modID));
+      }
+      if (mod.description && mod.description !== mod.domain) {
+        card.append(el("p", "muted", mod.description));
+      }
+
+      if (mod.owned_tables && mod.owned_tables.length > 0) {
+        const tblLabel = el("span", "r3-field-label", "私有数据表 (owned_tables)：");
+        const tblChips = el("div", "detail-ref-list");
+        mod.owned_tables.forEach((t) => tblChips.append(el("span", "ref-button", t)));
+        card.append(tblLabel, tblChips);
+      }
+
+      if (mod.public_api) {
+        const apiList = Array.isArray(mod.public_api) ? mod.public_api : [mod.public_api];
+        if (apiList.length > 0) {
+          const preview = isArch ? apiList.join(" · ") : apiList.slice(0, 3).join(" · ") + (apiList.length > 3 ? " 等 " + String(apiList.length) + " 项" : "");
+          card.append(el("p", "mono muted", "Public API: " + preview));
+        }
+      }
+
+      const repoLinks = (mod.reference_repos || []).filter((r) => Boolean(safeUrl(r.url)));
+      if (repoLinks.length > 0) {
+        const linkRow = el("div", "r3-link-list");
+        repoLinks.forEach((r) => {
+          const clean = safeUrl(r.url);
+          if (!clean) return;
+          const a = el("a", "quiet-button", r.name || "参考仓");
+          a.href = clean;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          linkRow.append(a);
+        });
+        card.append(linkRow);
+      }
+
+      modGrid.append(card);
+    });
+    sec.append(modGrid);
+  }
+
+  return sec;
+}
+
 function renderKnowledgeApproval(container: HTMLElement): void {
+  const isArch = state.perspective === "architecture";
   const heading = el("div", "page-heading");
   const left = el("div");
   left.append(
-    el("span", "overline", "MODE-B OKS GOVERNANCE & SUBTRACTION"),
-    el("h1", "", "Mode-B 知识审批与减法台"),
-    el("p", "", "仅对通过过拟合检查（overfit_check_passed: true）的草稿开放人工签字晋升；失效卡支持直接归档减法。")
+    el("span", "overline", "UNIFIED ASSETS & MODE-B OKS GOVERNANCE"),
+    el("h1", "", "统一资产治理与 Mode-B 知识审批台"),
+    el("p", "", "集中治理 UI 视觉原型、业务后端模块包与资产健康灯；同时对通过过拟合检查的 OKS 草稿开放人工签字晋升与减法归档。")
   );
   heading.append(left, el("span", "page-count", state.drafts.promotable_count + " 张可晋升 / " + state.wiki.total_cards + " 活跃"));
+
+  const assetGovPanel = renderAssetGovernancePanel(isArch);
 
   const signoffBar = el("section", "content-section r3-signoff-bar");
   const label = el("label", "r3-field-label", "审批签字人 (--signoff)：");
@@ -1454,7 +2169,7 @@ function renderKnowledgeApproval(container: HTMLElement): void {
   }
 
   twoCol.append(draftsSec, wikiSec);
-  container.replaceChildren(heading, signoffBar, twoCol);
+  container.replaceChildren(heading, assetGovPanel, signoffBar, twoCol);
 }
 
 function renderPageR3(): void {
@@ -1479,7 +2194,19 @@ async function reloadAll(showNotice: boolean): Promise<void> {
   const pageState = $("page-state");
   const content = $("page-content");
   try {
-    const [health, runsResp, verdictsResp, draftsResp, wikiResp, dispatchRes, evolutionRes] = await Promise.all([
+    const [
+      health,
+      runsResp,
+      verdictsResp,
+      draftsResp,
+      wikiResp,
+      dispatchRes,
+      evolutionRes,
+      budgetRes,
+      assetsRes,
+      notifyRes,
+      decisionsRes,
+    ] = await Promise.all([
       fetchJSON<HealthInfo>("/api/v1/health"),
       fetchJSON<{ total: number; runs: RunSummary[] }>("/api/v1/runs"),
       fetchJSON<{ total: number; verdicts: BatchVerdict[] }>("/api/v1/verdicts"),
@@ -1487,6 +2214,10 @@ async function reloadAll(showNotice: boolean): Promise<void> {
       fetchJSON<ConsoleState["wiki"]>("/api/v1/oks/wiki"),
       fetchOptionalJSON<{ total: number; dispatches?: DispatchRecord[] }>("/api/v1/dispatch", { total: 0, dispatches: [] }),
       fetchOptionalJSON<{ total: number; entries?: EvolutionEntry[] }>("/api/v1/evolution", { total: 0, entries: [] }),
+      fetchOptionalJSON<BudgetInfo | null>("/api/v1/budget", null),
+      fetchOptionalJSON<AssetsCatalogResponse>("/api/v1/assets", { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_summary: null }),
+      fetchOptionalJSON<NotifyResponse>("/api/v1/notify", { has_report: false, latest: null }),
+      fetchOptionalJSON<{ total: number; decisions?: DecisionRecord[] }>("/api/v1/decisions", { total: 0, decisions: [] }),
     ]);
     state.health = health;
     state.runs = runsResp.runs || [];
@@ -1497,6 +2228,13 @@ async function reloadAll(showNotice: boolean): Promise<void> {
     state.dispatchUnavailable = dispatchRes.unavailable;
     state.evolution = evolutionRes.data.entries || [];
     state.evolutionUnavailable = evolutionRes.unavailable;
+    state.budget = budgetRes.data;
+    state.budgetUnavailable = budgetRes.unavailable;
+    state.assets = assetsRes.data || { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_summary: null };
+    state.assetsUnavailable = assetsRes.unavailable;
+    state.notify = notifyRes.data || { has_report: false, latest: null };
+    state.decisions = decisionsRes.data.decisions || [];
+    updateBudgetCapsule();
     pageState.hidden = true;
     content.hidden = false;
     renderPageR3();

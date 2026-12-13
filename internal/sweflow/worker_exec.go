@@ -24,10 +24,36 @@ const (
 // exposed via AR_SWE_REQUEST_FILE, sets AR_SWE_WORKDIR, optionally isolates execution inside a
 // temporary detached git worktree, and detects modified files via `git status --porcelain`.
 type CommandWorker struct {
-	RepoRoot    string
-	Argv        []string
-	UseWorktree bool
-	Timeout     time.Duration
+	RepoRoot            string
+	Argv                []string
+	UseWorktree         bool
+	Timeout             time.Duration
+	PatchOutputPath     string
+	DeliveryBranch      string
+	KeepBranchOnChanges bool
+	ImmutableCheck      *ImmutableSnapshot
+}
+
+// ValidateDeliveryBranchName ensures a delivery branch is safe and never targets main/master/HEAD.
+func ValidateDeliveryBranchName(branch string) error {
+	b := strings.TrimSpace(branch)
+	if b == "" {
+		return errors.New("delivery branch name is empty")
+	}
+	lower := strings.ToLower(b)
+	if lower == "main" || lower == "master" || lower == "head" {
+		return fmt.Errorf("delivery branch %q is protected and forbidden", b)
+	}
+	if strings.HasPrefix(b, "-") || strings.HasPrefix(b, "/") || strings.HasSuffix(b, "/") || strings.HasSuffix(b, ".") || strings.HasSuffix(b, ".lock") {
+		return fmt.Errorf("unsafe delivery branch name %q", b)
+	}
+	if strings.Contains(b, "..") || strings.Contains(b, "@{") || strings.Contains(b, "//") {
+		return fmt.Errorf("unsafe delivery branch name %q", b)
+	}
+	if strings.ContainsAny(b, " \t\r\n~^:?*[\\") {
+		return fmt.Errorf("unsafe characters in delivery branch name %q", b)
+	}
+	return nil
 }
 
 // Execute runs the configured external worker CLI and returns authoritatively detected git modifications.
@@ -42,6 +68,16 @@ func (w *CommandWorker) Execute(ctx context.Context, req WorkerRequest) (WorkerR
 		return WorkerResult{}, errors.New("CommandWorker Argv must contain an executable command")
 	}
 
+	deliveryBranch := strings.TrimSpace(w.DeliveryBranch)
+	if w.KeepBranchOnChanges && deliveryBranch != "" {
+		if err := ValidateDeliveryBranchName(deliveryBranch); err != nil {
+			return WorkerResult{}, err
+		}
+		if !w.UseWorktree {
+			return WorkerResult{}, errors.New("KeepBranchOnChanges requires UseWorktree to avoid mutating the active branch")
+		}
+	}
+
 	absRepo, err := filepath.Abs(strings.TrimSpace(w.RepoRoot))
 	if err != nil {
 		return WorkerResult{}, fmt.Errorf("resolve RepoRoot: %w", err)
@@ -54,6 +90,12 @@ func (w *CommandWorker) Execute(ctx context.Context, req WorkerRequest) (WorkerR
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	if w.KeepBranchOnChanges && deliveryBranch != "" {
+		if curBranch := gitCurrentBranch(runCtx, absRepo); curBranch != "" && curBranch == deliveryBranch {
+			return WorkerResult{}, fmt.Errorf("delivery branch %q matches currently checked-out branch", deliveryBranch)
+		}
+	}
+
 	execDir := absRepo
 	if w.UseWorktree {
 		wtDir, cleanupWT, err := createDetachedWorktree(runCtx, absRepo)
@@ -62,6 +104,15 @@ func (w *CommandWorker) Execute(ctx context.Context, req WorkerRequest) (WorkerR
 		}
 		defer cleanupWT()
 		execDir = wtDir
+	}
+
+	execImmutableSnap := w.ImmutableCheck
+	if w.UseWorktree && w.ImmutableCheck != nil && len(w.ImmutableCheck.Paths) > 0 {
+		wtSnap, err := CaptureImmutableSnapshot(execDir, w.ImmutableCheck.Paths)
+		if err != nil {
+			return WorkerResult{}, fmt.Errorf("capture worktree immutable snapshot: %w", err)
+		}
+		execImmutableSnap = &wtSnap
 	}
 
 	reqPath, cleanupReq, err := writeTempRequestFile(req)
@@ -94,7 +145,13 @@ func (w *CommandWorker) Execute(ctx context.Context, req WorkerRequest) (WorkerR
 		return WorkerResult{}, fmt.Errorf("worker command %q failed: %w", w.Argv[0], runErr)
 	}
 
-	modified, err := gitStatusModifiedFiles(runCtx, execDir)
+	if execImmutableSnap != nil {
+		if err := VerifyImmutableSnapshot(execDir, *execImmutableSnap); err != nil {
+			return WorkerResult{}, err
+		}
+	}
+
+	modified, untracked, err := gitStatusDetails(runCtx, execDir)
 	if err != nil {
 		return WorkerResult{}, fmt.Errorf("inspect git modified files: %w", err)
 	}
@@ -108,6 +165,24 @@ func (w *CommandWorker) Execute(ctx context.Context, req WorkerRequest) (WorkerR
 	}
 	if strings.TrimSpace(result.PatchSummary) == "" {
 		result.PatchSummary = fmt.Sprintf("command worker %s completed (%d modified file(s))", filepath.Base(w.Argv[0]), len(modified))
+	}
+
+	if len(modified) > 0 {
+		if patchOut := strings.TrimSpace(w.PatchOutputPath); patchOut != "" {
+			nBytes, err := exportUnifiedPatch(runCtx, execDir, untracked, w.UseWorktree, patchOut)
+			if err != nil {
+				return WorkerResult{}, fmt.Errorf("export unified patch: %w", err)
+			}
+			result.PatchPath = patchOut
+			result.PatchBytes = nBytes
+		}
+		if w.KeepBranchOnChanges && deliveryBranch != "" {
+			commitMsg := fmt.Sprintf("sweflow(%s): %s [attempt %d]", req.WorkItem.ID, req.WorkItem.Title, req.Attempt)
+			if err := commitWorktreeToDeliveryBranch(runCtx, execDir, deliveryBranch, commitMsg); err != nil {
+				return WorkerResult{}, fmt.Errorf("commit delivery branch %q: %w", deliveryBranch, err)
+			}
+			result.DeliveryBranch = deliveryBranch
+		}
 	}
 	return result, nil
 }
@@ -200,18 +275,20 @@ func buildWorkerEnv(baseEnv []string, reqPath, workDir string) []string {
 	return out
 }
 
-func gitStatusModifiedFiles(ctx context.Context, dir string) ([]string, error) {
+func gitStatusDetails(ctx context.Context, dir string) ([]string, []string, error) {
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "status", "--porcelain", "-uall", "-z")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("git status --porcelain failed: %w (%s)", err, firstNonEmptyLines(stderr.String(), 3, 280))
+		return nil, nil, fmt.Errorf("git status --porcelain failed: %w (%s)", err, firstNonEmptyLines(stderr.String(), 3, 280))
 	}
 
 	entries := bytes.Split(stdout.Bytes(), []byte{0})
 	seen := make(map[string]bool)
+	seenUntracked := make(map[string]bool)
 	var files []string
+	var untracked []string
 	for i := 0; i < len(entries); i++ {
 		entry := string(entries[i])
 		if len(entry) < 4 {
@@ -223,32 +300,131 @@ func gitStatusModifiedFiles(ctx context.Context, dir string) ([]string, error) {
 			// In `git status --porcelain -z`, rename/copy emits destination path followed by original path.
 			i++
 		}
-		if rel == "" || seen[rel] {
+		if rel == "" {
 			continue
 		}
-		seen[rel] = true
-		files = append(files, rel)
+		if !seen[rel] {
+			seen[rel] = true
+			files = append(files, rel)
+		}
+		if xy == "??" && !seenUntracked[rel] {
+			seenUntracked[rel] = true
+			untracked = append(untracked, rel)
+		}
 	}
 	sort.Strings(files)
-	return files, nil
+	sort.Strings(untracked)
+	return files, untracked, nil
+}
+
+func gitCurrentBranch(ctx context.Context, repoDir string) string {
+	cmd := exec.CommandContext(ctx, "git", "-C", repoDir, "branch", "--show-current")
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func exportUnifiedPatch(ctx context.Context, execDir string, untracked []string, isolatedWorktree bool, outputPath string) (int, error) {
+	if len(untracked) > 0 {
+		addArgs := append([]string{"-C", execDir, "add", "-N", "--"}, untracked...)
+		addCmd := exec.CommandContext(ctx, "git", addArgs...)
+		if out, err := addCmd.CombinedOutput(); err != nil {
+			return 0, fmt.Errorf("git add -N failed: %w (%s)", err, firstNonEmptyLines(string(out), 3, 280))
+		}
+		if !isolatedWorktree {
+			defer func() {
+				resetArgs := append([]string{"-C", execDir, "reset", "-q", "--"}, untracked...)
+				_ = exec.CommandContext(ctx, "git", resetArgs...).Run()
+			}()
+		}
+	}
+
+	diffCmd := exec.CommandContext(ctx, "git", "-C", execDir, "diff", "--binary", "HEAD")
+	var stdout, stderr bytes.Buffer
+	diffCmd.Stdout = &stdout
+	diffCmd.Stderr = &stderr
+	if err := diffCmd.Run(); err != nil {
+		return 0, fmt.Errorf("git diff --binary HEAD failed: %w (%s)", err, firstNonEmptyLines(stderr.String(), 3, 280))
+	}
+
+	patchBytes := stdout.Bytes()
+	if err := os.MkdirAll(filepath.Dir(outputPath), 0o755); err != nil {
+		return 0, fmt.Errorf("create patch output directory: %w", err)
+	}
+	if err := os.WriteFile(outputPath, patchBytes, 0o644); err != nil {
+		return 0, fmt.Errorf("write patch file: %w", err)
+	}
+	return len(patchBytes), nil
+}
+
+func commitWorktreeToDeliveryBranch(ctx context.Context, worktreeDir, branch, commitMsg string) error {
+	checkoutCmd := exec.CommandContext(ctx, "git", "-C", worktreeDir, "checkout", "-B", branch)
+	if out, err := checkoutCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git checkout -B %s failed: %w (%s)", branch, err, firstNonEmptyLines(string(out), 3, 280))
+	}
+	addCmd := exec.CommandContext(ctx, "git", "-C", worktreeDir, "add", "-A")
+	if out, err := addCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git add -A failed: %w (%s)", err, firstNonEmptyLines(string(out), 3, 280))
+	}
+	commitCmd := exec.CommandContext(
+		ctx,
+		"git", "-C", worktreeDir,
+		"-c", "user.name=ar-swe",
+		"-c", "user.email=ar-swe@local",
+		"commit", "-m", commitMsg,
+	)
+	if out, err := commitCmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("git commit failed: %w (%s)", err, firstNonEmptyLines(string(out), 3, 280))
+	}
+	return nil
 }
 
 func parseWorkerStdoutMetadata(raw string, dst *WorkerResult) {
-	trimmed := strings.TrimSpace(raw)
-	if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") {
-		return
+	candidates := []string{strings.TrimSpace(raw)}
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		ln := strings.TrimSpace(lines[i])
+		if ln != "" {
+			if ln != candidates[0] {
+				candidates = append(candidates, ln)
+			}
+			break
+		}
 	}
+
 	var meta struct {
 		PatchSummary      string `json:"patch_summary"`
 		FallbackTriggered bool   `json:"fallback_triggered"`
 		FallbackModel     string `json:"fallback_model"`
+		ModelID           string `json:"model_id"`
+		InputTokens       int    `json:"input_tokens"`
+		CachedInputTokens int    `json:"cached_input_tokens"`
+		OutputTokens      int    `json:"output_tokens"`
 	}
-	if err := json.Unmarshal([]byte(trimmed), &meta); err != nil {
+	for _, candidate := range candidates {
+		if !strings.HasPrefix(candidate, "{") || !strings.HasSuffix(candidate, "}") {
+			continue
+		}
+		if err := json.Unmarshal([]byte(candidate), &meta); err != nil {
+			continue
+		}
+		if strings.TrimSpace(meta.PatchSummary) != "" {
+			dst.PatchSummary = strings.TrimSpace(meta.PatchSummary)
+		}
+		dst.FallbackTriggered = meta.FallbackTriggered
+		dst.FallbackModel = strings.TrimSpace(meta.FallbackModel)
+		dst.ModelID = strings.TrimSpace(meta.ModelID)
+		if meta.InputTokens > 0 {
+			dst.InputTokens = meta.InputTokens
+		}
+		if meta.CachedInputTokens > 0 {
+			dst.CachedInputTokens = meta.CachedInputTokens
+		}
+		if meta.OutputTokens > 0 {
+			dst.OutputTokens = meta.OutputTokens
+		}
 		return
 	}
-	if strings.TrimSpace(meta.PatchSummary) != "" {
-		dst.PatchSummary = strings.TrimSpace(meta.PatchSummary)
-	}
-	dst.FallbackTriggered = meta.FallbackTriggered
-	dst.FallbackModel = strings.TrimSpace(meta.FallbackModel)
 }

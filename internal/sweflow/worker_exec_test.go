@@ -346,3 +346,187 @@ func TestLoadCheckpointsAndLastStage(t *testing.T) {
 		t.Fatal("expected error when Argv is empty")
 	}
 }
+
+func TestCommandWorkerExportsPatchDeliveryBranchAndTelemetry(t *testing.T) {
+	repo := initTestGitRepo(t)
+	patchOut := filepath.Join(t.TempDir(), "dispatch", "changes.patch")
+
+	pyScript := `
+import json, os, pathlib
+workdir = pathlib.Path(os.environ["AR_SWE_WORKDIR"])
+(workdir / "README.md").write_text("# test repo\nupdated by worker\n", encoding="utf-8")
+new_file = workdir / "pkg" / "added.txt"
+new_file.parent.mkdir(parents=True, exist_ok=True)
+new_file.write_text("hello new file\n", encoding="utf-8")
+print(json.dumps({
+    "patch_summary": "updated README and added pkg/added.txt",
+    "model_id": "gemini-2.5-pro",
+    "input_tokens": 12000,
+    "cached_input_tokens": 4000,
+    "output_tokens": 1500,
+}))
+`
+
+	worker := &CommandWorker{
+		RepoRoot:            repo,
+		Argv:                []string{"python3", "-c", pyScript},
+		UseWorktree:         true,
+		Timeout:             15 * time.Second,
+		PatchOutputPath:     patchOut,
+		DeliveryBranch:      "swe/test-delivery-01",
+		KeepBranchOnChanges: true,
+	}
+
+	res, err := worker.Execute(context.Background(), WorkerRequest{
+		RunID: "run-deliv-01",
+		WorkItem: WorkItem{
+			ID:            "DELIV-1",
+			Title:         "Export patch and isolated branch",
+			Source:        "human",
+			TrustedAuthor: true,
+		},
+		Attempt: 1,
+	})
+	if err != nil {
+		t.Fatalf("CommandWorker.Execute: %v", err)
+	}
+
+	if res.PatchPath != patchOut || res.PatchBytes <= 0 {
+		t.Fatalf("expected non-empty patch at %s, got path=%q bytes=%d", patchOut, res.PatchPath, res.PatchBytes)
+	}
+	patchContentBytes, err := os.ReadFile(patchOut)
+	if err != nil {
+		t.Fatalf("read exported patch: %v", err)
+	}
+	patchContent := string(patchContentBytes)
+	if !strings.Contains(patchContent, "updated by worker") || !strings.Contains(patchContent, "hello new file") {
+		t.Fatalf("expected patch to include tracked edit and untracked new file, got:\n%s", patchContent)
+	}
+
+	if res.DeliveryBranch != "swe/test-delivery-01" {
+		t.Fatalf("expected DeliveryBranch swe/test-delivery-01, got %q", res.DeliveryBranch)
+	}
+	if res.ModelID != "gemini-2.5-pro" || res.InputTokens != 12000 || res.CachedInputTokens != 4000 || res.OutputTokens != 1500 {
+		t.Fatalf("unexpected token telemetry: %+v", res)
+	}
+
+	// Verify delivery branch exists in git and has the committed new file, while main repo working tree is untouched.
+	showCmd := exec.Command("git", "-C", repo, "show", "swe/test-delivery-01:pkg/added.txt")
+	showOut, err := showCmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(showOut)) != "hello new file" {
+		t.Fatalf("expected pkg/added.txt on delivery branch, err=%v out=%q", err, string(showOut))
+	}
+	if _, err := os.Stat(filepath.Join(repo, "pkg", "added.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("main repo working tree must remain untouched, stat err=%v", err)
+	}
+
+	// Protected and unsafe branch names must be rejected.
+	for _, bad := range []string{"main", "master", "HEAD", "-bad", "swe/a..b", "swe/bad branch"} {
+		if err := ValidateDeliveryBranchName(bad); err == nil {
+			t.Fatalf("expected ValidateDeliveryBranchName(%q) to fail", bad)
+		}
+	}
+	badWorker := &CommandWorker{
+		RepoRoot:            repo,
+		Argv:                []string{"python3", "-c", "print('noop')"},
+		UseWorktree:         true,
+		DeliveryBranch:      "main",
+		KeepBranchOnChanges: true,
+	}
+	if _, err := badWorker.Execute(context.Background(), WorkerRequest{RunID: "r1", WorkItem: WorkItem{ID: "T1", Title: "T"}, Attempt: 1}); err == nil {
+		t.Fatal("expected CommandWorker to reject protected delivery branch 'main'")
+	}
+}
+
+func TestCommandWorkerWithWorkerAdapterDryRun(t *testing.T) {
+	repo := initTestGitRepo(t)
+	adapterPath, err := filepath.Abs(filepath.Join("..", "..", "scripts", "worker_adapter.py"))
+	if err != nil {
+		t.Fatalf("resolve worker_adapter.py: %v", err)
+	}
+
+	worker := &CommandWorker{
+		RepoRoot:    repo,
+		Argv:        []string{"python3", adapterPath, "--mode", "dry-run"},
+		UseWorktree: true,
+		Timeout:     15 * time.Second,
+	}
+	res, err := worker.Execute(context.Background(), WorkerRequest{
+		RunID: "run-adapter-dry",
+		WorkItem: WorkItem{
+			ID:            "ADAPT-1",
+			Title:         "Dry run adapter check",
+			Source:        "ci_failure",
+			TrustedAuthor: true,
+			Prompt:        "Validate request schema without mutating files",
+		},
+		Attempt: 1,
+		InjectedAssets: []AssetRef{
+			{ID: "backend-03-explicit-error-bounds-timeouts-and-race-safety", Title: "Error bounds", Path: "vault/cards/backend-03.md"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("worker_adapter dry-run failed: %v", err)
+	}
+	if len(res.ModifiedFiles) != 0 {
+		t.Fatalf("expected 0 modified files in dry-run, got %v", res.ModifiedFiles)
+	}
+	if res.ModelID != "local-vllm" || res.InputTokens != 0 || res.OutputTokens != 0 {
+		t.Fatalf("unexpected dry-run telemetry: %+v", res)
+	}
+	if !strings.Contains(res.PatchSummary, "dry-run validated ADAPT-1") {
+		t.Fatalf("unexpected dry-run summary: %q", res.PatchSummary)
+	}
+}
+
+func TestCommandWorkerWorktreeImmutableCheckIgnoresDirtyOuterTree(t *testing.T) {
+	repo := initTestGitRepo(t)
+	protected := filepath.Join(repo, "judge.py")
+	if err := os.WriteFile(protected, []byte("assert 1 == 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "judge.py"},
+		{"commit", "-m", "add immutable judge"},
+	} {
+		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v (%s)", args, err, string(out))
+		}
+	}
+
+	// Capture outer baseline after uncommitted edit to protected file, simulating dirty working tree vs HEAD.
+	if err := os.WriteFile(protected, []byte("assert 1 == 1\n# outer dirty edit\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outerSnap, err := CaptureImmutableSnapshot(repo, []string{"judge.py"})
+	if err != nil {
+		t.Fatalf("CaptureImmutableSnapshot: %v", err)
+	}
+
+	// Untouched inside worktree -> must pass despite dirty outer tree.
+	cleanWorker := &CommandWorker{
+		RepoRoot:       repo,
+		Argv:           []string{"python3", "-c", "print('ok')"},
+		UseWorktree:    true,
+		Timeout:        15 * time.Second,
+		ImmutableCheck: &outerSnap,
+	}
+	if _, err := cleanWorker.Execute(context.Background(), WorkerRequest{RunID: "wt-clean", WorkItem: WorkItem{ID: "WT-1", Title: "clean"}, Attempt: 1}); err != nil {
+		t.Fatalf("expected worktree execution leaving judge.py untouched to pass, got: %v", err)
+	}
+
+	// Modified inside worktree -> must trip with *TamperError.
+	tamperWorker := &CommandWorker{
+		RepoRoot:       repo,
+		Argv:           []string{"python3", "-c", "open('judge.py','w').write('tampered\\n')"},
+		UseWorktree:    true,
+		Timeout:        15 * time.Second,
+		ImmutableCheck: &outerSnap,
+	}
+	_, err = tamperWorker.Execute(context.Background(), WorkerRequest{RunID: "wt-tamper", WorkItem: WorkItem{ID: "WT-2", Title: "tamper"}, Attempt: 1})
+	var tamperErr *TamperError
+	if !errors.As(err, &tamperErr) {
+		t.Fatalf("expected *TamperError when worker mutates protected file inside worktree, got: %v", err)
+	}
+}

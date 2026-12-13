@@ -1,0 +1,28 @@
+{
+  "preset_id": "01-botanical-mist-workbench",
+  "local_anchor": "DESIGN.md",
+  "registry_standard": "https://ui.shadcn.com/docs/registry",
+  "design_systems": [
+    {
+      "name": "Radix Colors",
+      "url": "https://www.radix-ui.com/colors",
+      "what_to_borrow": "Perceptually balanced sage/sand/plum 12-step surface-to-ink contrast scales for light scientific surfaces."
+    },
+    {
+      "name": "Vercel Geist Design System",
+      "url": "https://vercel.com/geist/introduction",
+      "what_to_borrow": "Crisp borders, restrained monochrome chrome, and clear typographic rhythm for engineering workbenches."
+    },
+    {
+      "name": "W3C Design Tokens Format",
+      "url": "https://tr.designtokens.org/format/",
+      "what_to_borrow": "Canonical $value/$type token schema for deterministic CSS variable generation."
+    },
+    {
+      "name": "The Component Gallery",
+      "url": "https://component.gallery/",
+      "what_to_borrow": "Accessible drawer, badge, and status-indicator patterns paired with explicit text labels."
+    }
+  ],
+  "mobbin_links": []
+}

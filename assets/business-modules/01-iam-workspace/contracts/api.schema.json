@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:business-module:01-iam-workspace:v0.1",
+  "title": "IAM Workspace Authorization & API Key Contract",
+  "type": "object",
+  "properties": {
+    "authorize_request": {
+      "type": "object",
+      "required": ["tenant_id", "principal_id", "action", "resource_type", "resource_id"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "principal_id": { "type": "string", "minLength": 1 },
+        "action": { "type": "string", "enum": ["read", "write", "approve", "admin"] },
+        "resource_type": { "type": "string", "minLength": 1 },
+        "resource_id": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "authorize_response": {
+      "type": "object",
+      "required": ["allowed", "tenant_id", "principal_id", "role", "audit_event_id"],
+      "properties": {
+        "allowed": { "type": "boolean" },
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "principal_id": { "type": "string", "minLength": 1 },
+        "role": { "type": "string", "enum": ["owner", "admin", "member", "viewer", "none"] },
+        "audit_event_id": { "type": "string", "minLength": 1 },
+        "deny_reason": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "issue_api_key_request": {
+      "type": "object",
+      "required": ["tenant_id", "scopes", "idempotency_key"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "scopes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "minItems": 1
+        },
+        "expires_at": { "type": ["string", "null"], "format": "date-time" },
+        "idempotency_key": { "type": "string", "minLength": 8 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

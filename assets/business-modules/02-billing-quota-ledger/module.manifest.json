@@ -1,0 +1,44 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "02-billing-quota-ledger",
+  "domain": "Plans, Quota Pools, Two-Phase Reserve/Settle/Refund Ledger & Idempotent Billing",
+  "owner": "platform-billing-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "billing.LedgerService.EnsureQuotaPool",
+    "billing.LedgerService.ReserveMicroUSD",
+    "billing.LedgerService.SettleReservation",
+    "billing.LedgerService.RefundReservation",
+    "billing.LedgerService.MarkUnknownPending",
+    "billing.LedgerService.GetPoolSummary"
+  ],
+  "owned_tables": [
+    "billing_plans",
+    "billing_quota_pools",
+    "billing_reservations",
+    "billing_ledger_entries"
+  ],
+  "published_events": [
+    "billing.quota.threshold_reached.v1",
+    "billing.reservation.settled.v1",
+    "billing.subscription.suspended.v1"
+  ],
+  "subscribed_events": [
+    "iam.tenant.created.v1",
+    "workflow.run.completed.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "Lago",
+      "url": "https://github.com/getlago/lago",
+      "focus": "Open-source usage-based metering, idempotent billable events, and prepaid wallet ledgers"
+    },
+    {
+      "name": "Stripe Go SDK",
+      "url": "https://github.com/stripe/stripe-go",
+      "focus": "Strict integer minor-unit money contracts and Idempotency-Key retry semantics"
+    }
+  ],
+  "code_anchors": []
+}

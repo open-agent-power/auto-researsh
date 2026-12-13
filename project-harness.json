@@ -1,0 +1,121 @@
+{
+  "schema_version": "auto-research.project-harness/v0.1",
+  "project_id": "auto-research-agentarts",
+  "domain_pack": "swe",
+  "ui_preset": "01-botanical-mist-workbench",
+  "enabled_business_modules": [
+    "03-workflow-control-plane"
+  ],
+  "mounted_verticals": [
+    "swe-core",
+    "swe-backend",
+    "swe-web"
+  ],
+  "non_goal_keywords": [
+    "多租户SaaS登录",
+    "自研底层Harness"
+  ],
+  "immutable_judge_paths": [
+    "vault/enforcers/rules.json",
+    "scripts/swe_vault.py",
+    "tests/test_swe_vault.py"
+  ],
+  "commands": {
+    "setup": [
+      "go",
+      "mod",
+      "download"
+    ],
+    "migrate": [
+      "python3",
+      "scripts/swe_vault.py",
+      "lint"
+    ],
+    "test": [
+      "go",
+      "test",
+      "-count=1",
+      "-race",
+      "./internal/contracts/...",
+      "./internal/domain/...",
+      "./internal/sweflow/...",
+      "./internal/api/...",
+      "./internal/oks/..."
+    ],
+    "preview_start": [
+      "go",
+      "run",
+      "./cmd/ar",
+      "serve",
+      "--addr",
+      "127.0.0.1:8787"
+    ],
+    "health_url": "http://127.0.0.1:8787/api/health"
+  },
+  "gates": [
+    {
+      "level": "L1",
+      "name": "swe-vault-lint",
+      "argv": [
+        "python3",
+        "scripts/swe_vault.py",
+        "lint",
+        "--check-git-drift"
+      ],
+      "timeout_sec": 30
+    },
+    {
+      "level": "L1",
+      "name": "swe-vault-enforce",
+      "argv": [
+        "python3",
+        "scripts/swe_vault.py",
+        "enforce"
+      ],
+      "timeout_sec": 30
+    },
+    {
+      "level": "L1",
+      "name": "architecture-boundaries",
+      "argv": [
+        "go",
+        "run",
+        "./cmd/ar",
+        "check-boundaries"
+      ],
+      "timeout_sec": 45
+    },
+    {
+      "level": "L2",
+      "name": "swe-vault-unit-tests",
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "tests/test_swe_vault.py"
+      ],
+      "timeout_sec": 30
+    },
+    {
+      "level": "L2",
+      "name": "go-core-race-tests",
+      "argv": [
+        "go",
+        "test",
+        "-count=1",
+        "-race",
+        "./internal/contracts/...",
+        "./internal/domain/...",
+        "./internal/sweflow/...",
+        "./internal/api/...",
+        "./internal/oks/..."
+      ],
+      "timeout_sec": 90
+    }
+  ],
+  "budget": {
+    "max_run_usd": 2.0,
+    "daily_cap_usd": 10.0,
+    "max_consecutive_same_error": 2
+  }
+}

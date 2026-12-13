@@ -1,0 +1,30 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "01-iam-workspace",
+  "cases": [
+    {
+      "case_id": "IAM-01",
+      "scenario": "User from tenant A requests an existing resource ID belonging to tenant B.",
+      "expected_status_or_invariant": "HTTP 404 Not Found with empty resource body and an audit event recording outcome=deny; never leaks tenant B resource existence.",
+      "must_fail_without_guard": "Querying by resource_id alone without tenant_id predicate returns 200 OK with tenant B data (BOLA/IDOR)."
+    },
+    {
+      "case_id": "IAM-02",
+      "scenario": "Caller presents a JWT signed with alg=none or tampered payload.",
+      "expected_status_or_invariant": "HTTP 401 Unauthorized before reaching any tenant handler; token claims are rejected.",
+      "must_fail_without_guard": "Using ParseUnverified or accepting SigningMethodNone grants forged admin claims."
+    },
+    {
+      "case_id": "IAM-03",
+      "scenario": "Previously valid API key is revoked and immediately replayed on a write endpoint.",
+      "expected_status_or_invariant": "HTTP 401 Unauthorized on the very next request; iam_api_keys.revoked_at is non-null and enforced.",
+      "must_fail_without_guard": "Caching active key lookup without revocation check allows stale credentials to mutate state."
+    },
+    {
+      "case_id": "IAM-04",
+      "scenario": "Duplicate membership grant arrives with the same idempotency_key.",
+      "expected_status_or_invariant": "Single row in iam_memberships; replay returns existing membership record without duplicate error.",
+      "must_fail_without_guard": "Missing UNIQUE(idempotency_key) and UNIQUE(tenant_id, user_id) creates duplicate privilege rows."
+    }
+  ]
+}

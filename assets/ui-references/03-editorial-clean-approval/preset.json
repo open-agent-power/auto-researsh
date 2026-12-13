@@ -1,0 +1,21 @@
+{
+  "id": "03-editorial-clean-approval",
+  "title": "Editorial Clean Approval",
+  "archetype": "Reading-first knowledge & approval inbox",
+  "best_for": [
+    "Human-in-the-loop OKS promotion & policy signoff sheets",
+    "Long-form architecture review documents and diff commentary",
+    "Decision queues where approve/reject affordances must be unmistakable"
+  ],
+  "when_not_to_use": "Avoid for dense real-time multi-column telemetry dashboards or node-graph editors that require edge-to-edge viewport space.",
+  "preview_swatches": [
+    "#FAF9F6",
+    "#FFFFFF",
+    "#1D4ED8",
+    "#15803D",
+    "#B91C1C"
+  ],
+  "owner": "ui-craft-team",
+  "ttl_days": 90,
+  "updated": "2026-12-14"
+}

@@ -1,0 +1,119 @@
+.ed-sheet-wrap {
+  background: var(--color-bg-paper);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-ui);
+  font-size: var(--dimension-text-base);
+  padding: var(--dimension-space-6);
+}
+
+.ed-sheet {
+  max-width: var(--dimension-measure-reading);
+  margin: 0 auto;
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--dimension-radius-sheet);
+  padding: var(--dimension-space-7);
+  display: grid;
+  gap: var(--dimension-space-5);
+}
+
+.ed-kicker {
+  display: block;
+  font-size: var(--dimension-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-accent-cobalt);
+}
+
+.ed-title {
+  margin: var(--dimension-space-2) 0;
+  font-family: var(--font-family-editorial);
+  font-size: var(--dimension-text-xl);
+  line-height: 1.35;
+  color: var(--color-text-primary);
+}
+
+.ed-meta {
+  margin: 0;
+  font-size: var(--dimension-text-sm);
+  color: var(--color-text-muted);
+}
+
+.ed-code {
+  font-family: var(--font-family-mono);
+  font-size: var(--dimension-text-xs);
+  background: var(--color-bg-callout);
+  padding: 2px var(--dimension-space-2);
+  border-radius: var(--dimension-radius-control);
+}
+
+.ed-prose h2 {
+  margin: 0 0 var(--dimension-space-3);
+  font-size: var(--dimension-text-lg);
+  color: var(--color-text-primary);
+}
+
+.ed-prose p {
+  margin: 0 0 var(--dimension-space-4);
+  line-height: 1.8;
+  color: var(--color-text-secondary);
+}
+
+.ed-callout {
+  background: var(--color-bg-callout);
+  border-left: 3px solid var(--color-accent-cobalt);
+  border-radius: var(--dimension-radius-control);
+  padding: var(--dimension-space-4);
+}
+
+.ed-callout p {
+  margin: var(--dimension-space-2) 0 0;
+  font-size: var(--dimension-text-sm);
+}
+
+.ed-decision-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--dimension-space-3);
+  border-top: 1px solid var(--color-border-subtle);
+  padding-top: var(--dimension-space-5);
+}
+
+.ed-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--dimension-space-3) var(--dimension-space-5);
+  border-radius: var(--dimension-radius-control);
+  border: 1px solid var(--color-border-strong);
+  font-size: var(--dimension-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease, border-color var(--duration-fast) ease;
+}
+
+.ed-btn--approve {
+  background: var(--color-semantic-approve-bg);
+  border-color: var(--color-semantic-approve-bg);
+  color: var(--color-semantic-approve-text);
+}
+
+.ed-btn--approve:hover {
+  background: var(--color-semantic-approve-hover);
+}
+
+.ed-btn--reject {
+  background: var(--color-semantic-reject-bg);
+  border-color: var(--color-semantic-reject-bg);
+  color: var(--color-semantic-reject-text);
+}
+
+.ed-btn--reject:hover {
+  background: var(--color-semantic-reject-hover);
+}
+
+.ed-btn:focus-visible {
+  outline: 2px solid var(--color-accent-focus);
+  outline-offset: 2px;
+}

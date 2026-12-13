@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:business-module:02-billing-quota-ledger:v0.1",
+  "title": "Billing Quota Pool & Two-Phase Ledger Contract",
+  "type": "object",
+  "properties": {
+    "reserve_request": {
+      "type": "object",
+      "required": ["tenant_id", "pool_id", "run_id", "idempotency_key", "estimated_micro_usd"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "pool_id": { "type": "string", "minLength": 1 },
+        "run_id": { "type": "string", "minLength": 1 },
+        "idempotency_key": { "type": "string", "minLength": 8 },
+        "estimated_micro_usd": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "settle_request": {
+      "type": "object",
+      "required": ["tenant_id", "reservation_id", "idempotency_key", "actual_micro_usd"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "reservation_id": { "type": "string", "minLength": 1 },
+        "idempotency_key": { "type": "string", "minLength": 8 },
+        "actual_micro_usd": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "pool_summary": {
+      "type": "object",
+      "required": ["pool_id", "tenant_id", "limit_micro_usd", "reserved_micro_usd", "settled_micro_usd", "available_micro_usd", "status"],
+      "properties": {
+        "pool_id": { "type": "string", "minLength": 1 },
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "limit_micro_usd": { "type": "integer", "minimum": 0 },
+        "reserved_micro_usd": { "type": "integer", "minimum": 0 },
+        "settled_micro_usd": { "type": "integer", "minimum": 0 },
+        "available_micro_usd": { "type": "integer", "minimum": 0 },
+        "status": { "type": "string", "enum": ["active", "exhausted", "frozen"] }
+      },
+      "additionalProperties": false
+    }
+  }
+}

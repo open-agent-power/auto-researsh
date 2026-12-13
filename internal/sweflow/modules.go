@@ -353,6 +353,13 @@ type WorkerResult struct {
 	PatchSummary      string   `json:"patch_summary,omitempty"`
 	FallbackTriggered bool     `json:"fallback_triggered,omitempty"`
 	FallbackModel     string   `json:"fallback_model,omitempty"`
+	PatchPath         string   `json:"patch_path,omitempty"`
+	PatchBytes        int      `json:"patch_bytes,omitempty"`
+	DeliveryBranch    string   `json:"delivery_branch,omitempty"`
+	ModelID           string   `json:"model_id,omitempty"`
+	InputTokens       int      `json:"input_tokens,omitempty"`
+	CachedInputTokens int      `json:"cached_input_tokens,omitempty"`
+	OutputTokens      int      `json:"output_tokens,omitempty"`
 }
 
 // Worker abstracts any coding backend (Codex, Claude Code, Antigravity, vLLM, or deterministic test worker).
@@ -447,21 +454,25 @@ func firstNonEmptyLines(raw string, maxLines, maxChars int) string {
 
 // ProofBundle is the human-facing Proof-of-Work delivery artifact (UI, problem, real evals, rollback).
 type ProofBundle struct {
-	RunID             string                  `json:"run_id"`
-	TaskID            string                  `json:"task_id"`
-	Title             string                  `json:"title"`
-	Tier              RiskTier                `json:"tier"`
-	FastLane          bool                    `json:"fast_lane"`
-	Passed            bool                    `json:"passed"`
-	Attempts          int                     `json:"attempts"`
-	ProblemSolved     string                  `json:"problem_solved"`
-	ModifiedFiles     []string                `json:"modified_files,omitempty"`
-	Gates             []GateCheckResult       `json:"gates"`
-	InjectedAssets    []AssetRef              `json:"injected_assets,omitempty"`
-	Attribution       domain.TrialAttribution `json:"attribution"`
-	TripReason        string                  `json:"trip_reason,omitempty"`
-	BaseCommit        string                  `json:"base_commit,omitempty"`
-	CreatedAt         string                  `json:"created_at"`
+	RunID          string                  `json:"run_id"`
+	TaskID         string                  `json:"task_id"`
+	Title          string                  `json:"title"`
+	Tier           RiskTier                `json:"tier"`
+	FastLane       bool                    `json:"fast_lane"`
+	Passed         bool                    `json:"passed"`
+	Attempts       int                     `json:"attempts"`
+	ProblemSolved  string                  `json:"problem_solved"`
+	ModifiedFiles  []string                `json:"modified_files,omitempty"`
+	Gates          []GateCheckResult       `json:"gates"`
+	InjectedAssets []AssetRef              `json:"injected_assets,omitempty"`
+	Attribution    domain.TrialAttribution `json:"attribution"`
+	TripReason     string                  `json:"trip_reason,omitempty"`
+	BaseCommit     string                  `json:"base_commit,omitempty"`
+	PatchRelPath   string                  `json:"patch_rel_path,omitempty"`
+	DeliveryBranch string                  `json:"delivery_branch,omitempty"`
+	TamperChecked  bool                    `json:"tamper_checked,omitempty"`
+	Budget         *BudgetSummary          `json:"budget,omitempty"`
+	CreatedAt      string                  `json:"created_at"`
 }
 
 // TicketNode models one vertical slice in runs/dispatch/<run_id>/plan.json.
@@ -507,6 +518,10 @@ type EvolutionEntry struct {
 	ValidForFormalComparison bool                   `json:"valid_for_formal_comparison"`
 	InjectedAssetIDs         []string               `json:"injected_asset_ids,omitempty"`
 	ProofBundleRelPath       string                 `json:"proof_bundle_rel_path,omitempty"`
+	PatchRelPath             string                 `json:"patch_rel_path,omitempty"`
+	DeliveryBranch           string                 `json:"delivery_branch,omitempty"`
+	TamperChecked            bool                   `json:"tamper_checked,omitempty"`
+	Budget                   *BudgetSummary         `json:"budget,omitempty"`
 	HumanFixupLines          int                    `json:"human_fixup_lines,omitempty"`
 	FixupSummary             string                 `json:"fixup_summary,omitempty"`
 	RecordedAt               string                 `json:"recorded_at"`

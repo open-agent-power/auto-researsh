@@ -10,11 +10,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/open-agent-power/auto-research-agentarts/internal/domain"
 	"github.com/open-agent-power/auto-research-agentarts/internal/gate"
@@ -25,9 +28,10 @@ import (
 
 // Config configures local artifact roots served by the R3 HTTP/SSE console backend.
 type Config struct {
-	RunsDir string
-	KBDir   string
-	WebDir  string
+	RunsDir  string
+	KBDir    string
+	WebDir   string
+	RepoRoot string
 }
 
 // RunSummary aggregates execution, blind-judge, and R1 intent-alignment signals for one run bundle.
@@ -54,15 +58,23 @@ func NewHandler(cfg Config) http.Handler {
 	if strings.TrimSpace(cfg.KBDir) == "" {
 		cfg.KBDir = filepath.Join("kb", "oks")
 	}
+	if strings.TrimSpace(cfg.RepoRoot) == "" {
+		cfg.RepoRoot = filepath.Dir(filepath.Clean(cfg.RunsDir))
+	}
 
 	s := &server{cfg: cfg}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v1/health", s.handleHealth)
 	mux.HandleFunc("/api/v1/runs", s.handleRuns)
 	mux.HandleFunc("/api/v1/runs/", s.handleRunSubroute)
+	mux.HandleFunc("/api/v1/decisions", s.handleDecisions)
 	mux.HandleFunc("/api/v1/verdicts", s.handleVerdicts)
 	mux.HandleFunc("/api/v1/dispatch", s.handleDispatch)
+	mux.HandleFunc("/api/v1/dispatch/", s.handleDispatchSubroute)
 	mux.HandleFunc("/api/v1/evolution", s.handleEvolution)
+	mux.HandleFunc("/api/v1/budget", s.handleBudget)
+	mux.HandleFunc("/api/v1/assets", s.handleAssets)
+	mux.HandleFunc("/api/v1/notify", s.handleNotify)
 	mux.HandleFunc("/api/v1/oks/drafts", s.handleOKSDrafts)
 	mux.HandleFunc("/api/v1/oks/wiki", s.handleOKSWiki)
 	mux.HandleFunc("/api/v1/oks/promote", s.handleOKSPromote)
@@ -74,7 +86,8 @@ func NewHandler(cfg Config) http.Handler {
 }
 
 type server struct {
-	cfg Config
+	cfg        Config
+	decisionMu sync.Mutex
 }
 
 func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -112,17 +125,32 @@ func (s *server) handleRuns(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleRunSubroute(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+	lowerEscaped := strings.ToLower(r.URL.EscapedPath())
+	if strings.Contains(lowerEscaped, "%2e%2e") || strings.Contains(lowerEscaped, "%5c") {
+		writeErr(w, http.StatusBadRequest, "unsafe run_id")
 		return
 	}
 	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/runs/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
-	if len(parts) != 2 || parts[1] != "events" || !isSafeID(parts[0]) {
-		writeErr(w, http.StatusBadRequest, "expected /api/v1/runs/{run_id}/events with safe run_id")
+	if len(parts) != 2 || !isSafeID(parts[0]) {
+		writeErr(w, http.StatusBadRequest, "expected /api/v1/runs/{run_id}/events or /api/v1/runs/{run_id}/decision with safe run_id")
 		return
 	}
-	runID := parts[0]
+	switch parts[1] {
+	case "events":
+		s.handleRunEvents(w, r, parts[0])
+	case "decision":
+		s.handleRunDecision(w, r, parts[0])
+	default:
+		writeErr(w, http.StatusBadRequest, "expected /api/v1/runs/{run_id}/events or /api/v1/runs/{run_id}/decision")
+	}
+}
+
+func (s *server) handleRunEvents(w http.ResponseWriter, r *http.Request, runID string) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
 
 	_, dirByID, err := scanRunBundles(s.cfg.RunsDir)
 	if err != nil {
@@ -565,8 +593,36 @@ func (s *server) serveAllowlistedAsset(w http.ResponseWriter, name, contentType 
 }
 
 type dispatchRecord struct {
-	Plan  sweflow.DispatchPlan `json:"plan"`
-	Proof *sweflow.ProofBundle `json:"proof,omitempty"`
+	Plan               sweflow.DispatchPlan `json:"plan"`
+	Proof              *sweflow.ProofBundle `json:"proof,omitempty"`
+	AvailableArtifacts []string             `json:"available_artifacts,omitempty"`
+}
+
+var allowedDispatchArtifacts = map[string]string{
+	"changes.patch":     "text/plain; charset=utf-8",
+	"visual_proof.png":  "image/png",
+	"proof_bundle.json": "application/json",
+	"plan.json":         "application/json",
+	"checkpoint.json":   "application/json",
+}
+
+var dispatchArtifactOrder = []string{
+	"changes.patch",
+	"visual_proof.png",
+	"proof_bundle.json",
+	"plan.json",
+	"checkpoint.json",
+}
+
+func listAvailableDispatchArtifacts(dir string) []string {
+	var avail []string
+	for _, name := range dispatchArtifactOrder {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		if err == nil && info.Mode().IsRegular() {
+			avail = append(avail, name)
+		}
+	}
+	return avail
 }
 
 func (s *server) handleDispatch(w http.ResponseWriter, r *http.Request) {
@@ -598,7 +654,10 @@ func (s *server) handleDispatch(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(bytes.TrimPrefix(rawPlan, []byte{0xef, 0xbb, 0xbf}), &plan) != nil {
 			continue
 		}
-		rec := dispatchRecord{Plan: plan}
+		rec := dispatchRecord{
+			Plan:               plan,
+			AvailableArtifacts: listAvailableDispatchArtifacts(filepath.Join(dispatchRoot, entry.Name())),
+		}
 		if rawProof, err := os.ReadFile(filepath.Join(dispatchRoot, entry.Name(), "proof_bundle.json")); err == nil {
 			var proof sweflow.ProofBundle
 			if json.Unmarshal(bytes.TrimPrefix(rawProof, []byte{0xef, 0xbb, 0xbf}), &proof) == nil {
@@ -641,4 +700,736 @@ func (s *server) handleEvolution(w http.ResponseWriter, r *http.Request) {
 		"total":   len(entries),
 		"entries": entries,
 	})
+}
+
+// DecisionRecord captures one human attention-alignment final signoff decision.
+type DecisionRecord struct {
+	RequestID      string   `json:"request_id"`
+	RunID          string   `json:"run_id"`
+	Decision       string   `json:"decision"`
+	Reviewer       string   `json:"reviewer"`
+	BlamedAssetIDs []string `json:"blamed_asset_ids,omitempty"`
+	Notes          string   `json:"notes,omitempty"`
+	RecordedAt     string   `json:"recorded_at"`
+}
+
+func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID string) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !isSafeID(runID) {
+		writeErr(w, http.StatusBadRequest, "unsafe run_id")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	defer r.Body.Close()
+
+	var req struct {
+		RequestID      string   `json:"request_id"`
+		Decision       string   `json:"decision"`
+		Reviewer       string   `json:"reviewer"`
+		BlamedAssetIDs []string `json:"blamed_asset_ids"`
+		Notes          string   `json:"notes"`
+	}
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(&req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request body exceeds 1MB limit")
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+
+	requestID := strings.TrimSpace(req.RequestID)
+	if requestID == "" {
+		writeErr(w, http.StatusBadRequest, "request_id is required")
+		return
+	}
+	decision := strings.ToLower(strings.TrimSpace(req.Decision))
+	switch decision {
+	case "approve", "reject", "rollback":
+	default:
+		writeErr(w, http.StatusBadRequest, "decision must be one of approve, reject, rollback")
+		return
+	}
+	reviewer := strings.TrimSpace(req.Reviewer)
+	if reviewer == "" {
+		reviewer = "human"
+	}
+	blamed := make([]string, 0, len(req.BlamedAssetIDs))
+	seenBlamed := make(map[string]bool, len(req.BlamedAssetIDs))
+	for _, rawID := range req.BlamedAssetIDs {
+		trimmed := strings.TrimSpace(rawID)
+		if trimmed != "" && !seenBlamed[trimmed] {
+			seenBlamed[trimmed] = true
+			blamed = append(blamed, trimmed)
+		}
+	}
+	notes := strings.TrimSpace(req.Notes)
+
+	s.decisionMu.Lock()
+	defer s.decisionMu.Unlock()
+
+	decisionsPath := filepath.Join(s.cfg.RunsDir, "decisions.jsonl")
+	existing, err := readDecisionRecords(decisionsPath)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, item := range existing {
+		if item.RequestID == requestID {
+			if item.RunID == runID && item.Decision == decision {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":                true,
+					"idempotent_replay": true,
+					"record":            item,
+				})
+				return
+			}
+			writeErr(w, http.StatusConflict, fmt.Sprintf("request_id %q already recorded for run_id=%s decision=%s", requestID, item.RunID, item.Decision))
+			return
+		}
+	}
+
+	record := DecisionRecord{
+		RequestID:      requestID,
+		RunID:          runID,
+		Decision:       decision,
+		Reviewer:       reviewer,
+		BlamedAssetIDs: blamed,
+		Notes:          notes,
+		RecordedAt:     time.Now().UTC().Format(time.RFC3339),
+	}
+	if err := appendJSONLine(decisionsPath, record); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if len(record.BlamedAssetIDs) > 0 || record.Decision == "approve" || record.Decision == "reject" {
+		blamedOut := record.BlamedAssetIDs
+		if blamedOut == nil {
+			blamedOut = []string{}
+		}
+		telemetry := map[string]any{
+			"event":            "human_decision",
+			"run_id":           record.RunID,
+			"decision":         record.Decision,
+			"blamed_asset_ids": blamedOut,
+			"recorded_at":      record.RecordedAt,
+		}
+		telemetryPath := filepath.Join(s.cfg.RunsDir, "asset-telemetry.jsonl")
+		if err := appendJSONLine(telemetryPath, telemetry); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":                true,
+		"idempotent_replay": false,
+		"record":            record,
+	})
+}
+
+func (s *server) handleDecisions(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	s.decisionMu.Lock()
+	records, err := readDecisionRecords(filepath.Join(s.cfg.RunsDir, "decisions.jsonl"))
+	s.decisionMu.Unlock()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":     len(records),
+		"decisions": records,
+	})
+}
+
+func readDecisionRecords(path string) ([]DecisionRecord, error) {
+	rawEvents, err := readTraceEvents(path)
+	if err != nil {
+		return nil, err
+	}
+	records := make([]DecisionRecord, 0, len(rawEvents))
+	for _, raw := range rawEvents {
+		var item DecisionRecord
+		if json.Unmarshal(raw, &item) == nil && item.RequestID != "" {
+			records = append(records, item)
+		}
+	}
+	return records, nil
+}
+
+func appendJSONLine(path string, v any) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.Write(append(raw, '\n'))
+	return err
+}
+
+func (s *server) handleDispatchSubroute(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	lowerEscaped := strings.ToLower(r.URL.EscapedPath())
+	if strings.Contains(lowerEscaped, "%2e%2e") || strings.Contains(lowerEscaped, "%2f") || strings.Contains(lowerEscaped, "%5c") {
+		writeErr(w, http.StatusBadRequest, "unsafe artifact path")
+		return
+	}
+
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/dispatch/")
+	parts := strings.Split(rest, "/")
+	if len(parts) != 3 || parts[1] != "artifact" {
+		writeErr(w, http.StatusBadRequest, "expected /api/v1/dispatch/{id}/artifact/{name}")
+		return
+	}
+	runID := parts[0]
+	artifactName := parts[2]
+	if !isSafeID(runID) {
+		writeErr(w, http.StatusBadRequest, "unsafe dispatch id")
+		return
+	}
+	contentType, allowed := allowedDispatchArtifacts[artifactName]
+	if !allowed {
+		writeErr(w, http.StatusForbidden, "artifact not allowlisted: "+artifactName)
+		return
+	}
+
+	runDir := filepath.Clean(filepath.Join(s.cfg.RunsDir, "dispatch", runID))
+	targetPath := filepath.Clean(filepath.Join(runDir, artifactName))
+	rel, err := filepath.Rel(runDir, targetPath)
+	if err != nil || rel != artifactName {
+		writeErr(w, http.StatusForbidden, "artifact path escapes dispatch directory")
+		return
+	}
+
+	info, err := os.Lstat(targetPath)
+	if errors.Is(err, os.ErrNotExist) {
+		writeErr(w, http.StatusNotFound, "artifact not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !info.Mode().IsRegular() {
+		writeErr(w, http.StatusForbidden, "artifact must be a regular file")
+		return
+	}
+
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	raw, err := os.ReadFile(targetPath)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
+}
+
+func (s *server) handleAssets(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	catalogPath := filepath.Join(s.cfg.RepoRoot, "assets", "catalog.json")
+	raw, err := os.ReadFile(catalogPath)
+	if errors.Is(err, os.ErrNotExist) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ready":            false,
+			"ui_presets":       []any{},
+			"business_modules": []any{},
+			"enforcers":        []any{},
+			"vault_summary":    nil,
+		})
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &payload); err != nil {
+		writeErr(w, http.StatusInternalServerError, "invalid assets/catalog.json: "+err.Error())
+		return
+	}
+	if payload == nil {
+		payload = map[string]any{}
+	}
+	payload["ready"] = true
+	if _, ok := payload["ui_presets"]; !ok {
+		if refs, hasRefs := payload["ui_references"]; hasRefs {
+			payload["ui_presets"] = refs
+		}
+	}
+	if _, ok := payload["vault_summary"]; !ok {
+		if sum, hasSum := payload["summary"]; hasSum {
+			payload["vault_summary"] = sum
+		}
+	}
+	if _, ok := payload["health_summary"]; !ok {
+		if sumMap, ok := payload["summary"].(map[string]any); ok {
+			if h, hasH := sumMap["health"]; hasH {
+				payload["health_summary"] = h
+			}
+		}
+	}
+	for _, listKey := range []string{"ui_presets", "business_modules", "enforcers"} {
+		if _, ok := payload[listKey]; !ok {
+			payload[listKey] = []any{}
+		}
+	}
+	if _, ok := payload["vault_summary"]; !ok {
+		payload["vault_summary"] = nil
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func (s *server) handleNotify(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	latestPath := filepath.Join(s.cfg.RepoRoot, "notify", "latest.json")
+	raw, err := os.ReadFile(latestPath)
+	if errors.Is(err, os.ErrNotExist) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"has_report": false,
+			"latest":     nil,
+		})
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var parsed any
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &parsed); err != nil {
+		writeErr(w, http.StatusInternalServerError, "invalid notify/latest.json: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"has_report": true,
+		"latest":     parsed,
+	})
+}
+
+// BudgetSnapshot is returned by GET /api/v1/budget with honest run & cost accounting.
+type BudgetSnapshot struct {
+	Status               string   `json:"status"`
+	SettledUSD           *float64 `json:"settled_usd"`
+	ReservedUSD          float64  `json:"reserved_usd"`
+	CacheSavedUSD        float64  `json:"cache_saved_usd"`
+	PendingRuns          int      `json:"pending_runs"`
+	RunsTotal            int      `json:"runs_total"`
+	RunsToday            int      `json:"runs_today"`
+	DeliveredRuns        int      `json:"delivered_runs"`
+	CostPerSuccessUSD    *float64 `json:"cost_per_success_usd"`
+	DailyCapUSD          float64  `json:"daily_cap_usd"`
+	PricingCatalogLoaded bool     `json:"pricing_catalog_loaded"`
+	UpdatedAt            string   `json:"updated_at"`
+}
+
+type modelPricing struct {
+	InputPer1M       float64
+	OutputPer1M      float64
+	CachedInputPer1M float64
+}
+
+type budgetRunAcct struct {
+	runID         string
+	delivered     bool
+	timestamp     string
+	hasCost       bool
+	settledUSD    float64
+	reservedUSD   float64
+	cacheSavedUSD float64
+	model         string
+	inputTokens   int64
+	outputTokens  int64
+	cachedTokens  int64
+}
+
+func (s *server) handleBudget(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	pricingLoaded, pricingModels, catalogDailyCap := loadPricingCatalog(filepath.Join(s.cfg.RepoRoot, "config", "pricing-catalog.json"))
+	dailyCapUSD := loadHarnessDailyCap(filepath.Join(s.cfg.RepoRoot, "project-harness.json"))
+	if dailyCapUSD <= 0 && catalogDailyCap > 0 {
+		dailyCapUSD = catalogDailyCap
+	}
+
+	runsByID := make(map[string]*budgetRunAcct)
+	mergeRun := func(id string) *budgetRunAcct {
+		rec, ok := runsByID[id]
+		if !ok {
+			rec = &budgetRunAcct{runID: id}
+			runsByID[id] = rec
+		}
+		return rec
+	}
+
+	// 1. Scan runs/dispatch/*/proof_bundle.json
+	dispatchRoot := filepath.Join(s.cfg.RunsDir, "dispatch")
+	if entries, err := os.ReadDir(dispatchRoot); err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() || !isSafeID(entry.Name()) {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(dispatchRoot, entry.Name(), "proof_bundle.json"))
+			if err != nil {
+				continue
+			}
+			var pb struct {
+				RunID         string   `json:"run_id"`
+				Passed        bool     `json:"passed"`
+				CreatedAt     string   `json:"created_at"`
+				CostUSD       *float64 `json:"cost_usd"`
+				SettledUSD    *float64 `json:"settled_usd"`
+				ReservedUSD   *float64 `json:"reserved_usd"`
+				CacheSavedUSD *float64 `json:"cache_saved_usd"`
+				Model         string   `json:"model"`
+				Usage         *struct {
+					Model         string   `json:"model"`
+					InputTokens   int64    `json:"input_tokens"`
+					OutputTokens  int64    `json:"output_tokens"`
+					CachedTokens  int64    `json:"cached_tokens"`
+					CostUSD       *float64 `json:"cost_usd"`
+					SettledUSD    *float64 `json:"settled_usd"`
+					ReservedUSD   *float64 `json:"reserved_usd"`
+					CacheSavedUSD *float64 `json:"cache_saved_usd"`
+				} `json:"usage"`
+				Budget *struct {
+					ModelID       string   `json:"model_id"`
+					SettledUSD    *float64 `json:"settled_usd"`
+					CacheSavedUSD float64  `json:"cache_saved_usd"`
+					PricingStatus string   `json:"pricing_status"`
+				} `json:"budget"`
+			}
+			if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &pb) != nil {
+				continue
+			}
+			runID := strings.TrimSpace(pb.RunID)
+			if runID == "" {
+				runID = entry.Name()
+			}
+			acc := mergeRun(runID)
+			if pb.Passed {
+				acc.delivered = true
+			}
+			if pb.CreatedAt != "" {
+				acc.timestamp = pb.CreatedAt
+			}
+			if pb.Model != "" {
+				acc.model = pb.Model
+			}
+			if pb.SettledUSD != nil {
+				acc.hasCost = true
+				acc.settledUSD = *pb.SettledUSD
+			} else if pb.CostUSD != nil {
+				acc.hasCost = true
+				acc.settledUSD = *pb.CostUSD
+			}
+			if pb.ReservedUSD != nil {
+				acc.reservedUSD = *pb.ReservedUSD
+			}
+			if pb.CacheSavedUSD != nil {
+				acc.cacheSavedUSD = *pb.CacheSavedUSD
+			}
+			if pb.Usage != nil {
+				if pb.Usage.Model != "" {
+					acc.model = pb.Usage.Model
+				}
+				acc.inputTokens = pb.Usage.InputTokens
+				acc.outputTokens = pb.Usage.OutputTokens
+				acc.cachedTokens = pb.Usage.CachedTokens
+				if !acc.hasCost && pb.Usage.SettledUSD != nil {
+					acc.hasCost = true
+					acc.settledUSD = *pb.Usage.SettledUSD
+				} else if !acc.hasCost && pb.Usage.CostUSD != nil {
+					acc.hasCost = true
+					acc.settledUSD = *pb.Usage.CostUSD
+				}
+				if pb.Usage.ReservedUSD != nil && acc.reservedUSD == 0 {
+					acc.reservedUSD = *pb.Usage.ReservedUSD
+				}
+				if pb.Usage.CacheSavedUSD != nil && acc.cacheSavedUSD == 0 {
+					acc.cacheSavedUSD = *pb.Usage.CacheSavedUSD
+				}
+			}
+			if pb.Budget != nil {
+				if acc.model == "" && pb.Budget.ModelID != "" {
+					acc.model = pb.Budget.ModelID
+				}
+				if !acc.hasCost && pb.Budget.SettledUSD != nil {
+					acc.hasCost = true
+					acc.settledUSD = *pb.Budget.SettledUSD
+				}
+				if acc.cacheSavedUSD == 0 && pb.Budget.CacheSavedUSD > 0 {
+					acc.cacheSavedUSD = pb.Budget.CacheSavedUSD
+				}
+			}
+		}
+	}
+
+	// 2. Scan runs/evolution.jsonl
+	if rawEvents, err := readTraceEvents(filepath.Join(s.cfg.RunsDir, "evolution.jsonl")); err == nil {
+		for _, raw := range rawEvents {
+			var ev struct {
+				RunID         string   `json:"run_id"`
+				Status        string   `json:"status"`
+				RecordedAt    string   `json:"recorded_at"`
+				CostUSD       *float64 `json:"cost_usd"`
+				SettledUSD    *float64 `json:"settled_usd"`
+				ReservedUSD   *float64 `json:"reserved_usd"`
+				CacheSavedUSD *float64 `json:"cache_saved_usd"`
+				Model         string   `json:"model"`
+				Budget        *struct {
+					ModelID       string   `json:"model_id"`
+					SettledUSD    *float64 `json:"settled_usd"`
+					CacheSavedUSD float64  `json:"cache_saved_usd"`
+				} `json:"budget"`
+			}
+			if json.Unmarshal(raw, &ev) != nil || strings.TrimSpace(ev.RunID) == "" {
+				continue
+			}
+			acc := mergeRun(strings.TrimSpace(ev.RunID))
+			if strings.EqualFold(ev.Status, "delivered") {
+				acc.delivered = true
+			}
+			if acc.timestamp == "" && ev.RecordedAt != "" {
+				acc.timestamp = ev.RecordedAt
+			}
+			if acc.model == "" && ev.Model != "" {
+				acc.model = ev.Model
+			}
+			if !acc.hasCost {
+				if ev.SettledUSD != nil {
+					acc.hasCost = true
+					acc.settledUSD = *ev.SettledUSD
+				} else if ev.CostUSD != nil {
+					acc.hasCost = true
+					acc.settledUSD = *ev.CostUSD
+				}
+			}
+			if acc.reservedUSD == 0 && ev.ReservedUSD != nil {
+				acc.reservedUSD = *ev.ReservedUSD
+			}
+			if acc.cacheSavedUSD == 0 && ev.CacheSavedUSD != nil {
+				acc.cacheSavedUSD = *ev.CacheSavedUSD
+			}
+			if ev.Budget != nil {
+				if acc.model == "" && ev.Budget.ModelID != "" {
+					acc.model = ev.Budget.ModelID
+				}
+				if !acc.hasCost && ev.Budget.SettledUSD != nil {
+					acc.hasCost = true
+					acc.settledUSD = *ev.Budget.SettledUSD
+				}
+				if acc.cacheSavedUSD == 0 && ev.Budget.CacheSavedUSD > 0 {
+					acc.cacheSavedUSD = ev.Budget.CacheSavedUSD
+				}
+			}
+		}
+	}
+
+	nowUTC := time.Now().UTC()
+	todayPrefix := nowUTC.Format("2006-01-02")
+
+	var (
+		runsTotal      = len(runsByID)
+		runsToday      int
+		deliveredRuns  int
+		pendingRuns    int
+		hasPricedRun   bool
+		settledTotal   float64
+		reservedTotal  float64
+		cacheSavedSum  float64
+	)
+
+	for _, acc := range runsByID {
+		if acc.delivered {
+			deliveredRuns++
+		}
+		if isSameUTCDate(acc.timestamp, todayPrefix) {
+			runsToday++
+		}
+		reservedTotal += acc.reservedUSD
+		cacheSavedSum += acc.cacheSavedUSD
+
+		if acc.hasCost {
+			hasPricedRun = true
+			settledTotal += acc.settledUSD
+			continue
+		}
+		if pricingLoaded && acc.model != "" && (acc.inputTokens > 0 || acc.outputTokens > 0 || acc.cachedTokens > 0) {
+			if p, ok := pricingModels[strings.ToLower(acc.model)]; ok {
+				uncachedIn := acc.inputTokens - acc.cachedTokens
+				if uncachedIn < 0 {
+					uncachedIn = 0
+				}
+				cost := (float64(uncachedIn)/1e6)*p.InputPer1M +
+					(float64(acc.cachedTokens)/1e6)*p.CachedInputPer1M +
+					(float64(acc.outputTokens)/1e6)*p.OutputPer1M
+				hasPricedRun = true
+				settledTotal += cost
+				if acc.cachedTokens > 0 && p.InputPer1M > p.CachedInputPer1M && acc.cacheSavedUSD == 0 {
+					cacheSavedSum += (float64(acc.cachedTokens) / 1e6) * (p.InputPer1M - p.CachedInputPer1M)
+				}
+				continue
+			}
+		}
+		pendingRuns++
+	}
+
+	var settledPtr *float64
+	if runsTotal == 0 {
+		zero := 0.0
+		settledPtr = &zero
+	} else if hasPricedRun {
+		v := roundUSD(settledTotal)
+		settledPtr = &v
+	}
+
+	var costPerSuccessPtr *float64
+	if deliveredRuns > 0 && settledPtr != nil && pendingRuns == 0 {
+		v := roundUSD(*settledPtr / float64(deliveredRuns))
+		costPerSuccessPtr = &v
+	}
+
+	status := "ok"
+	effectiveSpend := reservedTotal
+	if settledPtr != nil {
+		effectiveSpend += *settledPtr
+	}
+	if dailyCapUSD > 0 && effectiveSpend >= dailyCapUSD {
+		status = "tripped"
+	} else if dailyCapUSD > 0 && effectiveSpend >= 0.8*dailyCapUSD {
+		status = "warn"
+	} else if pendingRuns > 0 {
+		status = "pending"
+	}
+
+	writeJSON(w, http.StatusOK, BudgetSnapshot{
+		Status:               status,
+		SettledUSD:           settledPtr,
+		ReservedUSD:          roundUSD(reservedTotal),
+		CacheSavedUSD:        roundUSD(cacheSavedSum),
+		PendingRuns:          pendingRuns,
+		RunsTotal:            runsTotal,
+		RunsToday:            runsToday,
+		DeliveredRuns:        deliveredRuns,
+		CostPerSuccessUSD:    costPerSuccessPtr,
+		DailyCapUSD:          roundUSD(dailyCapUSD),
+		PricingCatalogLoaded: pricingLoaded,
+		UpdatedAt:            nowUTC.Format(time.RFC3339),
+	})
+}
+
+func loadPricingCatalog(path string) (bool, map[string]modelPricing, float64) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false, nil, 0
+	}
+	var doc map[string]any
+	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &doc) != nil || doc == nil {
+		return false, nil, 0
+	}
+	models := make(map[string]modelPricing)
+	if rawModels, ok := doc["models"].(map[string]any); ok {
+		for name, entry := range rawModels {
+			m, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			inRate := firstFloat(m, "input_per_1m_usd", "input_usd_per_1m", "input_per_million_usd")
+			outRate := firstFloat(m, "output_per_1m_usd", "output_usd_per_1m", "output_per_million_usd")
+			cachedRate := firstFloat(m, "cached_input_per_1m_usd", "cache_read_per_1m_usd", "cached_per_1m_usd")
+			if cachedRate == 0 && inRate > 0 {
+				cachedRate = inRate
+			}
+			models[strings.ToLower(strings.TrimSpace(name))] = modelPricing{
+				InputPer1M:       inRate,
+				OutputPer1M:      outRate,
+				CachedInputPer1M: cachedRate,
+			}
+		}
+	}
+	dailyCap := firstFloat(doc, "daily_cap_usd")
+	return true, models, dailyCap
+}
+
+func loadHarnessDailyCap(path string) float64 {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	var doc map[string]any
+	if json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &doc) != nil || doc == nil {
+		return 0
+	}
+	if v := firstFloat(doc, "daily_cap_usd"); v > 0 {
+		return v
+	}
+	for _, key := range []string{"budget", "cost_budget", "limits"} {
+		if sub, ok := doc[key].(map[string]any); ok {
+			if v := firstFloat(sub, "daily_cap_usd"); v > 0 {
+				return v
+			}
+		}
+	}
+	return 0
+}
+
+func firstFloat(m map[string]any, keys ...string) float64 {
+	for _, k := range keys {
+		if raw, ok := m[k]; ok {
+			if v, ok := raw.(float64); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
+				return v
+			}
+		}
+	}
+	return 0
+}
+
+func isSameUTCDate(ts, todayPrefix string) bool {
+	ts = strings.TrimSpace(ts)
+	if ts == "" {
+		return false
+	}
+	if parsed, err := time.Parse(time.RFC3339, ts); err == nil {
+		return parsed.UTC().Format("2006-01-02") == todayPrefix
+	}
+	return strings.HasPrefix(ts, todayPrefix)
+}
+
+func roundUSD(v float64) float64 {
+	return math.Round(v*1e6) / 1e6
 }

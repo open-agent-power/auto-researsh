@@ -1,0 +1,21 @@
+{
+  "id": "02-linear-crisp-ops",
+  "title": "Linear Crisp Ops Console",
+  "archetype": "High-density operational workbench & telemetry console",
+  "best_for": [
+    "High-density issue queues, run logs, and SLA telemetry grids",
+    "Keyboard-first triage and filtering workflows",
+    "Engineering ops consoles requiring crisp tabular numeric alignment"
+  ],
+  "when_not_to_use": "Avoid for long-form scientific papers, editorial reading rooms, or consumer marketing stories that need generous whitespace.",
+  "preview_swatches": [
+    "#F8F9FB",
+    "#FFFFFF",
+    "#3B5BDB",
+    "#0F766E",
+    "#B45309"
+  ],
+  "owner": "ui-craft-team",
+  "ttl_days": 90,
+  "updated": "2026-12-14"
+}

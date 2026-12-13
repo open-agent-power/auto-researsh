@@ -1,0 +1,49 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "01-iam-workspace",
+  "domain": "Identity, Multi-Tenant Workspaces, RBAC & Object-Level BOLA Defense",
+  "owner": "platform-security-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "iam.Authenticator.VerifyBearerToken",
+    "iam.Authenticator.VerifyAPIKey",
+    "iam.WorkspaceService.CreateWorkspace",
+    "iam.WorkspaceService.AuthorizeAction",
+    "iam.APIKeyService.IssueKey",
+    "iam.APIKeyService.RevokeKey"
+  ],
+  "owned_tables": [
+    "iam_tenants",
+    "iam_users",
+    "iam_memberships",
+    "iam_api_keys",
+    "iam_audit_events"
+  ],
+  "published_events": [
+    "iam.tenant.created.v1",
+    "iam.membership.role_changed.v1",
+    "iam.api_key.revoked.v1"
+  ],
+  "subscribed_events": [
+    "billing.subscription.suspended.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "PocketBase",
+      "url": "https://github.com/pocketbase/pocketbase",
+      "focus": "Lightweight SQLite-backed auth collections, token rotation, and row-level API rules"
+    },
+    {
+      "name": "Outline",
+      "url": "https://github.com/outline/outline",
+      "focus": "Workspace-scoped RBAC policies and deterministic object-level authorization checks"
+    },
+    {
+      "name": "Cal.com",
+      "url": "https://github.com/calcom/cal.com",
+      "focus": "Multi-tenant organization/team membership boundaries and scoped API key design"
+    }
+  ],
+  "code_anchors": []
+}

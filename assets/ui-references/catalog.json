@@ -1,0 +1,56 @@
+{
+  "schema_version": "auto-research.ui-reference-catalog/v0.1",
+  "updated": "2026-12-14",
+  "registry_standard": "https://ui.shadcn.com/docs/registry",
+  "tokens_standard": "https://tr.designtokens.org/format/",
+  "presets": [
+    {
+      "id": "01-botanical-mist-workbench",
+      "path": "assets/ui-references/01-botanical-mist-workbench",
+      "title": "Botanical Mist Workbench",
+      "archetype": "Calm scientific & engineering control plane",
+      "preview_swatches": [
+        "#F4F5F2",
+        "#FFFFFF",
+        "#2F5B41",
+        "#8D7956",
+        "#796B8D"
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14"
+    },
+    {
+      "id": "02-linear-crisp-ops",
+      "path": "assets/ui-references/02-linear-crisp-ops",
+      "title": "Linear Crisp Ops Console",
+      "archetype": "High-density operational workbench & telemetry console",
+      "preview_swatches": [
+        "#F8F9FB",
+        "#FFFFFF",
+        "#3B5BDB",
+        "#0F766E",
+        "#B45309"
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14"
+    },
+    {
+      "id": "03-editorial-clean-approval",
+      "path": "assets/ui-references/03-editorial-clean-approval",
+      "title": "Editorial Clean Approval",
+      "archetype": "Reading-first knowledge & approval inbox",
+      "preview_swatches": [
+        "#FAF9F6",
+        "#FFFFFF",
+        "#1D4ED8",
+        "#15803D",
+        "#B91C1C"
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14"
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "02-billing-quota-ledger",
+  "cases": [
+    {
+      "case_id": "BILL-01",
+      "scenario": "Two concurrent workers attempt to reserve 600,000 micro_usd each from a pool with 1,000,000 micro_usd remaining.",
+      "expected_status_or_invariant": "Exactly one reservation succeeds and the second returns HTTP 402/429 quota_exceeded; reserved_micro_usd + settled_micro_usd <= limit_micro_usd.",
+      "must_fail_without_guard": "Check-then-act without serialized transaction allows double-spend of 1,200,000 micro_usd."
+    },
+    {
+      "case_id": "BILL-02",
+      "scenario": "Network retry replays the exact same Reserve request with identical (tenant_id, idempotency_key).",
+      "expected_status_or_invariant": "Returns the original reservation_id with zero additional hold deducted from billing_quota_pools.",
+      "must_fail_without_guard": "Missing UNIQUE(tenant_id, idempotency_key) deducts estimated_micro_usd twice."
+    },
+    {
+      "case_id": "BILL-03",
+      "scenario": "Reservation of 500,000 micro_usd settles at actual_micro_usd = 180,000.",
+      "expected_status_or_invariant": "Pool reserved_micro_usd drops by 500,000, settled_micro_usd increases by 180,000, releasing 320,000 micro_usd back to available balance.",
+      "must_fail_without_guard": "Failing to release unused hold permanently leaks quota until period end."
+    },
+    {
+      "case_id": "BILL-04",
+      "scenario": "Upstream provider times out after execution starts; reservation is marked unknown_pending.",
+      "expected_status_or_invariant": "Hold remains locked in reserved_micro_usd and cannot be bypassed by creating a fresh request_id.",
+      "must_fail_without_guard": "Auto-refunding unknown timeouts allows unbounded spend during provider outages."
+    }
+  ]
+}

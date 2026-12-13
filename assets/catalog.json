@@ -1,0 +1,1314 @@
+{
+  "schema_version": "auto-research.asset-catalog/v0.1",
+  "generated_at": "2026-12-13T16:53:10Z",
+  "telemetry_source": null,
+  "summary": {
+    "ui_references": 3,
+    "business_modules": 3,
+    "enforcer_rules": 21,
+    "vault_cards": 47,
+    "health": {
+      "green": 34,
+      "yellow": 19,
+      "red": 0
+    }
+  },
+  "vault_summary": {
+    "ui_references": 3,
+    "business_modules": 3,
+    "enforcer_rules": 21,
+    "vault_cards": 47,
+    "health": {
+      "green": 34,
+      "yellow": 19,
+      "red": 0
+    }
+  },
+  "health_summary": {
+    "green": 34,
+    "yellow": 19,
+    "red": 0
+  },
+  "ui_references": [
+    {
+      "id": "01-botanical-mist-workbench",
+      "title": "Botanical Mist Workbench",
+      "archetype": "Calm light scientific & engineering control plane",
+      "best_for": [
+        "Long-session research & engineering workbenches",
+        "Workflow canvas + inspector drawer layouts",
+        "Multi-page evidence review with low visual fatigue"
+      ],
+      "when_not_to_use": "Avoid for dark-room NOC wallboards, sub-second financial trading terminals, or marketing landing pages requiring high-saturation hero art.",
+      "path": "assets/ui-references/01-botanical-mist-workbench",
+      "preview_swatches": [
+        "#F4F5F2",
+        "#FFFFFF",
+        "#2F5B41",
+        "#8D7956",
+        "#796B8D"
+      ],
+      "design_systems": [
+        {
+          "name": "Radix Colors",
+          "url": "https://www.radix-ui.com/colors",
+          "what_to_borrow": "Perceptually balanced sage/sand/plum 12-step surface-to-ink contrast scales for light scientific surfaces."
+        },
+        {
+          "name": "Vercel Geist Design System",
+          "url": "https://vercel.com/geist/introduction",
+          "what_to_borrow": "Crisp borders, restrained monochrome chrome, and clear typographic rhythm for engineering workbenches."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Canonical $value/$type token schema for deterministic CSS variable generation."
+        },
+        {
+          "name": "The Component Gallery",
+          "url": "https://component.gallery/",
+          "what_to_borrow": "Accessible drawer, badge, and status-indicator patterns paired with explicit text labels."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "proof-workbench-card.css",
+        "proof-workbench-card.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "02-linear-crisp-ops",
+      "title": "Linear Crisp Ops Console",
+      "archetype": "High-density operational workbench & telemetry console",
+      "best_for": [
+        "High-density issue queues, run logs, and SLA telemetry grids",
+        "Keyboard-first triage and filtering workflows",
+        "Engineering ops consoles requiring crisp tabular numeric alignment"
+      ],
+      "when_not_to_use": "Avoid for long-form scientific papers, editorial reading rooms, or consumer marketing stories that need generous whitespace.",
+      "path": "assets/ui-references/02-linear-crisp-ops",
+      "preview_swatches": [
+        "#F8F9FB",
+        "#FFFFFF",
+        "#3B5BDB",
+        "#0F766E",
+        "#B45309"
+      ],
+      "design_systems": [
+        {
+          "name": "The Component Gallery",
+          "url": "https://component.gallery/",
+          "what_to_borrow": "High-density data table, filter bar, and keyboard-navigable command list ergonomics."
+        },
+        {
+          "name": "GitHub Primer Design System",
+          "url": "https://primer.style/",
+          "what_to_borrow": "1px hairline borders, compact status counters, and neutral slate hierarchy for code/ops tooling."
+        },
+        {
+          "name": "Vercel Geist Design System",
+          "url": "https://vercel.com/geist/introduction",
+          "what_to_borrow": "Monospace tabular telemetry readouts and sharp contrast discipline without decorative chrome."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Portable W3C token definitions for automated CSS custom property compilation."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "telemetry-ops-grid.css",
+        "telemetry-ops-grid.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "03-editorial-clean-approval",
+      "title": "Editorial Clean Approval",
+      "archetype": "Reading-first knowledge & approval inbox",
+      "best_for": [
+        "Human-in-the-loop OKS promotion & policy signoff sheets",
+        "Long-form architecture review documents and diff commentary",
+        "Decision queues where approve/reject affordances must be unmistakable"
+      ],
+      "when_not_to_use": "Avoid for dense real-time multi-column telemetry dashboards or node-graph editors that require edge-to-edge viewport space.",
+      "path": "assets/ui-references/03-editorial-clean-approval",
+      "preview_swatches": [
+        "#FAF9F6",
+        "#FFFFFF",
+        "#1D4ED8",
+        "#15803D",
+        "#B91C1C"
+      ],
+      "design_systems": [
+        {
+          "name": "Shopify Polaris",
+          "url": "https://polaris.shopify.com/",
+          "what_to_borrow": "High-clarity approval footers, explicit destructive confirmation patterns, and structured form callouts."
+        },
+        {
+          "name": "Stripe Documentation",
+          "url": "https://docs.stripe.com/",
+          "what_to_borrow": "68ch reading measure, crisp typographic hierarchy, and clean inline code evidence blocks."
+        },
+        {
+          "name": "Radix UI Primitives",
+          "url": "https://www.radix-ui.com/primitives",
+          "what_to_borrow": "Accessible AlertDialog and keyboard focus-return behavior for irreversible approval actions."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Standardized token interchange for editorial typography and semantic action surfaces."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "approval-decision-sheet.css",
+        "approval-decision-sheet.html"
+      ],
+      "hit_count": 0
+    }
+  ],
+  "ui_presets": [
+    {
+      "id": "01-botanical-mist-workbench",
+      "title": "Botanical Mist Workbench",
+      "archetype": "Calm light scientific & engineering control plane",
+      "best_for": [
+        "Long-session research & engineering workbenches",
+        "Workflow canvas + inspector drawer layouts",
+        "Multi-page evidence review with low visual fatigue"
+      ],
+      "when_not_to_use": "Avoid for dark-room NOC wallboards, sub-second financial trading terminals, or marketing landing pages requiring high-saturation hero art.",
+      "path": "assets/ui-references/01-botanical-mist-workbench",
+      "preview_swatches": [
+        "#F4F5F2",
+        "#FFFFFF",
+        "#2F5B41",
+        "#8D7956",
+        "#796B8D"
+      ],
+      "design_systems": [
+        {
+          "name": "Radix Colors",
+          "url": "https://www.radix-ui.com/colors",
+          "what_to_borrow": "Perceptually balanced sage/sand/plum 12-step surface-to-ink contrast scales for light scientific surfaces."
+        },
+        {
+          "name": "Vercel Geist Design System",
+          "url": "https://vercel.com/geist/introduction",
+          "what_to_borrow": "Crisp borders, restrained monochrome chrome, and clear typographic rhythm for engineering workbenches."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Canonical $value/$type token schema for deterministic CSS variable generation."
+        },
+        {
+          "name": "The Component Gallery",
+          "url": "https://component.gallery/",
+          "what_to_borrow": "Accessible drawer, badge, and status-indicator patterns paired with explicit text labels."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "proof-workbench-card.css",
+        "proof-workbench-card.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "02-linear-crisp-ops",
+      "title": "Linear Crisp Ops Console",
+      "archetype": "High-density operational workbench & telemetry console",
+      "best_for": [
+        "High-density issue queues, run logs, and SLA telemetry grids",
+        "Keyboard-first triage and filtering workflows",
+        "Engineering ops consoles requiring crisp tabular numeric alignment"
+      ],
+      "when_not_to_use": "Avoid for long-form scientific papers, editorial reading rooms, or consumer marketing stories that need generous whitespace.",
+      "path": "assets/ui-references/02-linear-crisp-ops",
+      "preview_swatches": [
+        "#F8F9FB",
+        "#FFFFFF",
+        "#3B5BDB",
+        "#0F766E",
+        "#B45309"
+      ],
+      "design_systems": [
+        {
+          "name": "The Component Gallery",
+          "url": "https://component.gallery/",
+          "what_to_borrow": "High-density data table, filter bar, and keyboard-navigable command list ergonomics."
+        },
+        {
+          "name": "GitHub Primer Design System",
+          "url": "https://primer.style/",
+          "what_to_borrow": "1px hairline borders, compact status counters, and neutral slate hierarchy for code/ops tooling."
+        },
+        {
+          "name": "Vercel Geist Design System",
+          "url": "https://vercel.com/geist/introduction",
+          "what_to_borrow": "Monospace tabular telemetry readouts and sharp contrast discipline without decorative chrome."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Portable W3C token definitions for automated CSS custom property compilation."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "telemetry-ops-grid.css",
+        "telemetry-ops-grid.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "03-editorial-clean-approval",
+      "title": "Editorial Clean Approval",
+      "archetype": "Reading-first knowledge & approval inbox",
+      "best_for": [
+        "Human-in-the-loop OKS promotion & policy signoff sheets",
+        "Long-form architecture review documents and diff commentary",
+        "Decision queues where approve/reject affordances must be unmistakable"
+      ],
+      "when_not_to_use": "Avoid for dense real-time multi-column telemetry dashboards or node-graph editors that require edge-to-edge viewport space.",
+      "path": "assets/ui-references/03-editorial-clean-approval",
+      "preview_swatches": [
+        "#FAF9F6",
+        "#FFFFFF",
+        "#1D4ED8",
+        "#15803D",
+        "#B91C1C"
+      ],
+      "design_systems": [
+        {
+          "name": "Shopify Polaris",
+          "url": "https://polaris.shopify.com/",
+          "what_to_borrow": "High-clarity approval footers, explicit destructive confirmation patterns, and structured form callouts."
+        },
+        {
+          "name": "Stripe Documentation",
+          "url": "https://docs.stripe.com/",
+          "what_to_borrow": "68ch reading measure, crisp typographic hierarchy, and clean inline code evidence blocks."
+        },
+        {
+          "name": "Radix UI Primitives",
+          "url": "https://www.radix-ui.com/primitives",
+          "what_to_borrow": "Accessible AlertDialog and keyboard focus-return behavior for irreversible approval actions."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Standardized token interchange for editorial typography and semantic action surfaces."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "approval-decision-sheet.css",
+        "approval-decision-sheet.html"
+      ],
+      "hit_count": 0
+    }
+  ],
+  "business_modules": [
+    {
+      "module_id": "01-iam-workspace",
+      "domain": "Identity, Multi-Tenant Workspaces, RBAC & Object-Level BOLA Defense",
+      "path": "assets/business-modules/01-iam-workspace",
+      "owner": "platform-security-team",
+      "owned_tables": [
+        "iam_tenants",
+        "iam_users",
+        "iam_memberships",
+        "iam_api_keys",
+        "iam_audit_events"
+      ],
+      "public_api": [
+        "iam.Authenticator.VerifyBearerToken",
+        "iam.Authenticator.VerifyAPIKey",
+        "iam.WorkspaceService.CreateWorkspace",
+        "iam.WorkspaceService.AuthorizeAction",
+        "iam.APIKeyService.IssueKey",
+        "iam.APIKeyService.RevokeKey"
+      ],
+      "public_api_count": 6,
+      "published_events": [
+        "iam.tenant.created.v1",
+        "iam.membership.role_changed.v1",
+        "iam.api_key.revoked.v1"
+      ],
+      "subscribed_events": [
+        "billing.subscription.suspended.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "PocketBase",
+          "url": "https://github.com/pocketbase/pocketbase",
+          "focus": "Lightweight SQLite-backed auth collections, token rotation, and row-level API rules"
+        },
+        {
+          "name": "Outline",
+          "url": "https://github.com/outline/outline",
+          "focus": "Workspace-scoped RBAC policies and deterministic object-level authorization checks"
+        },
+        {
+          "name": "Cal.com",
+          "url": "https://github.com/calcom/cal.com",
+          "focus": "Multi-tenant organization/team membership boundaries and scoped API key design"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "module_id": "02-billing-quota-ledger",
+      "domain": "Plans, Quota Pools, Two-Phase Reserve/Settle/Refund Ledger & Idempotent Billing",
+      "path": "assets/business-modules/02-billing-quota-ledger",
+      "owner": "platform-billing-team",
+      "owned_tables": [
+        "billing_plans",
+        "billing_quota_pools",
+        "billing_reservations",
+        "billing_ledger_entries"
+      ],
+      "public_api": [
+        "billing.LedgerService.EnsureQuotaPool",
+        "billing.LedgerService.ReserveMicroUSD",
+        "billing.LedgerService.SettleReservation",
+        "billing.LedgerService.RefundReservation",
+        "billing.LedgerService.MarkUnknownPending",
+        "billing.LedgerService.GetPoolSummary"
+      ],
+      "public_api_count": 6,
+      "published_events": [
+        "billing.quota.threshold_reached.v1",
+        "billing.reservation.settled.v1",
+        "billing.subscription.suspended.v1"
+      ],
+      "subscribed_events": [
+        "iam.tenant.created.v1",
+        "workflow.run.completed.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "Lago",
+          "url": "https://github.com/getlago/lago",
+          "focus": "Open-source usage-based metering, idempotent billable events, and prepaid wallet ledgers"
+        },
+        {
+          "name": "Stripe Go SDK",
+          "url": "https://github.com/stripe/stripe-go",
+          "focus": "Strict integer minor-unit money contracts and Idempotency-Key retry semantics"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "module_id": "03-workflow-control-plane",
+      "domain": "Task Triage, Durable Run FSM, Checkpoints, Gate Proof Bundles, Human Approvals & SSE Replay",
+      "path": "assets/business-modules/03-workflow-control-plane",
+      "owner": "sweflow-core-team",
+      "owned_tables": [
+        "wf_runs",
+        "wf_checkpoints",
+        "wf_proof_bundles",
+        "wf_approvals",
+        "wf_stream_events"
+      ],
+      "public_api": [
+        "sweflow.Triage",
+        "sweflow.NewEngine",
+        "sweflow.Engine.Run",
+        "sweflow.AppendEvolutionEntry",
+        "sweflow.RecordHumanFixup",
+        "store.OpenSQLiteStore",
+        "store.SQLiteStore.AppendEvent",
+        "api.NewHandler"
+      ],
+      "public_api_count": 8,
+      "published_events": [
+        "workflow.run.triaged.v1",
+        "workflow.run.checkpointed.v1",
+        "workflow.run.completed.v1",
+        "workflow.approval.decided.v1"
+      ],
+      "subscribed_events": [
+        "billing.quota.threshold_reached.v1",
+        "iam.api_key.revoked.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "Temporal",
+          "url": "https://github.com/temporalio/temporal",
+          "focus": "Durable workflow history replay, deterministic state transitions, and activity retry bounds"
+        },
+        {
+          "name": "Hatchet",
+          "url": "https://github.com/hatchet-dev/hatchet",
+          "focus": "Event-driven task dispatch, worker step durability, and live log/SSE streaming"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [
+        "internal/sweflow/engine.go",
+        "internal/sweflow/modules.go",
+        "internal/store/sqlite.go",
+        "internal/api/server.go"
+      ],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
+    }
+  ],
+  "enforcers": [
+    {
+      "rule_id": "enforcer-go-4layer-boundaries",
+      "card_id": "backend-01-layered-boundaries-and-dependency-inversion",
+      "kind": "go_layer_boundaries",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-ai-slop-gradient",
+      "card_id": "ui-01-visual-hierarchy-and-anti-slop",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-http-default-client",
+      "card_id": "backend-03-explicit-error-bounds-timeouts-and-race-safety",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-scattered-env-in-core",
+      "card_id": "antipattern-04-over-abstraction-global-state-and-hardcoded-env",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-shell-concat-in-sweflow",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-test-skip-tampering",
+      "card_id": "antipattern-02-test-tampering-and-mock-green-illusion",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-sql-fstring-injection",
+      "card_id": "backend-05-schema-migrations-and-query-safety",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-brittle-nth-child-e2e",
+      "card_id": "eval-02-semantic-holdout-and-playwright-visual-proof",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-fake-bool-verified",
+      "card_id": "antipattern-01-fake-ai-theater-and-silent-downgrade",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-leaked-tokens",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-transition-all-css",
+      "card_id": "ui-10-motion-discipline-and-micro-interactions",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-eval-or-new-function",
+      "card_id": "ui-11-frontend-bundle-and-web-vitals-performance",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-sleep-in-core-go-tests",
+      "card_id": "antipattern-08-flaky-time-dependent-and-order-coupled-tests",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-unbounded-http-body-readall",
+      "card_id": "antipattern-05-n-plus-one-and-unbounded-memory-reads",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-jwt-parse-unverified",
+      "card_id": "backend-06-auth-jwt-rbac-and-session-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "bm-iam-no-jwt-none-alg",
+      "card_id": "backend-06-auth-jwt-rbac-and-session-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/01-iam-workspace/enforcers.json"
+    },
+    {
+      "rule_id": "bm-iam-no-plaintext-credential-column",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/01-iam-workspace/enforcers.json"
+    },
+    {
+      "rule_id": "bm-billing-no-float-money-sql",
+      "card_id": "backend-10-rate-limiting-quota-ledger-and-idempotent-billing",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/02-billing-quota-ledger/enforcers.json"
+    },
+    {
+      "rule_id": "bm-billing-no-float-ledger-field",
+      "card_id": "backend-10-rate-limiting-quota-ledger-and-idempotent-billing",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/02-billing-quota-ledger/enforcers.json"
+    },
+    {
+      "rule_id": "bm-wf-no-polling-sleep-loop",
+      "card_id": "backend-02-sqlite-wal-idempotency-and-state-machines",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/03-workflow-control-plane/enforcers.json"
+    },
+    {
+      "rule_id": "bm-wf-no-bypass-approval-flag",
+      "card_id": "antipattern-01-fake-ai-theater-and-silent-downgrade",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/03-workflow-control-plane/enforcers.json"
+    }
+  ],
+  "vault_cards": [
+    {
+      "id": "swe-asset-schema-v1",
+      "title": "软件工程手艺资产库规范与防腐契约 (SWE Asset Schema)",
+      "asset_type": "project-profile",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/ASSET_SCHEMA.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 2,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-01-fake-ai-theater-and-silent-downgrade",
+      "title": "反模式 · 假数据演戏 UI (Fake AI Theater) 与无容器静默降级",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/anti-patterns/01-fake-ai-theater-and-silent-downgrade.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-02-test-tampering-and-mock-green-illusion",
+      "title": "反模式 · 为过测试删改断言与自圆其说 Mock 假绿",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/anti-patterns/02-test-tampering-and-mock-green-illusion.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-03-prompt-only-governance-and-prose-bloat",
+      "title": "反模式 · 纯 Prompt/Skills 治国与条件反射堆文档（违背倒金字塔）",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/anti-patterns/03-prompt-only-governance-and-prose-bloat.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-04-over-abstraction-global-state-and-hardcoded-env",
+      "title": "反模式 · 无实证过度抽象、全局可变状态与硬编码环境路径",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/anti-patterns/04-over-abstraction-global-state-and-hardcoded-env.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 2,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-05-n-plus-one-and-unbounded-memory-reads",
+      "title": "反模式 · N+1 循环查库与无界全量内存读取",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/anti-patterns/05-n-plus-one-and-unbounded-memory-reads.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-06-context-drift-and-unbounded-prompt-growth",
+      "title": "反模式 · 长程上下文漂移与 Prompt 无界膨胀",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/anti-patterns/06-context-drift-and-unbounded-prompt-growth.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-07-goroutine-promise-and-resource-leaks",
+      "title": "反模式 · Goroutine/Promise 泄漏与连接句柄未释放",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/anti-patterns/07-goroutine-promise-and-resource-leaks.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-08-flaky-time-dependent-and-order-coupled-tests",
+      "title": "反模式 · 依赖墙钟 Sleep、固定端口与顺序耦合的脆弱测试",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/anti-patterns/08-flaky-time-dependent-and-order-coupled-tests.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-01-layered-boundaries-and-dependency-inversion",
+      "title": "后端四层单向依赖矩阵与极薄入口装配",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/01-layered-boundaries-and-dependency-inversion.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-02-sqlite-wal-idempotency-and-state-machines",
+      "title": "SQLite WAL 持久化状态机、幂等账本与乐观锁",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/02-sqlite-wal-idempotency-and-state-machines.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-03-explicit-error-bounds-timeouts-and-race-safety",
+      "title": "显式错误边界、超时重试熔断与并发竞态安全",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/03-explicit-error-bounds-timeouts-and-race-safety.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "title": "不可信输入隔离、路径穿越防护与敏感区域硬锁",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/04-security-auth-and-untrusted-input-hardening.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-05-schema-migrations-and-query-safety",
+      "title": "数据库 Schema 安全迁移、参数化查询与索引防退化",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/05-schema-migrations-and-query-safety.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-06-auth-jwt-rbac-and-session-hardening",
+      "title": "认证鉴权、JWT 强算法校验、RBAC 与会话加固",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/06-auth-jwt-rbac-and-session-hardening.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-07-job-queues-backpressure-and-graceful-shutdown",
+      "title": "有界任务队列、背压拒载、死信隔离与优雅停机",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/07-job-queues-backpressure-and-graceful-shutdown.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-08-caching-invalidation-and-stampede-prevention",
+      "title": "缓存边界、单飞防击穿（Stampede）与确定性失效",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/08-caching-invalidation-and-stampede-prevention.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-09-file-upload-streaming-and-content-safety",
+      "title": "流式文件上传、大小硬顶、魔数嗅探与内容安全",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/09-file-upload-streaming-and-content-safety.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-10-rate-limiting-quota-ledger-and-idempotent-billing",
+      "title": "令牌桶限流、配额预留账本与幂等计费防重扣",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/10-rate-limiting-quota-ledger-and-idempotent-billing.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-11-problem-details-and-structured-error-codes",
+      "title": "RFC 9457 Problem Details 与机器可读结构化错误码",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/11-problem-details-and-structured-error-codes.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-01-behavior-first-tdd-and-anti-brittle-tests",
+      "title": "外部行为优先测试（Behavior-First TDD）与零退化回归",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/01-behavior-first-tdd-and-anti-brittle-tests.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-02-semantic-holdout-and-playwright-visual-proof",
+      "title": "仓外语义级 Holdout 验证与 Playwright 前后截帧证据卡",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/eval-and-qa/02-semantic-holdout-and-playwright-visual-proof.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-03-paired-ab-eval-and-human-fixup-diff",
+      "title": "干净配对 A/B 统计评测、分层 pass^k 与 Human Fixup Diff 捕获",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/03-paired-ab-eval-and-human-fixup-diff.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-04-playwright-visual-diff-and-contact-sheet",
+      "title": "Playwright 视觉像素回归、动态掩码与九宫格验片流水线",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/eval-and-qa/04-playwright-visual-diff-and-contact-sheet.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-05-api-contract-and-schema-fuzzing",
+      "title": "API 契约 Schema 校验、向后兼容断言与边界模糊测试",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/05-api-contract-and-schema-fuzzing.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-06-latency-cost-and-throughput-benchmarking",
+      "title": "尾延迟分位数、Token/费用单账与可复现吞吐压测规范",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/06-latency-cost-and-throughput-benchmarking.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-01-additive-contracts-and-sse-streaming",
+      "title": "Additive-Only 跨语言契约演进与 SSE 实时事件流",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/01-additive-contracts-and-sse-streaming.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 2,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-02-thin-adapter-and-external-worker-bridge",
+      "title": "外部开源轮子、强宿主执行器与实时源的薄适配契约 (Thin Adapter)",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/02-thin-adapter-and-external-worker-bridge.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-03-hardened-shared-docker-and-local-probes",
+      "title": "强化只读断网 Docker 沙盒、共享底座镜像与真实本机探针",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/03-hardened-shared-docker-and-local-probes.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-04-observability-structured-logs-and-triage",
+      "title": "结构化可观测日志、关联追踪 ID 与故障自动分诊",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/04-observability-structured-logs-and-triage.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-05-ci-release-rollback-and-merge-queue",
+      "title": "串行合并队列、零破坏发布与一键回滚契约",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/05-ci-release-rollback-and-merge-queue.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-06-github-actions-safe-outputs-and-auto-triage",
+      "title": "GitHub Actions 最小权限、Safe Outputs 与故障自动分诊",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/06-github-actions-safe-outputs-and-auto-triage.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-07-worktree-isolation-and-merge-queue-automation",
+      "title": "Git Worktree 物理隔离、独占路径所有权与合并队列编排",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/07-worktree-isolation-and-merge-queue-automation.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-08-live-knowledge-distillation-pipeline",
+      "title": "实时外部知识探测、受控蒸馏与双态晋升管线",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/08-live-knowledge-distillation-pipeline.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-09-realtime-web-cockpit-control-plane",
+      "title": "实时 Web 控制面驾驶舱：SSE 增量流、审批闭环与视图解耦",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/09-realtime-web-cockpit-control-plane.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "profile-auto-research-agentarts",
+      "title": "项目宪法档案 · Auto Research (SWE 控制面与演进系统)",
+      "asset_type": "project-profile",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/project-profiles/auto-research-agentarts.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 3,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-01-visual-hierarchy-and-anti-slop",
+      "title": "UI 视觉层次、排版留白与去 AI 塑料味铁律",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/01-visual-hierarchy-and-anti-slop.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-02-five-state-ui-completeness",
+      "title": "前端五态完整性与表单防丢草稿手艺",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/02-five-state-ui-completeness.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-03-restrained-data-dashboard-and-proof-cards",
+      "title": "克制数据看板与改造前后证据卡设计手艺",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/03-restrained-data-dashboard-and-proof-cards.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-04-responsive-accessibility-and-interaction-feel",
+      "title": "响应式双断点、键盘焦点与交互手感规范",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/04-responsive-accessibility-and-interaction-feel.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-05-state-routing-and-render-performance",
+      "title": "前端状态单一真相源、URL 路由同步与渲染性能克制",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/05-state-routing-and-render-performance.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-06-react-ts-component-composition",
+      "title": "React 与 TypeScript 组件组合、可辨识联合与边界防腐",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/06-react-ts-component-composition.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-07-design-tokens-and-contrast-systems",
+      "title": "三层语义设计令牌与 WCAG 对比度防漂移体系",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/07-design-tokens-and-contrast-systems.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-08-forms-validation-and-optimistic-ux",
+      "title": "表单确定性校验、幂等提交与可回滚乐观更新",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/08-forms-validation-and-optimistic-ux.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-09-high-density-tables-filtering-and-pagination",
+      "title": "高密度数据表、可复现筛选与服务端分页规范",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/09-high-density-tables-filtering-and-pagination.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-10-motion-discipline-and-micro-interactions",
+      "title": "克制动效纪律、合成层性能与微交互反馈手艺",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/10-motion-discipline-and-micro-interactions.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-11-frontend-bundle-and-web-vitals-performance",
+      "title": "前端产物体积预算、Web Vitals 门禁与零动态求值防线",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/11-frontend-bundle-and-web-vitals-performance.md",
+      "updated": "2026-12-13",
+      "age_days": 1,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    }
+  ]
+}

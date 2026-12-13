@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:business-module:03-workflow-control-plane:v0.1",
+  "title": "Workflow Control Plane Run, Proof Bundle & Approval Contract",
+  "type": "object",
+  "properties": {
+    "submit_run_request": {
+      "type": "object",
+      "required": ["tenant_id", "task_id", "title", "source", "trusted_author", "idempotency_key"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "task_id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "enum": ["human", "issue", "ci_failure", "runtime_error", "ux_feedback"] },
+        "trusted_author": { "type": "boolean" },
+        "target_paths": { "type": "array", "items": { "type": "string" } },
+        "idempotency_key": { "type": "string", "minLength": 8 }
+      },
+      "additionalProperties": false
+    },
+    "approval_decision_request": {
+      "type": "object",
+      "required": ["tenant_id", "run_id", "bundle_id", "reviewer_id", "decision", "rationale", "idempotency_key"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "run_id": { "type": "string", "minLength": 1 },
+        "bundle_id": { "type": "string", "minLength": 1 },
+        "reviewer_id": { "type": "string", "minLength": 1 },
+        "decision": { "type": "string", "enum": ["approved", "rejected", "changes_requested"] },
+        "rationale": { "type": "string", "minLength": 4 },
+        "idempotency_key": { "type": "string", "minLength": 8 }
+      },
+      "additionalProperties": false
+    },
+    "sse_replay_event": {
+      "type": "object",
+      "required": ["seq_id", "tenant_id", "run_id", "event_type", "payload", "created_at"],
+      "properties": {
+        "seq_id": { "type": "integer", "minimum": 1 },
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "run_id": { "type": "string", "minLength": 1 },
+        "event_type": { "type": "string", "minLength": 1 },
+        "payload": { "type": "object" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

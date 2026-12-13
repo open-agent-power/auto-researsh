@@ -1,0 +1,28 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "02-billing-quota-ledger",
+  "rules": [
+    {
+      "rule_id": "bm-billing-no-float-money-sql",
+      "card_id": "backend-10-rate-limiting-quota-ledger-and-idempotent-billing",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["assets/business-modules/02-billing-quota-ledger/**/*.sql", "internal/billing/**/*.sql", "migrations/**/*.sql"],
+      "exclude_globs": [],
+      "pattern": "\\b(?:amount|price|balance|cost|limit|delta|micro_usd|cents)[a-zA-Z0-9_]*\\s+(?:REAL|FLOAT|DOUBLE)\\b",
+      "message": "Floating-point SQL money column detected; billing schemas must use exact integer micro_usd.",
+      "fix_hint": "Change monetary SQL columns to INTEGER (micro_usd) to eliminate binary rounding drift."
+    },
+    {
+      "rule_id": "bm-billing-no-float-ledger-field",
+      "card_id": "backend-10-rate-limiting-quota-ledger-and-idempotent-billing",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "cmd/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\b(?:MicroUSD|AmountCents|LedgerDeltaMicroUSD)\\s+float(?:32|64)\\b",
+      "message": "Floating-point Go field used for exact integer monetary ledger quantity.",
+      "fix_hint": "Use `int64` for MicroUSD / AmountCents ledger quantities."
+    }
+  ]
+}

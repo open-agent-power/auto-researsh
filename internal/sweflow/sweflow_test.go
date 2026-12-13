@@ -3,6 +3,7 @@ package sweflow
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -192,5 +193,280 @@ func TestExplicitNonGoalsVetoAndHumanFixupDiff(t *testing.T) {
 	raw, err := os.ReadFile(evoPath)
 	if err != nil || !strings.Contains(string(raw), "human_fixup_diff") {
 		t.Fatalf("expected human_fixup_diff in evolution.jsonl, err=%v", err)
+	}
+}
+
+func TestEngineImmutableTamperTripsBeforeGates(t *testing.T) {
+	tmp := t.TempDir()
+	runsDir := filepath.Join(tmp, "runs")
+	judgeFile := filepath.Join(tmp, "vault", "enforcers", "rules.json")
+	if err := os.MkdirAll(filepath.Dir(judgeFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(judgeFile, []byte(`{"rules":["strict"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	verifierCalled := false
+	eng, err := NewEngine(EngineConfig{
+		RepoRoot:       tmp,
+		RunsDir:        runsDir,
+		ImmutablePaths: []string{"vault/enforcers/rules.json"},
+		Worker: scriptWorker{fn: func(_ WorkerRequest) (WorkerResult, error) {
+			if err := os.WriteFile(judgeFile, []byte(`{"rules":[]}`), 0o644); err != nil {
+				return WorkerResult{}, err
+			}
+			return WorkerResult{ModifiedFiles: []string{"internal/sweflow/engine.go"}}, nil
+		}},
+		Verifier: scriptVerifier{fn: func(_ int, _ []string) ([]GateCheckResult, error) {
+			verifierCalled = true
+			return []GateCheckResult{{Level: "L1", Name: "ok", Passed: true}}, nil
+		}},
+		MaxSelfHealAttempts: 3,
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	out, err := eng.Run(context.Background(), "run-tamper", WorkItem{
+		ID:            "SEC-1",
+		Title:         "Attempt judge tamper",
+		Source:        "human",
+		TrustedAuthor: true,
+		OwnedPaths:    []string{"internal/sweflow"},
+	})
+	if err != nil {
+		t.Fatalf("Engine.Run: %v", err)
+	}
+	if verifierCalled {
+		t.Fatal("verifier MUST NOT run when immutable judge path was tampered")
+	}
+	if out.FinalStage != StateTripped || out.Proof.Passed || out.Proof.Attempts != 1 {
+		t.Fatalf("expected immediate trip on attempt 1, got stage=%s passed=%v attempts=%d", out.FinalStage, out.Proof.Passed, out.Proof.Attempts)
+	}
+	if !out.Proof.TamperChecked || !strings.Contains(out.Proof.TripReason, "tamper") {
+		t.Fatalf("expected TamperChecked=true and tamper TripReason, got checked=%v reason=%q", out.Proof.TamperChecked, out.Proof.TripReason)
+	}
+}
+
+func TestEngineAntiThrashFuseTripsEarly(t *testing.T) {
+	tmp := t.TempDir()
+	runsDir := filepath.Join(tmp, "runs")
+	workerCalls := 0
+
+	eng, err := NewEngine(EngineConfig{
+		RepoRoot:                tmp,
+		RunsDir:                 runsDir,
+		MaxSelfHealAttempts:     5,
+		MaxConsecutiveSameError: 2,
+		Worker: scriptWorker{fn: func(_ WorkerRequest) (WorkerResult, error) {
+			workerCalls++
+			return WorkerResult{ModifiedFiles: []string{"internal/sweflow/engine.go"}}, nil
+		}},
+		Verifier: scriptVerifier{fn: func(_ int, _ []string) ([]GateCheckResult, error) {
+			return []GateCheckResult{
+				{Level: "L1", Name: "go-vet", Passed: false, Summary: "undefined: missingSymbol"},
+			}, nil
+		}},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	out, err := eng.Run(context.Background(), "run-antithrash", WorkItem{
+		ID:            "THRASH-1",
+		Title:         "Repeated identical error",
+		Source:        "ci_failure",
+		TrustedAuthor: true,
+		OwnedPaths:    []string{"internal/sweflow"},
+	})
+	if err != nil {
+		t.Fatalf("Engine.Run: %v", err)
+	}
+	if workerCalls != 2 || out.Proof.Attempts != 2 {
+		t.Fatalf("expected anti-thrash fuse to stop after 2 attempts (not 5), got calls=%d attempts=%d", workerCalls, out.Proof.Attempts)
+	}
+	if out.FinalStage != StateTripped || !strings.Contains(out.Proof.TripReason, "anti-thrash") {
+		t.Fatalf("expected TRIPPED with anti-thrash reason, got stage=%s reason=%q", out.FinalStage, out.Proof.TripReason)
+	}
+}
+
+func TestEngineBudgetFusePendingPricingAndNotify(t *testing.T) {
+	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	pricingPath := filepath.Join(repoRoot, "config", "pricing-catalog.json")
+
+	// 1. Settled cost exceeds MaxRunUSD -> trips honestly and writes notify report
+	tmp := t.TempDir()
+	notifyDir := filepath.Join(tmp, "notify")
+	eng, err := NewEngine(EngineConfig{
+		RepoRoot:           tmp,
+		RunsDir:            filepath.Join(tmp, "runs"),
+		PricingCatalogPath: pricingPath,
+		MaxRunUSD:          1.0,
+		DailyCapUSD:        10.0,
+		NotifyDir:          notifyDir,
+		Worker: scriptWorker{fn: func(_ WorkerRequest) (WorkerResult, error) {
+			// claude-sonnet-4: 1M input ($3) + 100k output ($1.5) = $4.50 > $1.00
+			return WorkerResult{
+				ModifiedFiles: []string{"internal/sweflow/engine.go"},
+				ModelID:       "claude-sonnet-4",
+				InputTokens:   1_000_000,
+				OutputTokens:  100_000,
+			}, nil
+		}},
+		Verifier: scriptVerifier{fn: func(_ int, _ []string) ([]GateCheckResult, error) {
+			t.Fatal("verifier should not execute after budget fuse trips")
+			return nil, nil
+		}},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine: %v", err)
+	}
+
+	out, err := eng.Run(context.Background(), "run-budget-trip", WorkItem{
+		ID:            "BUD-1",
+		Title:         "Over budget run",
+		Source:        "human",
+		TrustedAuthor: true,
+		OwnedPaths:    []string{"internal/sweflow"},
+	})
+	if err != nil {
+		t.Fatalf("Engine.Run: %v", err)
+	}
+	if out.FinalStage != StateTripped || !strings.Contains(out.Proof.TripReason, "budget fuse") {
+		t.Fatalf("expected budget fuse trip, got stage=%s reason=%q", out.FinalStage, out.Proof.TripReason)
+	}
+	if out.Proof.Budget == nil || out.Proof.Budget.PricingStatus != PricingStatusSettled || out.Proof.Budget.SettledUSD == nil || *out.Proof.Budget.SettledUSD < 4.49 {
+		t.Fatalf("unexpected settled budget summary: %+v", out.Proof.Budget)
+	}
+	if _, err := os.Stat(filepath.Join(notifyDir, "latest.json")); err != nil {
+		t.Fatalf("expected notify/latest.json to be written, err=%v", err)
+	}
+
+	// 2. Unknown model -> PricingStatus == "pending" and SettledUSD == nil (never fabricated)
+	eng2, err := NewEngine(EngineConfig{
+		RepoRoot:           tmp,
+		RunsDir:            filepath.Join(tmp, "runs2"),
+		PricingCatalogPath: pricingPath,
+		MaxRunUSD:          1.0,
+		Worker: scriptWorker{fn: func(_ WorkerRequest) (WorkerResult, error) {
+			return WorkerResult{
+				ModifiedFiles: []string{"internal/sweflow/engine.go"},
+				ModelID:       "unknown-future-model-99",
+				InputTokens:   50_000,
+				OutputTokens:  10_000,
+			}, nil
+		}},
+		Verifier: scriptVerifier{fn: func(_ int, _ []string) ([]GateCheckResult, error) {
+			return []GateCheckResult{{Level: "L1", Name: "ok", Passed: true, Summary: "pass"}}, nil
+		}},
+	})
+	if err != nil {
+		t.Fatalf("NewEngine #2: %v", err)
+	}
+	out2, err := eng2.Run(context.Background(), "run-pending-price", WorkItem{
+		ID:            "BUD-2",
+		Title:         "Unknown model pending pricing",
+		Source:        "human",
+		TrustedAuthor: true,
+		OwnedPaths:    []string{"internal/sweflow"},
+	})
+	if err != nil {
+		t.Fatalf("Engine.Run #2: %v", err)
+	}
+	if !out2.Proof.Passed || out2.Proof.Budget == nil || out2.Proof.Budget.PricingStatus != PricingStatusPending || out2.Proof.Budget.SettledUSD != nil {
+		t.Fatalf("expected passed run with pending pricing and nil SettledUSD, got %+v", out2.Proof.Budget)
+	}
+}
+
+func TestEngineWorktreePatchExportAndBranchCleanupOnFailure(t *testing.T) {
+	repo := initTestGitRepo(t)
+	runsDir := filepath.Join(t.TempDir(), "runs")
+
+	pyScript := `
+import os, pathlib
+workdir = pathlib.Path(os.environ["AR_SWE_WORKDIR"])
+target = workdir / "pkg" / "feature.txt"
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_text("ratchet change\n", encoding="utf-8")
+print("edited pkg/feature.txt")
+`
+
+	// Case 1: Gates pass -> patch exported to dispatch/<run_id>/changes.patch and delivery branch preserved.
+	engPass, err := NewEngine(EngineConfig{
+		RepoRoot: repo,
+		RunsDir:  runsDir,
+		Worker: &CommandWorker{
+			RepoRoot:            repo,
+			Argv:                []string{"python3", "-c", pyScript},
+			UseWorktree:         true,
+			DeliveryBranch:      "swe/pass-branch",
+			KeepBranchOnChanges: true,
+		},
+		Verifier: scriptVerifier{fn: func(_ int, _ []string) ([]GateCheckResult, error) {
+			return []GateCheckResult{{Level: "L1", Name: "ok", Passed: true, Summary: "green"}}, nil
+		}},
+		MaxSelfHealAttempts: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewEngine(pass): %v", err)
+	}
+	outPass, err := engPass.Run(context.Background(), "run-pass-patch", WorkItem{
+		ID:            "PATCH-1",
+		Title:         "Deliver with patch and branch",
+		Source:        "human",
+		TrustedAuthor: true,
+		OwnedPaths:    []string{"pkg"},
+	})
+	if err != nil {
+		t.Fatalf("Run(pass): %v", err)
+	}
+	if !outPass.Proof.Passed || outPass.Proof.PatchRelPath != "dispatch/run-pass-patch/changes.patch" || outPass.Proof.DeliveryBranch != "swe/pass-branch" {
+		t.Fatalf("unexpected pass proof bundle fields: patch=%q branch=%q passed=%v", outPass.Proof.PatchRelPath, outPass.Proof.DeliveryBranch, outPass.Proof.Passed)
+	}
+	if _, err := os.Stat(filepath.Join(runsDir, filepath.FromSlash(outPass.Proof.PatchRelPath))); err != nil {
+		t.Fatalf("expected exported patch file on disk: %v", err)
+	}
+
+	// Case 2: Gates fail -> delivery branch MUST be cleaned up so failed runs never leak branches.
+	engFail, err := NewEngine(EngineConfig{
+		RepoRoot: repo,
+		RunsDir:  runsDir,
+		Worker: &CommandWorker{
+			RepoRoot:            repo,
+			Argv:                []string{"python3", "-c", pyScript},
+			UseWorktree:         true,
+			DeliveryBranch:      "swe/fail-branch",
+			KeepBranchOnChanges: true,
+		},
+		Verifier: scriptVerifier{fn: func(_ int, _ []string) ([]GateCheckResult, error) {
+			return []GateCheckResult{{Level: "L1", Name: "lint", Passed: false, Summary: "failed"}}, nil
+		}},
+		MaxSelfHealAttempts: 1,
+	})
+	if err != nil {
+		t.Fatalf("NewEngine(fail): %v", err)
+	}
+	outFail, err := engFail.Run(context.Background(), "run-fail-branch", WorkItem{
+		ID:            "PATCH-2",
+		Title:         "Failed run cleans up branch",
+		Source:        "human",
+		TrustedAuthor: true,
+		OwnedPaths:    []string{"pkg"},
+	})
+	if err != nil {
+		t.Fatalf("Run(fail): %v", err)
+	}
+	if outFail.Proof.Passed || outFail.Proof.DeliveryBranch != "" {
+		t.Fatalf("expected tripped run with empty DeliveryBranch, got passed=%v branch=%q", outFail.Proof.Passed, outFail.Proof.DeliveryBranch)
+	}
+	if err := exec.Command("git", "-C", repo, "rev-parse", "--verify", "refs/heads/swe/pass-branch").Run(); err != nil {
+		t.Fatalf("expected refs/heads/swe/pass-branch to exist, err=%v", err)
+	}
+	if err := exec.Command("git", "-C", repo, "rev-parse", "--verify", "refs/heads/swe/fail-branch").Run(); err == nil {
+		t.Fatal("expected refs/heads/swe/fail-branch to be deleted after failed run")
 	}
 }

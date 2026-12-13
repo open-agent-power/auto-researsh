@@ -1,0 +1,28 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "01-iam-workspace",
+  "rules": [
+    {
+      "rule_id": "bm-iam-no-jwt-none-alg",
+      "card_id": "backend-06-auth-jwt-rbac-and-session-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "cmd/**/*.go", "scripts/**/*.py"],
+      "exclude_globs": ["**/*_test.go", "**/tests/**"],
+      "pattern": "\\bSigningMethodNone\\b|[\"']alg[\"']\\s*:\\s*[\"']none[\"']",
+      "message": "Insecure JWT `none` signing algorithm detected in production code.",
+      "fix_hint": "Enforce an explicit asymmetric JWT algorithm whitelist (`EdDSA` or `RS256`)."
+    },
+    {
+      "rule_id": "bm-iam-no-plaintext-credential-column",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["assets/business-modules/**/*.sql", "internal/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\b(?:api_key_plaintext|password_plaintext|raw_secret_key)\\b",
+      "message": "Plaintext credential column or identifier detected; secrets must be stored hashed.",
+      "fix_hint": "Store only `key_prefix` + cryptographic `key_hash` or `password_hash`."
+    }
+  ]
+}

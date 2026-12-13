@@ -66,7 +66,7 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: ar-swe run [--repo .] [--runs-dir runs] [--run-id <id>] [--task-id <id>] [--title <str>] [--stack go|typescript|python] [--source ci_failure|human] [--target-path <rel>] [--worker-cmd <bin|json-argv>] [--worker-arg <arg> ...] [--use-worktree] [--worker-timeout 5m]")
+		fmt.Fprintln(os.Stderr, "usage: ar-swe run [--repo .] [--runs-dir runs] [--run-id <id>] [--task-id <id>] [--title <str>] [--stack go|typescript|python] [--source ci_failure|human] [--target-path <rel>] [--harness <path>] [--pricing-catalog <path>] [--max-cost-usd <float>] [--notify-dir <dir>] [--worker-cmd <bin|json-argv>] [--worker-arg <arg> ...] [--use-worktree] [--export-branch] [--worker-timeout 5m]")
 		return 2
 	}
 	if args[0] != "run" {
@@ -92,19 +92,34 @@ func run(args []string) int {
 	var useWorktree bool
 	fs.BoolVar(&useWorktree, "use-worktree", false, "run external worker inside an isolated detached git worktree")
 	fs.BoolVar(&useWorktree, "worktree", false, "alias for --use-worktree")
+	exportBranch := fs.Bool("export-branch", false, "create isolated swe/<run_id> branch when changes exist and gates pass (implies --use-worktree)")
+	harnessPath := fs.String("harness", "", "path to project-harness.json (auto-loaded from <repo>/project-harness.json if present)")
+	notifyDir := fs.String("notify-dir", "", "optional directory to write append-only notify/inbox/YYYY-MM-DD.md and atomic latest.json")
+	maxCostUSD := fs.Float64("max-cost-usd", 0, "optional per-run USD cost cap overriding harness budget.max_run_usd")
+	pricingCatalogPath := fs.String("pricing-catalog", "", "path to pricing-catalog.json (defaults to <repo>/config/pricing-catalog.json if present)")
 	workerTimeout := fs.Duration("worker-timeout", 5*time.Minute, "timeout for each external worker attempt")
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
 	}
+
+	maxCostExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "max-cost-usd" {
+			maxCostExplicit = true
+		}
+	})
 
 	workerArgv, err := parseWorkerArgv(*workerCmd, workerArgs)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "invalid worker flags: %v\n", err)
 		return 2
 	}
-	if len(workerArgv) == 0 && useWorktree {
-		fmt.Fprintln(os.Stderr, "invalid worker flags: --use-worktree / --worktree requires --worker-cmd")
+	if len(workerArgv) == 0 && (useWorktree || *exportBranch) {
+		fmt.Fprintln(os.Stderr, "invalid worker flags: --use-worktree / --worktree / --export-branch require --worker-cmd")
 		return 2
+	}
+	if *exportBranch {
+		useWorktree = true
 	}
 
 	absRepo, err := filepath.Abs(*repoRoot)
@@ -126,24 +141,78 @@ func run(args []string) int {
 		targetPaths = append(targetPaths, tp)
 	}
 
+	guard := sweflow.ProjectGuard{
+		ProfileID:        "auto-research-agentarts",
+		MountedVerticals: []string{"swe-core", "swe-backend", "swe-web"},
+		NonGoalKeywords:  []string{"多租户SaaS登录", "自研底层Harness"},
+	}
+	gateCommands := defaultGateCommands()
+	var (
+		immutablePaths []string
+		maxRunUSD      float64
+		dailyCapUSD    float64
+		maxSameErr     = 2
+	)
+
+	resolvedHarness := strings.TrimSpace(*harnessPath)
+	if resolvedHarness == "" {
+		candidate := filepath.Join(absRepo, "project-harness.json")
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			resolvedHarness = candidate
+		}
+	}
+	if resolvedHarness != "" {
+		h, loadErr := sweflow.LoadProjectHarness(resolvedHarness)
+		if loadErr != nil {
+			fmt.Fprintf(os.Stderr, "load project harness %q: %v\n", resolvedHarness, loadErr)
+			return 1
+		}
+		guard = sweflow.ProjectGuard{
+			ProfileID:        h.ProjectID,
+			MountedVerticals: h.MountedVerticals,
+			NonGoalKeywords:  h.NonGoalKeywords,
+		}
+		immutablePaths = h.ImmutableJudgePaths
+		if cmds := h.GateCommands(); len(cmds) > 0 {
+			gateCommands = cmds
+		}
+		maxRunUSD = h.Budget.MaxRunUSD
+		dailyCapUSD = h.Budget.DailyCapUSD
+		if h.Budget.MaxConsecutiveSameError > 0 {
+			maxSameErr = h.Budget.MaxConsecutiveSameError
+		}
+	}
+	if maxCostExplicit {
+		maxRunUSD = *maxCostUSD
+	}
+
+	resolvedPricing := strings.TrimSpace(*pricingCatalogPath)
+	if resolvedPricing == "" {
+		candidate := filepath.Join(absRepo, "config", "pricing-catalog.json")
+		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+			resolvedPricing = candidate
+		}
+	}
+
 	var worker sweflow.Worker = auditWorker{}
 	if len(workerArgv) > 0 {
-		worker = &sweflow.CommandWorker{
+		cw := &sweflow.CommandWorker{
 			RepoRoot:    absRepo,
 			Argv:        workerArgv,
 			UseWorktree: useWorktree,
 			Timeout:     *workerTimeout,
 		}
+		if *exportBranch {
+			cw.KeepBranchOnChanges = true
+			cw.DeliveryBranch = "swe/" + rid
+		}
+		worker = cw
 	}
 
 	eng, err := sweflow.NewEngine(sweflow.EngineConfig{
 		RepoRoot: absRepo,
 		RunsDir:  outRuns,
-		Guard: sweflow.ProjectGuard{
-			ProfileID:        "auto-research-agentarts",
-			MountedVerticals: []string{"swe-core", "swe-backend", "swe-web"},
-			NonGoalKeywords:  []string{"多租户SaaS登录", "自研底层Harness"},
-		},
+		Guard:    guard,
 		Assets: &sweflow.VaultCLIAssetProvider{
 			RepoRoot: absRepo,
 			TopK:     5,
@@ -151,40 +220,15 @@ func run(args []string) int {
 		Worker: worker,
 		Verifier: &sweflow.CommandGateVerifier{
 			RepoRoot: absRepo,
-			Commands: []sweflow.GateCommand{
-				{
-					Level:   "L1",
-					Name:    "swe-vault-lint",
-					Argv:    []string{"python3", "scripts/swe_vault.py", "lint", "--check-git-drift"},
-					Timeout: 30 * time.Second,
-				},
-				{
-					Level:   "L1",
-					Name:    "swe-vault-enforce",
-					Argv:    []string{"python3", "scripts/swe_vault.py", "enforce"},
-					Timeout: 30 * time.Second,
-				},
-				{
-					Level:   "L1",
-					Name:    "architecture-boundaries",
-					Argv:    []string{"go", "run", "./cmd/ar", "check-boundaries"},
-					Timeout: 45 * time.Second,
-				},
-				{
-					Level:   "L2",
-					Name:    "swe-vault-unit-tests",
-					Argv:    []string{"python3", "-m", "unittest", "tests/test_swe_vault.py"},
-					Timeout: 30 * time.Second,
-				},
-				{
-					Level:   "L2",
-					Name:    "go-core-race-tests",
-					Argv:    []string{"go", "test", "-count=1", "-race", "./internal/contracts/...", "./internal/domain/...", "./internal/sweflow/...", "./internal/api/...", "./internal/oks/..."},
-					Timeout: 90 * time.Second,
-				},
-			},
+			Commands: gateCommands,
 		},
-		MaxSelfHealAttempts: *maxRetries,
+		MaxSelfHealAttempts:     *maxRetries,
+		ImmutablePaths:          immutablePaths,
+		MaxRunUSD:               maxRunUSD,
+		DailyCapUSD:             dailyCapUSD,
+		MaxConsecutiveSameError: maxSameErr,
+		PricingCatalogPath:      resolvedPricing,
+		NotifyDir:               strings.TrimSpace(*notifyDir),
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "init sweflow engine: %v\n", err)
@@ -226,4 +270,39 @@ func run(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func defaultGateCommands() []sweflow.GateCommand {
+	return []sweflow.GateCommand{
+		{
+			Level:   "L1",
+			Name:    "swe-vault-lint",
+			Argv:    []string{"python3", "scripts/swe_vault.py", "lint", "--check-git-drift"},
+			Timeout: 30 * time.Second,
+		},
+		{
+			Level:   "L1",
+			Name:    "swe-vault-enforce",
+			Argv:    []string{"python3", "scripts/swe_vault.py", "enforce"},
+			Timeout: 30 * time.Second,
+		},
+		{
+			Level:   "L1",
+			Name:    "architecture-boundaries",
+			Argv:    []string{"go", "run", "./cmd/ar", "check-boundaries"},
+			Timeout: 45 * time.Second,
+		},
+		{
+			Level:   "L2",
+			Name:    "swe-vault-unit-tests",
+			Argv:    []string{"python3", "-m", "unittest", "tests/test_swe_vault.py"},
+			Timeout: 30 * time.Second,
+		},
+		{
+			Level:   "L2",
+			Name:    "go-core-race-tests",
+			Argv:    []string{"go", "test", "-count=1", "-race", "./internal/contracts/...", "./internal/domain/...", "./internal/sweflow/...", "./internal/api/...", "./internal/oks/..."},
+			Timeout: 90 * time.Second,
+		},
+	}
 }
