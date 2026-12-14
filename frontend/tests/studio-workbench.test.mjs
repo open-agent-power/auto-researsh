@@ -158,11 +158,17 @@ assert.ok(html.includes("<body>"), "index.html must keep bare <body> for Go serv
 assert.ok(!html.includes("ar-sidebar-tree"), "sidebar must not render duplicate task list");
 assert.ok(!html.includes("ar-kpi-grid"), "top KPI white boxes must be removed");
 assert.ok(html.includes("ar-status-ribbon"), "40px status ribbon must exist");
+assert.ok(html.includes("ar-sidebar-backdrop"), "mobile sidebar backdrop must exist");
 
 const css = readFileSync("src/styles.css", "utf8");
 assert.ok(css.includes('[data-theme="dark"]'), "Obsidian Pro dark theme selector must exist");
 assert.ok(!/#7c3aed/i.test(css), "forbidden color must not exist in styles.css");
 assert.ok(!/transition\s*:\s*all\b/i.test(css), "forbidden transition: all must not exist in styles.css");
+assert.match(css, /\.ar-evo-3col\s*>\s*\*/, "evolution grid children must enforce min-width: 0");
+assert.match(css, /\.ar-evo-3col\s+\.ar-pill[\s\S]*overflow-wrap:\s*anywhere/, "long evolution pills must wrap safely");
+assert.match(css, /\.ar-lightbox-bar\s+\.ar-btn/, "lightbox bar buttons must define explicit high-contrast styling");
+assert.match(css, /\.ar-theme-toggle:hover\s*\{[^}]*var\(--ar-surface-hover\)[^}]*var\(--ar-ink\)/, "theme toggle hover must use semantic surface-hover & ink vars");
+assert.match(css, /@media\s*\(max-width:\s*820px\)[\s\S]*is-mobile-nav-open[\s\S]*\.ar-status-ribbon\s*\{[^}]*flex-wrap:\s*wrap/, "mobile breakpoint must collapse sidebar into drawer and wrap status ribbon");
 
 // 9. Exact backend contract alignment (VisualHealthReport, EvolutionHumanSummary, benchmark_swe_evolution.py)
 const realVH = helpers.extractVisualHealth({

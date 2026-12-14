@@ -1121,3 +1121,51 @@ func TestAPIBenchmarksLatestVisualHealthAndPostDecisions(t *testing.T) {
 		t.Fatalf("expected positive utility_weight_delta and approved_asset_ids in telemetry, err=%v raw=%s", err, string(teleRaw))
 	}
 }
+
+func TestNoStoreCacheHeadersOnStaticAndAPI(t *testing.T) {
+	tmp := t.TempDir()
+	runsDir := filepath.Join(tmp, "runs")
+	kbDir := filepath.Join(tmp, "kb", "oks")
+	webDir := filepath.Join(tmp, "web")
+	if err := os.MkdirAll(filepath.Join(kbDir, "wiki"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(runsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(webDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<!doctype html><html><body><div>ok</div></body></html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "app.js"), []byte("console.log('ok');"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(webDir, "app.css"), []byte("body{margin:0}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := httptest.NewServer(NewHandler(Config{
+		RepoRoot: tmp,
+		RunsDir:  runsDir,
+		KBDir:    kbDir,
+		WebDir:   webDir,
+	}))
+	defer srv.Close()
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, path := range []string{"/", "/index.html", "/app.js", "/app.css", "/api/v1/health", "/api/v1/benchmarks/latest", "/api/v1/dispatch"} {
+		resp, err := client.Get(srv.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s expected 200, got %d", path, resp.StatusCode)
+		}
+		if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("GET %s expected Cache-Control=no-store, got %q", path, got)
+		}
+	}
+}

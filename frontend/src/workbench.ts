@@ -560,14 +560,26 @@ function openLightbox(title: string, items: Array<{ label: string; src: string }
   };
 
   if (items.length > 1) {
-    const allBtn = el("button", "ar-btn ar-btn-sm", "并排对照");
+    const btns: HTMLButtonElement[] = [];
+    const setActiveBtn = (activeBtn: HTMLButtonElement): void => {
+      btns.forEach((btn) => btn.classList.toggle("is-active", btn === activeBtn));
+    };
+    const allBtn = el("button", "ar-btn ar-btn-sm is-active", "并排对照");
     allBtn.type = "button";
-    allBtn.addEventListener("click", () => renderImgs(items));
+    allBtn.addEventListener("click", () => {
+      setActiveBtn(allBtn);
+      renderImgs(items);
+    });
+    btns.push(allBtn);
     controls.append(allBtn);
     items.forEach((it) => {
       const b = el("button", "ar-btn ar-btn-ghost ar-btn-sm", it.label);
       b.type = "button";
-      b.addEventListener("click", () => renderImgs([it]));
+      b.addEventListener("click", () => {
+        setActiveBtn(b);
+        renderImgs([it]);
+      });
+      btns.push(b);
       controls.append(b);
     });
   }
@@ -1535,7 +1547,7 @@ function renderEvolutionPage(container: HTMLElement): void {
   learnedPanel.append(el("span", "ar-kicker", "01 · What Was Learned"), el("h3", "", "本轮学会了什么"));
   learnedPanel.append(el("p", "", humanSummary.headline));
   if (humanSummary.learned.length) {
-    humanSummary.learned.forEach((item) => learnedPanel.append(el("span", "ar-pill sage", item)));
+    humanSummary.learned.forEach((item) => learnedPanel.append(el("span", "ar-pill ar-pill-wrap sage", item)));
   } else if (state.wiki.cards.length) {
     learnedPanel.append(el("p", "ar-muted", "已正式启用 " + String(state.wiki.total_cards) + " 条长期工程准则与避坑规范。"));
   }
@@ -1544,12 +1556,11 @@ function renderEvolutionPage(container: HTMLElement): void {
   avoidPanel.append(el("span", "ar-kicker", "02 · Pitfalls Avoided"), el("h3", "", "避免了什么坑"));
   const suppressed = state.fastLoop?.blamed_card_ids || [];
   if (humanSummary.avoided.length) {
-    humanSummary.avoided.forEach((item) => avoidPanel.append(el("span", "ar-pill rose", item)));
+    humanSummary.avoided.forEach((item) => avoidPanel.append(el("span", "ar-pill ar-pill-wrap rose", item)));
   } else if (suppressed.length) {
     avoidPanel.append(el("p", "ar-muted", "以下经验卡因历史打回已被自动降权屏蔽："));
     suppressed.forEach((id) => {
-      const tag = el("span", "ar-pill rose", "已绕开：" + humanCardTitle(id));
-      tag.style.whiteSpace = "normal";
+      const tag = el("span", "ar-pill ar-pill-wrap rose", "已绕开：" + humanCardTitle(id));
       avoidPanel.append(tag);
     });
   } else {
@@ -1988,11 +1999,46 @@ export function mountAttentionWorkbench(): void {
   hydrateShellIcons();
   applyTheme(state.theme, false);
 
+  const shellEl = $("ar-shell");
+  const toggleBtn = $("ar-toggle-sidebar");
+  const mobileMedia = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 820px)") : null;
+  const isMobileViewport = (): boolean => (mobileMedia ? mobileMedia.matches : window.innerWidth <= 820);
+  const closeMobileNav = (): void => {
+    shellEl.classList.remove("is-mobile-nav-open");
+    if (isMobileViewport()) {
+      toggleBtn.setAttribute("aria-expanded", "false");
+    }
+  };
+  const syncSidebarAria = (): void => {
+    const expanded = isMobileViewport()
+      ? shellEl.classList.contains("is-mobile-nav-open")
+      : !shellEl.classList.contains("is-collapsed");
+    toggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+  };
+  syncSidebarAria();
+
   $("ar-theme-toggle").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark", true);
   });
-  $("ar-toggle-sidebar").addEventListener("click", () => {
-    $("ar-shell").classList.toggle("is-collapsed");
+  toggleBtn.addEventListener("click", () => {
+    if (isMobileViewport()) {
+      shellEl.classList.remove("is-collapsed");
+      shellEl.classList.toggle("is-mobile-nav-open");
+    } else {
+      shellEl.classList.remove("is-mobile-nav-open");
+      shellEl.classList.toggle("is-collapsed");
+    }
+    syncSidebarAria();
+  });
+  $("ar-sidebar-backdrop").addEventListener("click", closeMobileNav);
+  document.querySelectorAll<HTMLAnchorElement>(".ar-nav-link").forEach((link) => {
+    link.addEventListener("click", closeMobileNav);
+  });
+  window.addEventListener("resize", () => {
+    if (!isMobileViewport()) {
+      shellEl.classList.remove("is-mobile-nav-open");
+    }
+    syncSidebarAria();
   });
   $("ar-probes-capsule").addEventListener("click", openProbesDrawer);
   $("ar-refresh-btn").addEventListener("click", () => {
@@ -2057,6 +2103,7 @@ export function mountAttentionWorkbench(): void {
       if (!$("ar-lightbox").hidden) closeLightbox();
       else if ($("ar-cmdk-modal").classList.contains("open")) closeCmdK();
       else if ($("ar-doc-drawer").classList.contains("open")) closeDrawer();
+      else if (shellEl.classList.contains("is-mobile-nav-open")) closeMobileNav();
       return;
     }
 

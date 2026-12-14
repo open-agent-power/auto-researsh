@@ -92,7 +92,12 @@ func NewHandler(cfg Config) http.Handler {
 	if strings.TrimSpace(cfg.WebDir) != "" {
 		mux.HandleFunc("/", s.handleStaticWeb)
 	}
-	return mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		mux.ServeHTTP(w, r)
+	})
 }
 
 type server struct {
@@ -587,6 +592,7 @@ func (s *server) handleStaticWeb(w http.ResponseWriter, r *http.Request) {
 		}
 		html := strings.Replace(string(raw), "<body>", `<body data-case="r3-console">`, 1)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, html)
 	case "/app.js":
@@ -607,6 +613,7 @@ func (s *server) serveAllowlistedAsset(w http.ResponseWriter, name, contentType 
 		return
 	}
 	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
 }
