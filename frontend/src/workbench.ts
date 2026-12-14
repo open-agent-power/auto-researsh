@@ -18,9 +18,6 @@ interface AssetRef {
   asset_type: string;
   vertical: string;
   path?: string;
-  score?: number;
-  anchor_hits?: string[];
-  anti_pattern_boost?: boolean;
 }
 
 interface DispatchPlan {
@@ -175,11 +172,23 @@ interface BusinessModuleItem {
   sqlite_wal?: boolean;
 }
 
+interface VaultCardCatalogItem {
+  id: string;
+  title: string;
+  asset_type: string;
+  vertical: string;
+  status?: string;
+  path: string;
+  health?: string;
+  hit_count?: number;
+}
+
 interface AssetsCatalogResponse {
   ready?: boolean;
   ui_presets: UIPresetItem[];
   business_modules: BusinessModuleItem[];
   enforcers?: Array<{ id?: string; description?: string; severity?: string }>;
+  vault_cards?: VaultCardCatalogItem[];
 }
 
 interface ToolchainProbe {
@@ -249,7 +258,7 @@ interface WorkbenchState {
   selectedRunID: string;
   vaultTab: VaultTab;
   vaultFilter: string;
-  lastMissionCreated: { run_id: string; agy_command: string; ar_swe_command: string } | null;
+  lastMissionCreated: { run_id: string; title: string; agy_command: string; ar_swe_command: string } | null;
   reviewer: string;
 }
 
@@ -260,7 +269,7 @@ const state: WorkbenchState = {
   cycles: [],
   fastLoop: null,
   budget: null,
-  assets: { ready: false, ui_presets: [], business_modules: [], enforcers: [] },
+  assets: { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_cards: [] },
   probes: { ready_count: 0, total_count: 0, probes: [] },
   drafts: { total_drafts: 0, promotable_count: 0, drafts: [] },
   wiki: { oks_snapshot_ref: "", total_cards: 0, cards: [] },
@@ -296,7 +305,7 @@ async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
   try {
     parsed = raw ? JSON.parse(raw) : null;
   } catch {
-    throw new Error("API " + url + " 返回非 JSON (" + String(res.status) + ")");
+    throw new Error("服务响应格式异常 (" + String(res.status) + ")");
   }
   if (!res.ok) {
     const msg = typeof parsed === "object" && parsed !== null && "error" in parsed
@@ -338,10 +347,25 @@ function copyText(value: string, label: string): void {
   }
 }
 
+function buildCardTitleLookup(): Map<string, VaultCardCatalogItem> {
+  const map = new Map<string, VaultCardCatalogItem>();
+  (state.assets.vault_cards || []).forEach((c) => {
+    if (c.id) map.set(c.id, c);
+  });
+  return map;
+}
+
+function humanCardTitle(id: string, rec?: DispatchRecord): string {
+  const catalogMatch = buildCardTitleLookup().get(id);
+  if (catalogMatch?.title) return catalogMatch.title;
+  const injectedMatch = (rec?.proof?.injected_assets || []).find((a) => a.id === id);
+  if (injectedMatch?.title) return injectedMatch.title;
+  return id;
+}
+
 function closeDrawer(): void {
-  const backdrop = $("ar-doc-backdrop");
+  $("ar-doc-backdrop").classList.remove("open");
   const drawer = $("ar-doc-drawer");
-  backdrop.classList.remove("open");
   drawer.classList.remove("open");
   drawer.setAttribute("aria-hidden", "true");
   document.body.classList.remove("has-doc-drawer");
@@ -365,7 +389,7 @@ function renderDiffElement(content: string): HTMLElement {
   return box;
 }
 
-function openDocDrawer(docPath: string, title: string, subtitle = "", kicker = "工作区文档预览"): void {
+function openDocDrawer(docPath: string, title: string, subtitle = "", kicker = "文档与详情阅读"): void {
   drawerPathCurrent = docPath;
   const seq = ++drawerSeq;
   $("ar-doc-kicker").textContent = kicker;
@@ -375,7 +399,7 @@ function openDocDrawer(docPath: string, title: string, subtitle = "", kicker = "
   subEl.hidden = !subtitle;
   $("ar-doc-path").textContent = docPath;
   $("ar-doc-size").textContent = "加载中…";
-  $("ar-doc-body").replaceChildren(el("p", "ar-muted", "正在安全读取文件内容…"));
+  $("ar-doc-body").replaceChildren(el("p", "ar-muted", "正在读取文件内容…"));
 
   $("ar-doc-backdrop").classList.add("open");
   const drawer = $("ar-doc-drawer");
@@ -412,10 +436,10 @@ function openDocDrawer(docPath: string, title: string, subtitle = "", kicker = "
 function openProbesDrawer(): void {
   drawerPathCurrent = "/api/v1/probes";
   drawerSeq++;
-  $("ar-doc-kicker").textContent = "本机与宿主 CLI 实时探测";
-  $("ar-doc-title").textContent = "环境工具链探测报告";
+  $("ar-doc-kicker").textContent = "本机运行环境检查";
+  $("ar-doc-title").textContent = "本机与宿主机 CLI 就绪情况";
   const subEl = $("ar-doc-subtitle");
-  subEl.textContent = "实时检测本机编译栈、Docker 沙盒与 Windows Antigravity / 原厂 Agent";
+  subEl.textContent = "系统会自动检测 Go / Python / Git 及 Windows agy.exe 状态";
   subEl.hidden = false;
   $("ar-doc-path").textContent = "/api/v1/probes";
   $("ar-doc-size").textContent = String(state.probes.ready_count) + "/" + String(state.probes.total_count) + " 就绪";
@@ -427,16 +451,12 @@ function openProbesDrawer(): void {
     state.probes.probes.forEach((p) => {
       const row = el("div", "ar-probe-row");
       const left = el("div");
-      left.append(
-        el("strong", "", p.name + " "),
-        el("span", "ar-mono ar-muted", "(" + p.binary + ")")
-      );
+      left.append(el("strong", "", p.name + " "), el("span", "ar-mono ar-muted", "(" + p.binary + ")"));
       if (p.version) left.append(el("div", "ar-mono ar-muted", p.version));
       if (p.detail) left.append(el("div", "ar-muted", p.detail));
-      if (p.path) left.append(el("div", "ar-mono ar-muted", p.path));
 
       const pillCls = p.status === "ready" ? "ar-pill sage" : (p.status === "broken" ? "ar-pill rose" : "ar-pill sand");
-      const pillTxt = p.status === "ready" ? "就绪" : (p.status === "broken" ? "异常" : "未安装");
+      const pillTxt = p.status === "ready" ? "就绪" : (p.status === "broken" ? "待修复" : "未安装");
       row.append(left, el("span", pillCls, pillTxt));
       list.append(row);
     });
@@ -464,15 +484,15 @@ function queuePriority(rec: DispatchRecord, decMap: Map<string, DecisionRecord>)
   return 3;
 }
 
-function stageBadge(rec: DispatchRecord, decMap: Map<string, DecisionRecord>): { cls: string; text: string } {
+function plainStageBadge(rec: DispatchRecord, decMap: Map<string, DecisionRecord>): { cls: string; text: string } {
   const dec = decMap.get(rec.plan.run_id);
-  if (dec?.decision === "approve") return { cls: "ar-pill sage", text: "已通过" };
-  if (dec?.decision === "reject") return { cls: "ar-pill sand", text: "已打回" };
-  if (dec?.decision === "rollback") return { cls: "ar-pill rose", text: "已回滚" };
-  if (rec.plan.current_stage === "TRIPPED") return { cls: "ar-pill rose", text: "门禁拦截" };
-  if (rec.plan.current_stage === "DELIVERED") return { cls: "ar-pill sand", text: "待验收" };
-  if (rec.plan.current_stage === "INTAKE") return { cls: "ar-pill plum", text: "已立项" };
-  return { cls: "ar-pill", text: rec.plan.current_stage };
+  if (dec?.decision === "approve") return { cls: "ar-pill sage", text: "已采用" };
+  if (dec?.decision === "reject") return { cls: "ar-pill sand", text: "已打回修改" };
+  if (dec?.decision === "rollback") return { cls: "ar-pill rose", text: "已回退" };
+  if (rec.plan.current_stage === "TRIPPED") return { cls: "ar-pill rose", text: "需要你定夺" };
+  if (rec.plan.current_stage === "DELIVERED") return { cls: "ar-pill sand", text: "待我体验" };
+  if (rec.plan.current_stage === "INTAKE") return { cls: "ar-pill plum", text: "刚立项待执行" };
+  return { cls: "ar-pill", text: "后台处理中" };
 }
 
 function updateChromeCapsules(): void {
@@ -483,18 +503,18 @@ function updateChromeCapsules(): void {
   const dotCls = ready > 0 ? (agy?.available ? "ar-dot sage" : "ar-dot sand") : "ar-dot rose";
   probesEl.replaceChildren(
     el("span", dotCls),
-    el("span", "", total ? "环境 " + String(ready) + "/" + String(total) + (agy?.available ? " · agy 就绪" : "") : "环境待探测")
+    el("span", "", total ? "本机环境 " + String(ready) + "/" + String(total) + (agy?.available ? " · agy 就绪" : "") : "环境待检测")
   );
 
   const budEl = $("ar-budget-capsule");
   if (!state.budget) {
-    budEl.replaceChildren(el("span", "ar-dot sand"), el("span", "", "预算账本就绪"));
+    budEl.replaceChildren(el("span", "ar-dot sage"), el("span", "", "费用统计就绪"));
   } else {
     const b = state.budget;
-    const cost = typeof b.settled_usd === "number" ? "$" + b.settled_usd.toFixed(2) : "待定";
+    const cost = typeof b.settled_usd === "number" ? "$" + b.settled_usd.toFixed(2) : "本地零额外 API 费";
     budEl.replaceChildren(
       el("span", b.status === "tripped" ? "ar-dot rose" : "ar-dot sage"),
-      el("span", "", "今日 " + String(b.runs_today) + " 次 · 费用 " + cost)
+      el("span", "", "今日 " + String(b.runs_today) + " 次 · 花费 " + cost)
     );
   }
 
@@ -507,14 +527,14 @@ function updateChromeCapsules(): void {
   $("ar-tree-count").textContent = String(state.dispatches.length);
   const tree = $("ar-sidebar-tree");
   if (!state.dispatches.length) {
-    tree.replaceChildren(el("p", "ar-muted", "暂无真实任务"));
+    tree.replaceChildren(el("p", "ar-muted", "暂无成果记录"));
     return;
   }
   const sorted = [...state.dispatches].sort((a, b) => queuePriority(a, decMap) - queuePriority(b, decMap));
   const items = sorted.map((rec) => {
     const btn = el("button", "ar-tree-item" + (rec.plan.run_id === state.selectedRunID ? " active" : ""));
     btn.type = "button";
-    const st = stageBadge(rec, decMap);
+    const st = plainStageBadge(rec, decMap);
     const titleSpan = el("span", "title", rec.plan.title || rec.plan.run_id);
     btn.append(titleSpan, el("span", st.cls, st.text));
     btn.addEventListener("click", () => {
@@ -535,7 +555,7 @@ function ensureInlinePatchLoaded(runID: string, onDone: () => void): void {
       onDone();
     })
     .catch((err: unknown) => {
-      patchCache.set(runID, { loading: false, error: err instanceof Error ? err.message : "读取补丁失败" });
+      patchCache.set(runID, { loading: false, error: err instanceof Error ? err.message : "读取改动明细失败" });
       onDone();
     });
 }
@@ -547,10 +567,10 @@ function renderInboxPage(container: HTMLElement): void {
   if (!sorted.length) {
     const empty = el("section", "ar-card ar-stack");
     empty.append(
-      el("h2", "", "收件箱暂无待审核任务"),
-      el("p", "ar-muted", "工作区已清理，前往「需求派单与流水线」发起首个真实需求，或用命令行 ./bin/ar-swe run 执行隔离改造。")
+      el("h2", "", "还没有待体验的新成果"),
+      el("p", "ar-muted", "去「提需求与定风格」告诉系统你想要什么功能或体验改进，后台完成后会直接把成果摆到这里等你体验拍板。")
     );
-    const goBtn = el("button", "ar-btn ar-btn-primary", "去发起真实需求 →");
+    const goBtn = el("button", "ar-btn ar-btn-primary", "去提一个新需求 →");
     goBtn.type = "button";
     goBtn.style.alignSelf = "flex-start";
     goBtn.addEventListener("click", () => { location.hash = "#/dispatch"; });
@@ -565,7 +585,8 @@ function renderInboxPage(container: HTMLElement): void {
   const active = sorted.find((d) => d.plan.run_id === state.selectedRunID) || sorted[0];
 
   const needAttention = sorted.filter((d) => !decMap.has(d.plan.run_id) && (d.plan.current_stage === "DELIVERED" || d.plan.current_stage === "TRIPPED")).length;
-  const deliveredOk = sorted.filter((d) => d.plan.current_stage === "DELIVERED").length;
+  const approvedCount = sorted.filter((d) => decMap.get(d.plan.run_id)?.decision === "approve").length;
+  const learnedCount = (state.fastLoop?.blamed_card_ids?.length || 0) + (state.cycles.length ? 1 : 0);
 
   const kpis = el("dl", "ar-kpi-grid");
   const addKpi = (label: string, val: string, note: string): void => {
@@ -573,9 +594,9 @@ function renderInboxPage(container: HTMLElement): void {
     box.append(el("dt", "", label), el("dd", "", val), el("small", "", note));
     kpis.append(box);
   };
-  addKpi("需我注意力拍板", String(needAttention) + " 项", "失败阻塞与待验收成品会自动置顶");
-  addKpi("真实交付通过", String(deliveredOk) + " / " + String(sorted.length) + " 项", "已剥离自测空壳，仅保留真实工单");
-  addKpi("自进化闭环轮次", String(state.cycles.length) + " 轮", state.fastLoop ? "快环已在线抑制 " + String(state.fastLoop.blamed_card_ids?.length || 0) + " 张坑卡" : "拍板/打回后自动刷新卡权");
+  addKpi("待我体验确认", String(needAttention) + " 项", "做完的成品与异常阻塞会排在最前面");
+  addKpi("已采用成品", String(approvedCount) + " 项", "共 " + String(sorted.length) + " 次真实需求与修复记录");
+  addKpi("系统已学经验", String(learnedCount) + " 条", "每次反馈都会让后续任务更贴合你的体验偏好");
 
   const split = el("div", "ar-inbox-layout");
   const queuePanel = el("div", "ar-queue-panel");
@@ -583,13 +604,11 @@ function renderInboxPage(container: HTMLElement): void {
     const item = el("button", "ar-queue-item" + (rec.plan.run_id === active.plan.run_id ? " is-selected" : ""));
     item.type = "button";
     const top = el("div", "ar-row-between");
-    const badge = stageBadge(rec, decMap);
-    const gates = rec.plan.gates || rec.proof?.gates || [];
-    const passed = gates.filter((g) => g.passed).length;
-    top.append(el("span", badge.cls, badge.text), el("span", "ar-mono ar-muted", gates.length ? String(passed) + "/" + String(gates.length) + " 门禁" : rec.plan.tier));
-    const title = el("div", "ar-queue-title", rec.plan.title || rec.plan.run_id);
-    const sub = el("div", "ar-mono ar-muted", rec.plan.run_id + " · " + (rec.plan.owned_paths?.[0] || ""));
-    item.append(top, title, sub);
+    const badge = plainStageBadge(rec, decMap);
+    const when = rec.plan.updated_at ? date(rec.plan.updated_at) : "";
+    top.append(el("span", badge.cls, badge.text), el("span", "ar-muted", when));
+    const title = el("div", "ar-queue-title", rec.proof?.problem_solved || rec.plan.title || "未命名成果");
+    item.append(top, title);
     item.addEventListener("click", () => {
       state.selectedRunID = rec.plan.run_id;
       updateChromeCapsules();
@@ -598,124 +617,135 @@ function renderInboxPage(container: HTMLElement): void {
     queuePanel.append(item);
   });
 
-  // Right Pane: Focus Review Desk
+  // Right Pane: Outcome-First Experience Desk (Progressive Disclosure)
   const desk = el("section", "ar-card ar-focus-desk");
   const plan = active.plan;
   const proof = active.proof;
   const avail = new Set(active.available_artifacts || []);
   const dec = decMap.get(plan.run_id);
-  const badge = stageBadge(active, decMap);
+  const badge = plainStageBadge(active, decMap);
+  const gates = plan.gates || proof?.gates || [];
+  const gatesPassed = gates.filter((g) => g.passed).length;
 
   const head = el("div", "ar-focus-header");
   const hLeft = el("div");
   hLeft.append(
-    el("span", "ar-kicker", plan.run_id + " · " + plan.tier + (plan.fast_lane ? " · L1 快车道" : "") + (proof?.delivery_branch ? " · 分支 " + proof.delivery_branch : "")),
+    el("span", "ar-kicker", "成果与体验验收 · " + (plan.updated_at ? date(plan.updated_at) : "刚刚更新")),
     el("h2", "", proof?.problem_solved || plan.title)
   );
-  const hRight = el("div", "ar-row-gap");
-  hRight.append(el("span", badge.cls, badge.text));
-  if (proof?.tamper_checked) {
-    hRight.append(el("span", "ar-pill plum", "裁判防篡改已验"));
-  }
-  head.append(hLeft, hRight);
+  head.append(hLeft, el("span", badge.cls, badge.text));
   desk.append(head);
 
-  // 1. Intent & Owned Paths & Injected Assets
-  const intentBox = el("div", "ar-stack");
-  if (active.mission?.acceptance_criteria) {
-    intentBox.append(el("p", "", "验收标准：" + active.mission.acceptance_criteria));
-  }
-  const pathRow = el("div", "ar-row-gap");
-  pathRow.append(el("span", "ar-muted", "改动范围："));
-  (plan.owned_paths || []).forEach((p) => pathRow.append(el("span", "ar-pill ar-mono", p)));
-  intentBox.append(pathRow);
-
-  const assetIDs = plan.injected_asset_ids || [];
-  if (assetIDs.length) {
-    const assetRow = el("div", "ar-row-gap");
-    assetRow.append(el("span", "ar-muted", "注入经验卡："));
-    assetIDs.forEach((id) => assetRow.append(el("span", "ar-pill", id)));
-    intentBox.append(assetRow);
-  }
-  if (proof?.trip_reason) {
-    const warn = el("div", "ar-pill rose");
-    warn.style.whiteSpace = "normal";
-    warn.textContent = "拦截原因：" + proof.trip_reason;
-    intentBox.append(warn);
-  }
-  desk.append(intentBox);
-
-  // 2. Gates Strip
-  const gates = plan.gates || proof?.gates || [];
-  if (gates.length) {
-    const gateStrip = el("div", "ar-gate-strip");
-    gates.forEach((g) => {
-      const chip = el("div", "ar-gate-chip");
-      const gTop = el("div", "ar-row-between");
-      gTop.append(
-        el("strong", "", g.name),
-        el("span", g.passed ? "ar-pill sage" : "ar-pill rose", g.passed ? "通过" : "失败")
-      );
-      chip.append(gTop, el("small", "", g.level + (g.duration_ms ? " · " + String(g.duration_ms) + "ms" : "")));
-      gateStrip.append(chip);
-    });
-    desk.append(gateStrip);
-  }
-
-  // 3. Inline Diff Preview
-  if (avail.has("changes.patch")) {
-    const diffHead = el("div", "ar-row-between");
-    diffHead.append(el("strong", "", "真实代码 Diff 预览 (changes.patch)"));
-    const drawerBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "在右侧抽屉放大 ↗");
-    drawerBtn.type = "button";
-    drawerBtn.addEventListener("click", () => {
-      openDocDrawer("runs/dispatch/" + plan.run_id + "/changes.patch", "补丁 Diff · " + plan.run_id, plan.title, "代码改动实证");
-    });
-    const proofBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "查看完整证据包 JSON");
-    proofBtn.type = "button";
-    proofBtn.addEventListener("click", () => {
-      openDocDrawer("runs/dispatch/" + plan.run_id + "/proof_bundle.json", "证据包 · " + plan.run_id, plan.title, "完整运行审计");
-    });
-    const btns = el("div", "ar-row-gap");
-    btns.append(drawerBtn);
-    if (avail.has("proof_bundle.json")) btns.append(proofBtn);
-    diffHead.append(btns);
-    desk.append(diffHead);
-
-    ensureInlinePatchLoaded(plan.run_id, () => {
-      if (state.selectedRunID === plan.run_id && parseRouteHash().route === "inbox") {
-        renderInboxPage(container);
-      }
-    });
-    const cached = patchCache.get(plan.run_id);
-    if (cached?.content) {
-      desk.append(renderDiffElement(cached.content));
-    } else if (cached?.error) {
-      desk.append(el("p", "ar-muted", cached.error));
-    } else {
-      desk.append(el("p", "ar-muted", "正在加载内嵌 Diff…"));
+  // 1. Plain-Chinese Health Summary Banner (zero internal gate jargon)
+  if (plan.current_stage === "TRIPPED") {
+    const banner = el("div", "ar-health-banner rose");
+    banner.append(
+      el("span", "", "⚠️ 上线前安全体检未完全通过，需要你决定是打回重写还是回退"),
+      el("span", "ar-pill rose", "拦截风险")
+    );
+    desk.append(banner);
+    if (proof?.trip_reason) {
+      desk.append(el("p", "ar-muted", "情况说明：" + proof.trip_reason));
     }
+  } else if (gates.length > 0 && gatesPassed === gates.length) {
+    const banner = el("div", "ar-health-banner sage");
+    banner.append(
+      el("span", "", "✅ 已通过全部 " + String(gates.length) + " 项上线防退化与安全检查，未破坏现有功能"),
+      el("span", "ar-pill sage", proof?.tamper_checked ? "防偷改验证通过" : "体检全绿")
+    );
+    desk.append(banner);
+  } else {
+    const banner = el("div", "ar-health-banner sand");
+    banner.append(
+      el("span", "", "📝 这是一条刚立项的需求，等待交给 AI 在隔离环境中实现"),
+      el("span", "ar-pill sand", "待执行")
+    );
+    desk.append(banner);
+  }
+
+  // Acceptance criteria or experience goal in plain Chinese
+  if (active.mission?.acceptance_criteria) {
+    desk.append(el("p", "", "当初约定的验收目标：" + active.mission.acceptance_criteria));
+  }
+
+  // 2. Before / After Visual Comparison (when screenshots exist)
+  const hasBefore = avail.has("before_proof.png");
+  const hasAfter = avail.has("after_proof.png");
+  const hasSingleVisual = avail.has("visual_proof.png");
+  if (hasBefore && hasAfter) {
+    const compareWrap = el("div", "ar-stack");
+    compareWrap.append(el("strong", "", "界面改前 vs 改后直观对比（点击图片可放大查看）"));
+    const grid = el("div", "ar-compare-grid");
+    const addCompare = (label: string, pillCls: string, artName: string): void => {
+      const fig = document.createElement("figure");
+      fig.className = "ar-compare-card";
+      const cap = document.createElement("figcaption");
+      cap.append(el("span", "", label), el("span", pillCls, artName === "before_proof.png" ? "改造前" : "本次新成果"));
+      const imgUrl = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/" + artName;
+      const a = document.createElement("a");
+      a.href = imgUrl;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      const img = document.createElement("img");
+      img.src = imgUrl;
+      img.alt = label;
+      img.loading = "lazy";
+      a.append(img);
+      fig.append(cap, a);
+      grid.append(fig);
+    };
+    addCompare("改前旧界面", "ar-pill", "before_proof.png");
+    addCompare("改后新界面", "ar-pill sage", "after_proof.png");
+    compareWrap.append(grid);
+    desk.append(compareWrap);
+  } else if (hasSingleVisual) {
+    const imgUrl = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/visual_proof.png";
+    const fig = document.createElement("figure");
+    fig.className = "ar-compare-card";
+    const cap = document.createElement("figcaption");
+    cap.append(el("span", "", "改后界面实拍预览"), el("span", "ar-pill sage", "可点击查看大图"));
+    const a = document.createElement("a");
+    a.href = imgUrl;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    const img = document.createElement("img");
+    img.src = imgUrl;
+    img.alt = "改后界面实拍预览";
+    a.append(img);
+    fig.append(cap, a);
+    desk.append(fig);
   } else if (active.mission?.agy_command) {
     const cmdWrap = el("div", "ar-stack");
-    cmdWrap.append(el("strong", "", "待领单执行指令（可直接丢给 Windows agy / 隔离工作区）"));
+    cmdWrap.append(el("strong", "", "复制下方指令交给你的 AI 助手即可开始执行"));
     cmdWrap.append(el("div", "ar-cmd-box", active.mission.agy_command));
-    const cpBtn = el("button", "ar-btn ar-btn-sm", "复制 agy 领单指令");
+    const cpBtn = el("button", "ar-btn ar-btn-sm", "一键复制执行指令");
     cpBtn.type = "button";
     cpBtn.style.alignSelf = "flex-start";
-    cpBtn.addEventListener("click", () => copyText(active.mission?.agy_command || "", "agy 领单指令"));
+    cpBtn.addEventListener("click", () => copyText(active.mission?.agy_command || "", "执行指令"));
     cmdWrap.append(cpBtn);
     desk.append(cmdWrap);
   } else {
-    desk.append(el("p", "ar-muted", "本次运行未产生源码补丁（已拦截或无改动）。"));
+    desk.append(el("p", "ar-muted", "本次修改主要发生在后台逻辑层（无界面截图），全部上线防退化检查已在上方确认；如需查看具体改了哪几行代码，可展开下方技术细节。"));
   }
 
-  // 4. Human Attention Signoff Bar (Fast-Loop Trigger)
+  // 3. Minimal Human Feedback Controls (no mandatory asset ID picking!)
   const signoff = el("div", "ar-signoff-bar");
-  const blamePanel = el("div", "ar-blame-panel");
-  blamePanel.hidden = true;
+  const rejectPanel = el("div", "ar-blame-panel");
+  rejectPanel.hidden = true;
   const blamedSet = new Set<string>();
+  const noteInput = document.createElement("input");
+  noteInput.type = "text";
+  noteInput.className = "ar-input";
+  noteInput.placeholder = "用大白话写一句哪里不好用或不符合预期（系统会自动记住并改进）";
+  rejectPanel.append(el("strong", "", "告诉系统这次哪里不满意"), noteInput);
+
+  const assetIDs = plan.injected_asset_ids || [];
   if (assetIDs.length) {
-    blamePanel.append(el("strong", "", "勾选本次误导或无用的资产卡（提交后快环立刻在线降权）："));
+    const advFold = document.createElement("details");
+    advFold.className = "ar-tech-fold ar-tech-mini";
+    const advSum = document.createElement("summary");
+    advSum.textContent = "高级选项：指认本次参考错的经验卡（不选也可以，点提交即可）▸";
+    advFold.append(advSum);
     const chips = el("div", "ar-row-gap");
     assetIDs.forEach((aid) => {
       const lbl = el("label", "ar-blame-chip");
@@ -725,35 +755,32 @@ function renderInboxPage(container: HTMLElement): void {
         if (cb.checked) blamedSet.add(aid);
         else blamedSet.delete(aid);
       });
-      lbl.append(cb, el("span", "ar-mono", aid));
+      lbl.append(cb, el("span", "", humanCardTitle(aid, active)));
       chips.append(lbl);
     });
-    blamePanel.append(chips);
+    advFold.append(chips);
+    rejectPanel.append(advFold);
   }
-  const noteInput = document.createElement("input");
-  noteInput.type = "text";
-  noteInput.className = "ar-input";
-  noteInput.placeholder = "填写打回修改意见（例如：未处理并发超时 / 样式与选定风格不符）";
 
   const confirmRow = el("div", "ar-row-gap");
-  const confirmReject = el("button", "ar-btn ar-btn-sand", "确认打回并触发快环更新");
+  const confirmReject = el("button", "ar-btn ar-btn-sand", "确认打回，让系统记住这次问题");
   confirmReject.type = "button";
-  const cancelReject = el("button", "ar-btn ar-btn-ghost", "取消");
+  const cancelReject = el("button", "ar-btn ar-btn-ghost", "先不打回");
   cancelReject.type = "button";
-  cancelReject.addEventListener("click", () => { blamePanel.hidden = true; });
+  cancelReject.addEventListener("click", () => { rejectPanel.hidden = true; });
   confirmRow.append(confirmReject, cancelReject);
-  blamePanel.append(noteInput, confirmRow);
+  rejectPanel.append(confirmRow);
 
   const btnBar = el("div", "ar-row-between");
   const leftBtns = el("div", "ar-row-gap");
-  const approveBtn = el("button", "ar-btn ar-btn-primary", "通过并强化命中资产");
+  const approveBtn = el("button", "ar-btn ar-btn-primary", "👍 体验满意，采用这一版");
   approveBtn.type = "button";
-  const rejectBtn = el("button", "ar-btn ar-btn-sand", "打回重做 / 标坑卡");
+  const rejectBtn = el("button", "ar-btn ar-btn-sand", "👎 体验不行，提修改意见");
   rejectBtn.type = "button";
-  const rollbackBtn = el("button", "ar-btn ar-btn-rose", "登记回滚");
+  const rollbackBtn = el("button", "ar-btn ar-btn-rose", "↩ 回退上一版");
   rollbackBtn.type = "button";
   leftBtns.append(approveBtn, rejectBtn, rollbackBtn);
-  btnBar.append(leftBtns, el("span", "ar-muted", dec ? "最近审定：" + dec.decision + " by " + dec.reviewer : "点击后自动触发快环权重与目录刷新"));
+  btnBar.append(leftBtns, el("span", "ar-muted", dec ? "你的上次决定：" + (dec.decision === "approve" ? "已采用" : dec.decision === "reject" ? "已打回" : "已回退") : "点完系统会自动记住你的偏好"));
 
   const postDecision = (decision: "approve" | "reject" | "rollback", blamed: string[], notes: string): void => {
     approveBtn.disabled = true;
@@ -775,8 +802,8 @@ function renderInboxPage(container: HTMLElement): void {
       .then((res) => {
         const suppressed = res.fast_loop?.blamed_card_ids?.length || 0;
         const msg = decision === "approve"
-          ? "已通过并加强命中资产权重"
-          : (decision === "reject" ? "已打回；快环已在线抑制 " + String(suppressed) + " 张被标坑资产卡" : "已登记回滚");
+          ? "已采用这一版，系统已强化本次表现好的经验"
+          : (decision === "reject" ? "已记录你的意见；后台已屏蔽 " + String(suppressed) + " 项误导做法" : "已登记回退上一版");
         showToast(msg);
         return reloadAll();
       })
@@ -790,12 +817,81 @@ function renderInboxPage(container: HTMLElement): void {
   };
 
   approveBtn.addEventListener("click", () => postDecision("approve", [], ""));
-  rejectBtn.addEventListener("click", () => { blamePanel.hidden = !blamePanel.hidden; });
+  rejectBtn.addEventListener("click", () => { rejectPanel.hidden = !rejectPanel.hidden; });
   confirmReject.addEventListener("click", () => postDecision("reject", Array.from(blamedSet), noteInput.value.trim()));
-  rollbackBtn.addEventListener("click", () => postDecision("rollback", [], "requested rollback from inbox"));
+  rollbackBtn.addEventListener("click", () => postDecision("rollback", [], "requested rollback from outcome inbox"));
 
-  signoff.append(btnBar, blamePanel);
+  signoff.append(btnBar, rejectPanel);
   desk.append(signoff);
+
+  // 4. Default-Collapsed Engineering Details (<details>) — hidden under the hood!
+  const techFold = document.createElement("details");
+  techFold.className = "ar-tech-fold";
+  techFold.dataset.testid = "ar-tech-details";
+  const techSum = document.createElement("summary");
+  techSum.textContent = "查看底层技术细节：代码改动 Diff、门禁明细与运行编号 (" + plan.run_id + ") ▸";
+  techFold.append(techSum);
+
+  const techBody = el("div", "ar-tech-body");
+  const metaRow = el("div", "ar-row-gap");
+  metaRow.append(el("span", "ar-pill ar-mono", "run_id: " + plan.run_id), el("span", "ar-pill ar-mono", plan.tier));
+  if (proof?.delivery_branch) metaRow.append(el("span", "ar-pill plum ar-mono", "分支: " + proof.delivery_branch));
+  (plan.owned_paths || []).forEach((p) => metaRow.append(el("span", "ar-pill ar-mono", p)));
+  techBody.append(metaRow);
+
+  if (gates.length) {
+    const gateStrip = el("div", "ar-gate-strip");
+    gates.forEach((g) => {
+      const chip = el("div", "ar-gate-chip");
+      const gTop = el("div", "ar-row-between");
+      gTop.append(el("strong", "", g.name), el("span", g.passed ? "ar-pill sage" : "ar-pill rose", g.passed ? "通过" : "失败"));
+      chip.append(gTop, el("small", "", g.level + (g.duration_ms ? " · " + String(g.duration_ms) + "ms" : "")));
+      gateStrip.append(chip);
+    });
+    techBody.append(gateStrip);
+  }
+
+  if (assetIDs.length) {
+    const assetRow = el("div", "ar-row-gap");
+    assetRow.append(el("span", "ar-muted", "本次自动参考的手艺卡："));
+    assetIDs.forEach((id) => assetRow.append(el("span", "ar-pill", humanCardTitle(id, active))));
+    techBody.append(assetRow);
+  }
+
+  if (avail.has("changes.patch")) {
+    const diffHead = el("div", "ar-row-between");
+    diffHead.append(el("strong", "", "源码改动明细 (changes.patch)"));
+    const btns = el("div", "ar-row-gap");
+    const drawerBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "在抽屉放大 Diff ↗");
+    drawerBtn.type = "button";
+    drawerBtn.addEventListener("click", () => openDocDrawer("runs/dispatch/" + plan.run_id + "/changes.patch", "代码 Diff · " + plan.run_id, plan.title));
+    btns.append(drawerBtn);
+    if (avail.has("proof_bundle.json")) {
+      const proofBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "查看证据包 JSON");
+      proofBtn.type = "button";
+      proofBtn.addEventListener("click", () => openDocDrawer("runs/dispatch/" + plan.run_id + "/proof_bundle.json", "证据包 · " + plan.run_id, plan.title));
+      btns.append(proofBtn);
+    }
+    diffHead.append(btns);
+    techBody.append(diffHead);
+
+    ensureInlinePatchLoaded(plan.run_id, () => {
+      if (state.selectedRunID === plan.run_id && parseRouteHash().route === "inbox") {
+        renderInboxPage(container);
+      }
+    });
+    const cached = patchCache.get(plan.run_id);
+    if (cached?.content) {
+      techBody.append(renderDiffElement(cached.content));
+    } else if (cached?.error) {
+      techBody.append(el("p", "ar-muted", cached.error));
+    } else {
+      techBody.append(el("p", "ar-muted", "正在读取改动明细…"));
+    }
+  }
+
+  techFold.append(techBody);
+  desk.append(techFold);
 
   split.append(queuePanel, desk);
   container.replaceChildren(kpis, split);
@@ -804,36 +900,34 @@ function renderInboxPage(container: HTMLElement): void {
 function renderDispatchPage(container: HTMLElement): void {
   const wrap = el("div", "ar-dispatch-grid");
 
-  // Left: Mission Intake Form
   const formCard = el("section", "ar-card ar-stack");
-  formCard.append(el("h2", "", "+ 新建需求单 & 绑定资产"), el("p", "ar-muted", "提交后写入持久化队列并生成可直接丢给 agy.exe 或 ar-swe 的执行指令。"));
+  formCard.append(el("h2", "", "+ 提一个新需求或体验问题"), el("p", "ar-muted", "先定视觉风格和想复用的现成模块，再生成执行单交给 AI 去做。"));
 
   const titleInput = document.createElement("input");
   titleInput.className = "ar-input";
-  titleInput.placeholder = "一句话描述需求或 Bug（如：给工作台增加键盘快捷键）";
+  titleInput.placeholder = "你想做什么新功能，或者觉得哪里不好用？";
 
   const criteriaArea = document.createElement("textarea");
   criteriaArea.className = "ar-textarea";
-  criteriaArea.placeholder = "验收标准（1-2 句人话）：例如按 / 聚焦搜索、按 Esc 关闭抽屉、通过全部单测";
+  criteriaArea.placeholder = "做到什么程度你才满意？（1–2 句大白话，例如：点保存后立刻生效并给提示）";
 
   const targetInput = document.createElement("input");
   targetInput.className = "ar-input";
-  targetInput.placeholder = "主修改文件或目录（可选，如 internal/api/server.go）";
+  targetInput.placeholder = "主要涉及页面或文件（不懂可留空，由系统自动判断）";
 
   const stackSelect = document.createElement("select");
   stackSelect.className = "ar-select";
-  [["go", "Go 后端与底座"], ["typescript", "TypeScript 前端"], ["python", "Python 脚本"]].forEach(([v, lbl]) => {
+  [["go", "后端接口与数据"], ["typescript", "前端界面与交互"], ["python", "自动化与评测脚本"]].forEach(([v, lbl]) => {
     const opt = document.createElement("option");
     opt.value = v;
     opt.textContent = lbl;
     stackSelect.append(opt);
   });
 
-  // UI Preset Picker
   let selectedPreset = state.assets.ui_presets[0]?.id || "";
   const presetBox = el("div", "ar-stack");
   presetBox.style.gap = "6px";
-  presetBox.append(el("strong", "", "选择项目 UI 视觉风格"));
+  presetBox.append(el("strong", "", "1. 挑一套界面视觉风格"));
   const presetButtons: HTMLButtonElement[] = [];
   state.assets.ui_presets.forEach((p) => {
     const pid = p.id || "";
@@ -855,11 +949,10 @@ function renderDispatchPage(container: HTMLElement): void {
     presetBox.append(btn);
   });
 
-  // Business Modules Picker
   const selectedMods = new Set<string>();
   const modBox = el("div", "ar-stack");
   modBox.style.gap = "6px";
-  modBox.append(el("strong", "", "勾选可复用后端业务模块"));
+  modBox.append(el("strong", "", "2. 直接复用哪些现成业务模块"));
   const modChips = el("div", "ar-row-gap");
   state.assets.business_modules.forEach((m) => {
     const mid = m.module_id || m.id || "";
@@ -870,17 +963,17 @@ function renderDispatchPage(container: HTMLElement): void {
       if (cb.checked) selectedMods.add(mid);
       else selectedMods.delete(mid);
     });
-    lbl.append(cb, el("span", "", mid));
+    lbl.append(cb, el("span", "", m.title || m.domain || mid));
     modChips.append(lbl);
   });
   modBox.append(modChips);
 
-  const submitBtn = el("button", "ar-btn ar-btn-primary", "立项并生成领单指令");
+  const submitBtn = el("button", "ar-btn ar-btn-primary", "提交需求并生成执行单");
   submitBtn.type = "button";
   submitBtn.addEventListener("click", () => {
     const t = titleInput.value.trim();
     if (!t) {
-      showToast("请先填写需求标题", true);
+      showToast("请先写一句话描述你想做什么", true);
       return;
     }
     submitBtn.disabled = true;
@@ -903,16 +996,17 @@ function renderDispatchPage(container: HTMLElement): void {
       .then((res) => {
         state.lastMissionCreated = {
           run_id: res.record.run_id,
+          title: t,
           agy_command: res.mission?.agy_command || "",
           ar_swe_command: res.mission?.ar_swe_command || "",
         };
         state.selectedRunID = res.record.run_id;
-        showToast("已建立需求单 " + res.record.run_id);
+        showToast("已为你建立需求单");
         return reloadAll();
       })
       .catch((err: unknown) => {
         submitBtn.disabled = false;
-        showToast(err instanceof Error ? err.message : "派单失败", true);
+        showToast(err instanceof Error ? err.message : "提交失败", true);
       });
   });
 
@@ -921,27 +1015,26 @@ function renderDispatchPage(container: HTMLElement): void {
   if (state.lastMissionCreated) {
     const box = el("div", "ar-stack");
     box.style.gap = "8px";
-    box.append(el("strong", "", "最新生成指令 (" + state.lastMissionCreated.run_id + ")"));
+    box.append(el("strong", "", "已生成可执行指令：" + state.lastMissionCreated.title));
     box.append(el("div", "ar-cmd-box", state.lastMissionCreated.agy_command));
-    const cp1 = el("button", "ar-btn ar-btn-sm", "复制 agy 领单命令");
-    cp1.type = "button";
-    cp1.addEventListener("click", () => copyText(state.lastMissionCreated?.agy_command || "", "agy 命令"));
-    const cp2 = el("button", "ar-btn ar-btn-sm", "复制 ar-swe 隔离命令");
-    cp2.type = "button";
-    cp2.addEventListener("click", () => copyText(state.lastMissionCreated?.ar_swe_command || "", "ar-swe 命令"));
     const row = el("div", "ar-row-gap");
+    const cp1 = el("button", "ar-btn ar-btn-sm", "复制给 Antigravity 执行");
+    cp1.type = "button";
+    cp1.addEventListener("click", () => copyText(state.lastMissionCreated?.agy_command || "", "执行指令"));
+    const cp2 = el("button", "ar-btn ar-btn-sm", "复制命令行隔离执行");
+    cp2.type = "button";
+    cp2.addEventListener("click", () => copyText(state.lastMissionCreated?.ar_swe_command || "", "隔离命令行"));
     row.append(cp1, cp2);
     box.append(row);
     formCard.append(box);
   }
 
-  // Right: 4-Column Kanban
   const decMap = decisionMapByRun();
-  const cols: Array<{ key: string; title: string; items: DispatchRecord[] }> = [
-    { key: "intake", title: "待启动 / 已立项", items: [] },
-    { key: "running", title: "后台施工中", items: [] },
-    { key: "review", title: "待我验收", items: [] },
-    { key: "done", title: "已终审 / 拦截", items: [] },
+  const cols: Array<{ title: string; items: DispatchRecord[] }> = [
+    { title: "刚提的需求", items: [] },
+    { title: "AI 施工中", items: [] },
+    { title: "做完了等你验", items: [] },
+    { title: "已采用或打回", items: [] },
   ];
   state.dispatches.forEach((rec) => {
     const dec = decMap.has(rec.plan.run_id);
@@ -959,19 +1052,15 @@ function renderDispatchPage(container: HTMLElement): void {
     head.append(el("span", "", c.title), el("span", "ar-pill", String(c.items.length)));
     colEl.append(head);
     if (!c.items.length) {
-      colEl.append(el("p", "ar-muted", "空"));
+      colEl.append(el("p", "ar-muted", "暂无"));
     } else {
       c.items.forEach((rec) => {
         const card = el("button", "ar-kanban-card");
         card.type = "button";
-        const b = stageBadge(rec, decMap);
-        card.append(
-          el("div", "ar-row-between", ),
-          el("strong", "", rec.plan.title || rec.plan.run_id),
-          el("span", "ar-mono ar-muted", rec.plan.run_id)
-        );
-        const topRow = card.firstElementChild as HTMLElement;
-        topRow.append(el("span", b.cls, b.text), el("span", "ar-pill", rec.plan.tier));
+        const b = plainStageBadge(rec, decMap);
+        const topRow = el("div", "ar-row-between");
+        topRow.append(el("span", b.cls, b.text), el("span", "ar-muted", rec.plan.updated_at ? date(rec.plan.updated_at) : ""));
+        card.append(topRow, el("strong", "", rec.proof?.problem_solved || rec.plan.title));
         card.addEventListener("click", () => {
           state.selectedRunID = rec.plan.run_id;
           location.hash = "#/inbox?run=" + encodeURIComponent(rec.plan.run_id);
@@ -991,61 +1080,67 @@ function renderEvolutionPage(container: HTMLElement): void {
   hero.style.marginBottom = "18px";
   const hCopy = el("div");
   hCopy.append(
-    el("h2", "", "快/慢双环自进化真实运转面板"),
-    el("p", "ar-muted", "快环在每次拍板/打回后在线调整资产召回权重；慢环调用 reflect_gepa_sim.py 与 evolve_recipe.py 从真实运行轨迹提炼经验与新配方。")
+    el("h2", "", "系统越来越懂你的真实成长账单"),
+    el("p", "ar-muted", "你每一次点「满意」或「体验不行」，后台都会自动记住哪些做法好用、哪些做法坑人，并从历史成功经验里提炼更好用的交付流程。")
   );
-  const runBtn = el("button", "ar-btn ar-btn-primary", "▶ 立即运行一轮完整自进化");
+  const runBtn = el("button", "ar-btn ar-btn-primary", "▶ 立即复盘并进化一次");
   runBtn.type = "button";
   runBtn.addEventListener("click", () => {
     runBtn.disabled = true;
-    runBtn.textContent = "正在执行反思与配方演化…";
+    runBtn.textContent = "正在复盘历史记录…";
     void fetchJSON<{ ok: boolean; cycle: EvolutionCycleResult }>("/api/v1/evolve", { method: "POST" })
       .then((res) => {
-        showToast("自进化完成：分析 " + String(res.cycle.runs_analyzed) + " 条轨迹，生成 " + String(res.cycle.evolved_candidates) + " 个候选配方");
+        showToast("复盘完成：总结了 " + String(res.cycle.runs_analyzed) + " 次任务，产出了 " + String(res.cycle.evolved_candidates) + " 套优化方案");
         return reloadAll();
       })
       .catch((err: unknown) => {
         runBtn.disabled = false;
-        runBtn.textContent = "▶ 立即运行一轮完整自进化";
-        showToast(err instanceof Error ? err.message : "运行失败", true);
+        runBtn.textContent = "▶ 立即复盘并进化一次";
+        showToast(err instanceof Error ? err.message : "复盘失败", true);
       });
   });
   hero.append(hCopy, runBtn);
 
   const loops = el("div", "ar-loop-grid");
-  // Fast loop card
+  // Fast loop card (100% plain human language!)
   const fastCard = el("section", "ar-card ar-stack");
-  fastCard.append(el("span", "ar-kicker", "FAST LOOP · ONLINE TELEMETRY & BLAME SUPPRESSION"), el("h3", "", "快环：资产权重在线更新与坑卡抑制"));
-  if (state.fastLoop) {
-    const cnt = state.fastLoop.counts || {};
-    fastCard.append(el("p", "", "全库手艺卡：" + String(state.fastLoop.total_cards) + " 张 · 健康保留 " + String(cnt["keep"] || 0) + " · 被标坑/降权 " + String(cnt["demote_stale"] || 0)));
-    const suppressed = state.fastLoop.blamed_card_ids || [];
-    if (suppressed.length) {
-      const sRow = el("div", "ar-row-gap");
-      sRow.append(el("span", "ar-muted", "已被下轮召回实时屏蔽的坑卡："));
-      suppressed.forEach((id) => sRow.append(el("span", "ar-pill rose ar-mono", id)));
-      fastCard.append(sRow);
-    } else {
-      fastCard.append(el("p", "ar-muted", "当前无被人工标记误导的卡片；在收件箱打回时勾选坑卡即可实时屏蔽。"));
-    }
-    const catBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "查看实时目录 catalog_live.json");
-    catBtn.type = "button";
-    catBtn.style.alignSelf = "flex-start";
-    catBtn.addEventListener("click", () => openDocDrawer("runs/catalog_live.json", "实时资产健康目录", "包含点击命中与坑卡标记"));
-    fastCard.append(catBtn);
+  fastCard.append(el("span", "ar-kicker", "即时记忆 · 避坑学习"), el("h3", "", "系统记住了你否决的做法"));
+  const suppressed = state.fastLoop?.blamed_card_ids || [];
+  if (suppressed.length) {
+    fastCard.append(el("p", "", "以下经验因在你上次验收时产生了误导，已被系统自动标记屏蔽——下次遇到同类需求会自动绕开："));
+    const sRow = el("div", "ar-stack");
+    sRow.style.gap = "6px";
+    suppressed.forEach((id) => {
+      const box = el("div", "ar-pill rose");
+      box.style.whiteSpace = "normal";
+      box.textContent = "已自动绕开：" + humanCardTitle(id);
+      sRow.append(box);
+    });
+    fastCard.append(sRow);
   } else {
-    fastCard.append(el("p", "ar-muted", "尚未触发快环刷新；在收件箱拍板或点击右上角立即运行自进化即可生成。"));
+    fastCard.append(el("p", "ar-muted", "目前全库共积累 " + String(state.assets.vault_cards?.length || state.fastLoop?.total_cards || 0) + " 条工程避坑与手艺经验；你打回问题后，这里会立刻列出已学会绕开的坑点。"));
   }
 
-  // Slow loop card
+  // Slow loop card (plain summary upfront, decimals tucked inside <details>!)
   const slowCard = el("section", "ar-card ar-stack");
-  slowCard.append(el("span", "ar-kicker", "SLOW LOOP · REFLECTION & RECIPE EVOLUTION"), el("h3", "", "慢环：轨迹反思提炼与配方演化"));
+  slowCard.append(el("span", "ar-kicker", "定期复盘 · 流程提炼"), el("h3", "", "最近一次自动复盘收获"));
   const latestCycle = state.cycles.length ? state.cycles[state.cycles.length - 1] : null;
   if (latestCycle) {
     slowCard.append(
-      el("p", "", "最新周期：" + latestCycle.cycle_id + "（" + date(latestCycle.recorded_at) + "）"),
-      el("p", "", "分析真实轨迹 " + String(latestCycle.runs_analyzed) + " 条 · 新生 OKS 草稿 " + String(latestCycle.drafts_emitted) + " 张 · 候选配方 " + String(latestCycle.evolved_candidates) + " 个"),
-      el("p", "ar-mono", "基线适应度 " + latestCycle.base_fitness.toFixed(4) + " → 最佳候选 " + (latestCycle.best_candidate_id || "-") + " (" + latestCycle.best_fitness.toFixed(4) + ")")
+      el("p", "", "已自动复盘 " + String(latestCycle.runs_analyzed) + " 次真实任务的执行记录，提炼出 " + String(latestCycle.evolved_candidates) + " 个候选工作流改进版本，正等待下一轮真实任务实测胜出。"),
+      el("p", "ar-muted", "最近复盘时间：" + date(latestCycle.recorded_at) + (latestCycle.drafts_emitted > 0 ? " · 同时产出 " + String(latestCycle.drafts_emitted) + " 条新规则草稿" : ""))
+    );
+
+    const techFold = document.createElement("details");
+    techFold.className = "ar-tech-fold";
+    techFold.dataset.testid = "ar-evo-tech-details";
+    const techSum = document.createElement("summary");
+    techSum.textContent = "查看演化引擎底层报告与适应度数据 ▸";
+    techFold.append(techSum);
+
+    const techBody = el("div", "ar-tech-body");
+    techBody.append(
+      el("p", "ar-mono ar-muted", "周期: " + latestCycle.cycle_id + " · 基线先验分 " + latestCycle.base_fitness.toFixed(4) + " → 候选 " + (latestCycle.best_candidate_id || "-") + " (" + latestCycle.best_fitness.toFixed(4) + ")")
     );
     const btnRow = el("div", "ar-row-gap");
     const refBtn = el("button", "ar-btn ar-btn-sm", "查看反思报告 reflection.json");
@@ -1055,33 +1150,41 @@ function renderEvolutionPage(container: HTMLElement): void {
     evoBtn.type = "button";
     evoBtn.addEventListener("click", () => openDocDrawer("runs/" + latestCycle.evolve_summary_rel_path, "配方演化统计", latestCycle.cycle_id));
     btnRow.append(refBtn, evoBtn);
-    slowCard.append(btnRow);
+    if (state.fastLoop) {
+      const catBtn = el("button", "ar-btn ar-btn-sm", "查看实时目录 catalog_live.json");
+      catBtn.type = "button";
+      catBtn.addEventListener("click", () => openDocDrawer("runs/catalog_live.json", "实时资产健康目录", "包含点击命中与坑卡标记"));
+      btnRow.append(catBtn);
+    }
+    techBody.append(btnRow);
+    techFold.append(techBody);
+    slowCard.append(techFold);
   } else {
-    slowCard.append(el("p", "ar-muted", "尚未运行慢环演化；点击右侧按钮即可基于真实运行目录执行一轮。"));
+    slowCard.append(el("p", "ar-muted", "点击右上角「立即复盘并进化一次」，系统会自动分析历史成败并提炼改进方案。"));
   }
   loops.append(fastCard, slowCard);
 
-  // Timeline
+  // Plain-Chinese timeline
   const tlCard = el("section", "ar-card ar-stack");
-  tlCard.append(el("h3", "", "真实任务运行与演进台账 (" + String(state.evolution.length) + ")"));
+  tlCard.append(el("h3", "", "历史交付与经验积累记录 (" + String(state.evolution.length) + ")"));
   if (!state.evolution.length) {
-    tlCard.append(el("p", "ar-muted", "暂无真实运行记录。"));
+    tlCard.append(el("p", "ar-muted", "暂无历史记录。"));
   } else {
     const ol = el("ol", "ar-timeline");
     [...state.evolution].reverse().forEach((ev) => {
       const li = el("li", "ar-timeline-item");
       const top = el("div", "ar-row-between");
       const left = el("div", "ar-row-gap");
+      const ok = ev.status === "delivered" && ev.gates_passed === ev.gates_total;
       left.append(
-        el("span", ev.status === "delivered" ? "ar-pill sage" : "ar-pill rose", ev.status === "delivered" ? "通过交付" : "门禁拦截"),
-        el("strong", "", ev.title || ev.run_id),
-        el("span", "ar-pill", "门禁 " + String(ev.gates_passed) + "/" + String(ev.gates_total))
+        el("span", ok ? "ar-pill sage" : "ar-pill rose", ok ? "上线体检全过" : "风险拦截"),
+        el("strong", "", ev.title || ev.run_id)
       );
-      top.append(left, el("span", "ar-mono ar-muted", ev.run_id + " · " + date(ev.recorded_at)));
+      top.append(left, el("span", "ar-muted", date(ev.recorded_at)));
       li.append(top);
       const assetLine = el("div", "ar-row-gap");
-      assetLine.append(el("span", "ar-muted", "注入卡片："));
-      (ev.injected_asset_ids || []).forEach((id) => assetLine.append(el("span", "ar-pill ar-mono", id)));
+      assetLine.append(el("span", "ar-muted", "本次参考的手艺经验："));
+      (ev.injected_asset_ids || []).forEach((id) => assetLine.append(el("span", "ar-pill", humanCardTitle(id))));
       li.append(assetLine);
       ol.append(li);
     });
@@ -1092,13 +1195,14 @@ function renderEvolutionPage(container: HTMLElement): void {
 }
 
 function renderVaultPage(container: HTMLElement): void {
+  const vaultCards = state.assets.vault_cards || [];
   const bar = el("div", "ar-card ar-row-between");
   bar.style.marginBottom = "16px";
   const tabs = el("div", "ar-tabs");
   const tabDefs: Array<[VaultTab, string]> = [
-    ["ui", "UI 视觉定调 (" + String(state.assets.ui_presets.length) + ")"],
-    ["modules", "后端业务模块包 (" + String(state.assets.business_modules.length) + ")"],
-    ["oks", "OKS 经验卡审批 (" + String(state.drafts.total_drafts) + " 草稿 / " + String(state.wiki.total_cards) + " 活跃)"],
+    ["ui", "视觉风格模板 (" + String(state.assets.ui_presets.length) + ")"],
+    ["modules", "现成业务模块 (" + String(state.assets.business_modules.length) + ")"],
+    ["oks", "避坑手艺卡与审批 (" + String(vaultCards.length) + " 卡 · " + String(state.drafts.total_drafts) + " 待审)"],
   ];
   tabDefs.forEach(([k, lbl]) => {
     const btn = el("button", "ar-tab-btn" + (state.vaultTab === k ? " active" : ""), lbl);
@@ -1115,7 +1219,7 @@ function renderVaultPage(container: HTMLElement): void {
   filterInput.className = "ar-input";
   filterInput.style.maxWidth = "260px";
   filterInput.value = state.vaultFilter;
-  filterInput.placeholder = "过滤当前库中的卡片或模块…";
+  filterInput.placeholder = "搜索模板、业务模块或避坑经验…";
   filterInput.addEventListener("input", () => {
     state.vaultFilter = filterInput.value.trim().toLowerCase();
     renderVaultPage(container);
@@ -1131,7 +1235,7 @@ function renderVaultPage(container: HTMLElement): void {
       .filter((p) => !q || JSON.stringify(p).toLowerCase().includes(q))
       .forEach((p) => {
         const card = el("article", "ar-card ar-stack");
-        card.append(el("span", "ar-kicker", p.archetype || "UI PRESET"), el("h3", "", p.title || p.id || ""));
+        card.append(el("span", "ar-kicker", p.archetype || "UI 风格"), el("h3", "", p.title || p.id || ""));
         const dots = el("div", "ar-swatch-dots");
         (p.preview_swatches || []).filter(isSafeColor).forEach((hex) => {
           const d = el("span", "ar-swatch-dot");
@@ -1148,7 +1252,7 @@ function renderVaultPage(container: HTMLElement): void {
         (p.design_systems || []).forEach((ds) => {
           const u = safeUrl(ds.url);
           if (!u) return;
-          const a = el("a", "ar-btn ar-btn-ghost ar-btn-sm", ds.name || "参考");
+          const a = el("a", "ar-btn ar-btn-ghost ar-btn-sm", ds.name || "参考设计系统");
           a.href = u;
           a.target = "_blank";
           a.rel = "noopener noreferrer";
@@ -1166,7 +1270,7 @@ function renderVaultPage(container: HTMLElement): void {
         const mid = m.module_id || m.id || "module";
         const card = el("article", "ar-card ar-stack");
         const top = el("div", "ar-row-between");
-        top.append(el("strong", "ar-mono", mid), el("span", m.sqlite_ok === false ? "ar-pill rose" : "ar-pill sage", m.sqlite_wal ? "SQLite WAL 就绪" : "Schema 就绪"));
+        top.append(el("strong", "ar-mono", mid), el("span", m.sqlite_ok === false ? "ar-pill rose" : "ar-pill sage", "建表与规范已验"));
         card.append(top, el("h3", "", m.title || m.domain || mid));
         if (m.description) card.append(el("p", "ar-muted", m.description));
         if (m.owned_tables?.length) {
@@ -1190,17 +1294,46 @@ function renderVaultPage(container: HTMLElement): void {
       });
     body.replaceChildren(grid);
   } else {
+    const stack = el("div", "ar-stack");
+    if (vaultCards.length) {
+      const craftSec = el("section", "ar-card ar-stack");
+      craftSec.append(
+        el("h3", "", "软件工程手艺与避坑资产卡 (" + String(vaultCards.length) + " 张)"),
+        el("p", "ar-muted", "覆盖 UI 体验、后端架构、全栈闭环、评测回归与高频反模式；AI 施工时按需精确注入，点击任意卡片即可阅读完整正反例。")
+      );
+      const grid = el("div", "ar-vault-grid");
+      vaultCards
+        .filter((c) => !q || JSON.stringify(c).toLowerCase().includes(q))
+        .forEach((c) => {
+          const card = el("article", "ar-timeline-item");
+          const top = el("div", "ar-row-between");
+          const typePill = c.asset_type === "anti-pattern" ? "ar-pill rose" : (c.asset_type === "ui-craft" ? "ar-pill plum" : "ar-pill sage");
+          top.append(el("span", typePill, c.asset_type), el("span", "ar-muted", c.vertical));
+          card.append(top, el("strong", "", c.title));
+          const readBtn = el("button", "ar-btn ar-btn-sm ar-btn-ghost", "阅读正反例详情");
+          readBtn.type = "button";
+          readBtn.style.alignSelf = "flex-start";
+          readBtn.addEventListener("click", () => {
+            if (c.path) openDocDrawer(c.path, c.title, c.vertical + " · " + c.asset_type);
+          });
+          card.append(readBtn);
+          grid.append(card);
+        });
+      craftSec.append(grid);
+      stack.append(craftSec);
+    }
+
     const cols = el("div", "ar-loop-grid");
     const dCard = el("section", "ar-card ar-stack");
-    dCard.append(el("h3", "", "待审经验草稿 (drafts/ · " + String(state.drafts.total_drafts) + ")"));
+    dCard.append(el("h3", "", "待确认纳入的经验草稿 (" + String(state.drafts.total_drafts) + ")"));
     state.drafts.drafts
       .filter((d) => !q || d.candidate_id.toLowerCase().includes(q))
       .forEach((d) => {
         const row = el("div", "ar-timeline-item");
         const top = el("div", "ar-row-between");
-        top.append(el("strong", "ar-mono", d.candidate_id), el("span", d.promotable ? "ar-pill sage" : "ar-pill sand", d.promotable ? "可晋升" : "证据不足"));
-        row.append(top, el("small", "ar-muted", "证据数 " + String(d.evidence_count) + (d.blockers?.length ? " · " + d.blockers.join("; ") : "")));
-        const pBtn = el("button", "ar-btn ar-btn-sm ar-btn-primary", "签字晋升至 wiki/");
+        top.append(el("strong", "", humanCardTitle(d.candidate_id)), el("span", d.promotable ? "ar-pill sage" : "ar-pill sand", d.promotable ? "已达标可启用" : "待积累更多证据"));
+        row.append(top, el("small", "ar-muted", "实测证据 " + String(d.evidence_count) + " 条" + (d.blockers?.length ? " · " + d.blockers.join("; ") : "")));
+        const pBtn = el("button", "ar-btn ar-btn-sm ar-btn-primary", "确认启用这条经验");
         pBtn.type = "button";
         pBtn.disabled = !d.promotable;
         pBtn.addEventListener("click", () => {
@@ -1211,12 +1344,12 @@ function renderVaultPage(container: HTMLElement): void {
             body: JSON.stringify({ candidate_id: d.candidate_id, signoff: state.reviewer || "feng" }),
           })
             .then((out) => {
-              showToast("已晋升：" + out.wiki_path);
+              showToast("已正式启用经验：" + out.wiki_path);
               return reloadAll();
             })
             .catch((err: unknown) => {
               pBtn.disabled = false;
-              showToast(err instanceof Error ? err.message : "晋升失败", true);
+              showToast(err instanceof Error ? err.message : "启用失败", true);
             });
         });
         row.append(pBtn);
@@ -1224,23 +1357,23 @@ function renderVaultPage(container: HTMLElement): void {
       });
 
     const wCard = el("section", "ar-card ar-stack");
-    wCard.append(el("h3", "", "线上活跃规则卡 (wiki/ · " + String(state.wiki.total_cards) + ")"));
+    wCard.append(el("h3", "", "已启用的长期原则 (" + String(state.wiki.total_cards) + ")"));
     state.wiki.cards
       .filter((c) => !q || JSON.stringify(c).toLowerCase().includes(q))
       .forEach((c) => {
         const row = el("div", "ar-timeline-item");
-        row.append(el("strong", "ar-mono", c.candidate_id), el("p", "", c.proposed_anti_pattern), el("small", "ar-muted", c.failure_pattern));
-        const depBtn = el("button", "ar-btn ar-btn-sm", "减法归档");
+        row.append(el("strong", "", c.proposed_anti_pattern), el("small", "ar-muted", c.failure_pattern));
+        const depBtn = el("button", "ar-btn ar-btn-sm", "停用并归档");
         depBtn.type = "button";
         depBtn.addEventListener("click", () => {
           depBtn.disabled = true;
           void fetchJSON<{ deprecated_path: string }>("/api/v1/oks/deprecate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ candidate_id: c.candidate_id, reason: "retired in workbench vault", signoff: state.reviewer || "feng" }),
+            body: JSON.stringify({ candidate_id: c.candidate_id, reason: "retired in outcome workbench", signoff: state.reviewer || "feng" }),
           })
             .then(() => {
-              showToast("已归档 " + c.candidate_id);
+              showToast("已停用并归档 " + c.candidate_id);
               return reloadAll();
             })
             .catch((err: unknown) => {
@@ -1253,7 +1386,8 @@ function renderVaultPage(container: HTMLElement): void {
       });
 
     cols.append(dCard, wCard);
-    body.replaceChildren(cols);
+    stack.append(cols);
+    body.replaceChildren(stack);
   }
 
   container.replaceChildren(bar, body);
@@ -1274,10 +1408,10 @@ function renderActiveRoute(): void {
   });
 
   const meta: Record<WorkbenchRoute, { title: string; sub: string }> = {
-    inbox: { title: "注意力收件箱", sub: "左队列按阻塞/待验收置顶 · 右侧一屏对齐意图、内嵌 Diff 与拍板触发快环" },
-    dispatch: { title: "需求派单与流水线", sub: "绑定 UI 视觉风格与后端模块，一键生成 agy / ar-swe 隔离执行单" },
-    evolution: { title: "自进化实证台", sub: "真实追踪快环卡权刷新与慢环 reflect_gepa_sim / evolve_recipe 演化效果" },
-    vault: { title: "资产与模块金库", sub: "浏览 UI 定调、建表 SQL 与蓝图、以及 OKS 经验卡签字晋升或淘汰" },
+    inbox: { title: "成果与体验验收", sub: "只看做完了什么、前后截图对比与体验好坏 · 底层代码与门禁默认折叠" },
+    dispatch: { title: "提需求与定风格", sub: "选界面风格与现成业务模块，生成可执行任务单" },
+    evolution: { title: "系统成长账单", sub: "人话追踪系统记住了什么偏好、绕开了哪些坑、新总结了什么改进" },
+    vault: { title: "资产与积木库", sub: "视觉风格模板、现成业务模块（带建表 SQL）与工程避坑经验" },
   };
   $("ar-page-title").textContent = meta[route].title;
   $("ar-page-subtitle").textContent = meta[route].sub;
@@ -1309,7 +1443,7 @@ async function reloadAll(): Promise<void> {
       fetchSafe<{ entries: EvolutionEntry[] }>("/api/v1/evolution", { entries: [] }),
       fetchSafe<{ cycles: EvolutionCycleResult[]; fast_loop: FastLoopResult | null }>("/api/v1/evolution/cycles", { cycles: [], fast_loop: null }),
       fetchSafe<BudgetInfo | null>("/api/v1/budget", null),
-      fetchSafe<AssetsCatalogResponse>("/api/v1/assets", { ready: false, ui_presets: [], business_modules: [], enforcers: [] }),
+      fetchSafe<AssetsCatalogResponse>("/api/v1/assets", { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_cards: [] }),
       fetchSafe<ProbesResponse>("/api/v1/probes", { ready_count: 0, total_count: 0, probes: [] }),
       fetchSafe<{ total_drafts: number; promotable_count: number; drafts: DraftAuditItem[] }>("/api/v1/oks/drafts", { total_drafts: 0, promotable_count: 0, drafts: [] }),
       fetchSafe<{ oks_snapshot_ref: string; total_cards: number; cards: OKSCandidate[] }>("/api/v1/oks/wiki", { oks_snapshot_ref: "", total_cards: 0, cards: [] }),
@@ -1333,7 +1467,7 @@ async function reloadAll(): Promise<void> {
     $("ar-page-state").hidden = false;
     $("page-content").hidden = true;
     $("ar-state-title").textContent = "未能连接工作台后端";
-    $("ar-state-message").textContent = err instanceof Error ? err.message : "请确认 ar serve 正在运行";
+    $("ar-state-message").textContent = err instanceof Error ? err.message : "请确认服务正在运行";
     $("ar-retry-btn").hidden = false;
   }
 }

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:business-module:05-search-knowledge-and-vector-rag:v0.1",
+  "title": "Scoped FTS5 Knowledge Retrieval & Online Feedback Contract",
+  "type": "object",
+  "properties": {
+    "recall_request": {
+      "type": "object",
+      "required": ["query", "top_k", "refusal_floor", "budget_chars"],
+      "properties": {
+        "query": { "type": "string", "minLength": 1 },
+        "stack": { "type": "string" },
+        "verticals": { "type": "array", "items": { "type": "string" } },
+        "top_k": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "refusal_floor": { "type": "number", "minimum": 0.1 },
+        "budget_chars": { "type": "integer", "minimum": 200, "maximum": 12000 }
+      },
+      "additionalProperties": false
+    },
+    "feedback_event": {
+      "type": "object",
+      "required": ["run_id", "decision", "recorded_at"],
+      "properties": {
+        "run_id": { "type": "string", "minLength": 1 },
+        "decision": { "type": "string", "enum": ["approve", "reject", "rollback"] },
+        "blamed_doc_ids": { "type": "array", "items": { "type": "string" } },
+        "approved_doc_ids": { "type": "array", "items": { "type": "string" } },
+        "recorded_at": { "type": "string", "format": "date-time" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "05-search-knowledge-and-vector-rag",
+  "domain": "Scoped FTS5 Knowledge Retrieval, Evo-Memory/ReMem Pruning & Online Feedback Weighting",
+  "owner": "knowledge-evolution-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "kb.Retriever.RecallScoped",
+    "kb.MemoryRefiner.PruneAndReconcile",
+    "kb.FeedbackLedger.RecordOutcome",
+    "kb.Audit.DetectMissingCodeAnchors"
+  ],
+  "owned_tables": [
+    "kb_documents",
+    "kb_chunks",
+    "kb_retrieval_logs",
+    "kb_feedback_weights"
+  ],
+  "published_events": [
+    "knowledge.cards.recalled.v1",
+    "knowledge.card.suppressed.v1",
+    "knowledge.memory.refined.v1"
+  ],
+  "subscribed_events": [
+    "workflow.approval.decided.v1",
+    "workflow.run.completed.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "DeepMind Evo-Memory",
+      "url": "https://arxiv.org/abs/2511.20857",
+      "focus": "Think -> Act -> Memory Refine procedural memory distillation and pruning"
+    },
+    {
+      "name": "SQLite FTS5",
+      "url": "https://www.sqlite.org/fts5.html",
+      "focus": "Zero-dependency local full-text BM25 retrieval with prefix/column scoping"
+    },
+    {
+      "name": "Meilisearch",
+      "url": "https://github.com/meilisearch/meilisearch",
+      "focus": "Typo-tolerant ranking rules and fast facet filtering ergonomics"
+    }
+  ],
+  "code_anchors": [
+    "scripts/swe_vault.py",
+    "internal/oks/oks.go",
+    "internal/api/server.go"
+  ]
+}

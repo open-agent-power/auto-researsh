@@ -1,0 +1,22 @@
+{
+  "preset_id": "04-outcome-studio-preview",
+  "registry_standard": "https://ui.shadcn.com/docs/registry",
+  "design_systems": [
+    {
+      "name": "Lovable Outcome Studio",
+      "url": "https://lovable.dev/",
+      "what_to_borrow": "Default live product outcome & visual compare surface before exposing raw source or build logs."
+    },
+    {
+      "name": "Linear Reviews",
+      "url": "https://linear.app/",
+      "what_to_borrow": "Calm inbox triage pairing original human intent directly with verifiable outcome status."
+    },
+    {
+      "name": "Apple Human Interface Guidelines",
+      "url": "https://developer.apple.com/design/human-interface-guidelines/",
+      "what_to_borrow": "Light studio surfaces with progressive disclosure for technical inspector drawers."
+    }
+  ],
+  "mobbin_links": []
+}

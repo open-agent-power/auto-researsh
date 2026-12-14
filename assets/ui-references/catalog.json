@@ -51,6 +51,22 @@
       "owner": "ui-craft-team",
       "ttl_days": 90,
       "updated": "2026-12-14"
+    },
+    {
+      "id": "04-outcome-studio-preview",
+      "path": "assets/ui-references/04-outcome-studio-preview",
+      "title": "Outcome Studio & Before/After Review",
+      "archetype": "Outcome-first visual delivery & progressive-disclosure approval",
+      "preview_swatches": [
+        "#F6F7F9",
+        "#FFFFFF",
+        "#047857",
+        "#B45309",
+        "#6D28D9"
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14"
     }
   ]
 }

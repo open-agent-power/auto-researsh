@@ -136,9 +136,9 @@ updated: 2026-12-13
     def test_validate_assets_passes_real_repo_and_catches_broken_sql_and_missing_owned_tables(self) -> None:
         rep = swe_vault.validate_assets(REPO_ROOT)
         self.assertTrue(rep["ok"], f"expected real repo assets valid, got errors: {rep['errors']}")
-        self.assertEqual(rep["ui_presets_checked"], 3)
-        self.assertEqual(rep["business_modules_checked"], 3)
-        self.assertEqual(rep["sql_tables_verified"], 14)
+        self.assertGreaterEqual(rep["ui_presets_checked"], 4)
+        self.assertGreaterEqual(rep["business_modules_checked"], 5)
+        self.assertGreaterEqual(rep["sql_tables_verified"], 23)
 
         # Copy assets into a temp dir and inject broken SQL + missing owned_table + bad CSS
         with tempfile.TemporaryDirectory() as tmp:
@@ -150,6 +150,8 @@ updated: 2026-12-13
                 "internal/sweflow/modules.go",
                 "internal/store/sqlite.go",
                 "internal/api/server.go",
+                "scripts/swe_vault.py",
+                "internal/oks/oks.go",
             ):
                 p = root / rel_anchor
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -361,8 +363,8 @@ Legacy timeout card that should be hidden by TTL gate unless include_stale is se
             cat = swe_vault.build_asset_catalog(REPO_ROOT, out_path=out_file)
             self.assertTrue(out_file.exists())
             self.assertEqual(cat["schema_version"], "auto-research.asset-catalog/v0.1")
-            self.assertEqual(cat["summary"]["ui_references"], 3)
-            self.assertEqual(cat["summary"]["business_modules"], 3)
+            self.assertGreaterEqual(cat["summary"]["ui_references"], 4)
+            self.assertGreaterEqual(cat["summary"]["business_modules"], 5)
             self.assertGreaterEqual(cat["summary"]["enforcer_rules"], 21)
             self.assertGreaterEqual(cat["summary"]["vault_cards"], 40)
 

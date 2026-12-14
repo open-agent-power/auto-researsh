@@ -1,0 +1,18 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "05-search-knowledge-and-vector-rag",
+  "cases": [
+    {
+      "case_id": "KB-01",
+      "scenario": "Irrelevant out-of-domain query is submitted to RecallScoped with refusal_floor=0.8.",
+      "expected_status_or_invariant": "Returns 0 documents and logs refusal gate hit in kb_retrieval_logs without falling back to random top-K.",
+      "must_fail_without_guard": "Unconstrained top-K fills agent prompt with distracting noise and increases regression rate."
+    },
+    {
+      "case_id": "KB-02",
+      "scenario": "A card is marked in kb_feedback_weights with suppressed=1 after human reject.",
+      "expected_status_or_invariant": "Subsequent RecallScoped calls exclude that card unless include_stale=true is explicitly passed.",
+      "must_fail_without_guard": "Agent repeats the same flawed pattern rejected in the previous run."
+    }
+  ]
+}

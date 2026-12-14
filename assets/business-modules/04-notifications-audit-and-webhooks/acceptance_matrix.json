@@ -1,0 +1,24 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "04-notifications-audit-and-webhooks",
+  "cases": [
+    {
+      "case_id": "NOTIF-01",
+      "scenario": "Caller registers a plain http:// or metadata 169.254.169.254 webhook endpoint.",
+      "expected_status_or_invariant": "Endpoint registration fails validation with HTTP 400 and SSRF policy reason; no record is written to webhook_endpoints.",
+      "must_fail_without_guard": "Workers follow redirects or post sensitive event payloads to internal cloud metadata services."
+    },
+    {
+      "case_id": "NOTIF-02",
+      "scenario": "Same idempotency_key is submitted twice concurrently for workflow.run.completed.v1.",
+      "expected_status_or_invariant": "UNIQUE(tenant_id, idempotency_key) guarantees at most one outbox row and one external delivery.",
+      "must_fail_without_guard": "Duplicate alerts spam Feishu/Slack channels when retries overlap."
+    },
+    {
+      "case_id": "NOTIF-03",
+      "scenario": "Webhook receiver fails 5 consecutive attempts with HTTP 503.",
+      "expected_status_or_invariant": "Outbox status transitions to dead_letter without blocking healthy tenant queues.",
+      "must_fail_without_guard": "Head-of-line blocking stalls all notifications behind one broken consumer."
+    }
+  ]
+}

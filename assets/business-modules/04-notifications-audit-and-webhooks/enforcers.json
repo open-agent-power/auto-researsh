@@ -1,0 +1,17 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "04-notifications-audit-and-webhooks",
+  "rules": [
+    {
+      "rule_id": "bm-notif-no-insecure-skip-verify",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "InsecureSkipVerify\\s*:\\s*true",
+      "message": "TLS InsecureSkipVerify: true disables certificate verification on outbound HTTP/Webhook clients.",
+      "fix_hint": "Verify HTTPS certificates strictly and validate resolved IPs against private/link-local SSRF ranges."
+    }
+  ]
+}

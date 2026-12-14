@@ -1,0 +1,38 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "typescript",
+      "ui",
+      "product",
+      "agent-ux"
+    ],
+    "code_anchors": [
+      "frontend/src/workbench.ts",
+      "internal/api/server.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-web",
+    "when_not_to_use": "明确标明仅供内部 CI 调试使用的命令行输出或管理员排障日志页"
+  },
+  "candidate_id": "vault-antipattern-09-engine-hood-leakage-and-metric-theater",
+  "draft_path": "drafts/vault-antipattern-09-engine-hood-leakage-and-metric-theater.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/09-engine-hood-leakage-and-metric-theater.md@21cda65"
+  ],
+  "failure_pattern": "反模式 · 把发动机舱内部编号、适配分小数与自测噪音裸露给终端用户（来源：vault/anti-patterns/09-engine-hood-leakage-and-metric-theater.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **首屏满眼内部 ID**：把 `swe-auto-e2e-01`、`backend-07-job-queues-...`、`R-SWE-02-DEFECT-REPAIR-g1c1` 直接渲染成页面大标题或核心卡片，非研发用户完全看不懂。 2. **用公式先验分充当成果**：对人直接展示 `0.8255 -> 0.8321` 这类抽象评分而不解释“学会了避开什么错、实际通过率变怎样”，让人产生空转感。 3. **强制用户填专业归因**：打回任务时如果必须勾选某张英文资产卡 ID，非技术人员无法使用；正确做法是允许**只写一句大白话体验意见**，高级归因折叠处理或后台自动关联。 ```text",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "attention-alignment",
+    "progressive-disclosure",
+    "readability",
+    "swe-web",
+    "ux"
+  ]
+}

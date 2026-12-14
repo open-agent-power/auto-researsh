@@ -1,0 +1,55 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "04-notifications-audit-and-webhooks",
+  "domain": "Transactional Outbox Notifications, HMAC-Signed Webhooks & Append-Only Audit Trail",
+  "owner": "platform-reliability-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "notify.ChannelService.RegisterChannel",
+    "notify.OutboxDispatcher.EnqueueEvent",
+    "notify.OutboxDispatcher.FlushPending",
+    "webhook.Signer.SignSHA256Payload",
+    "webhook.Verifier.CheckTimestampAndSignature",
+    "audit.TrailStore.AppendImmutableRecord"
+  ],
+  "owned_tables": [
+    "notif_channels",
+    "notif_deliveries",
+    "webhook_endpoints",
+    "webhook_outbox",
+    "sys_audit_trail"
+  ],
+  "published_events": [
+    "notifications.delivery.succeeded.v1",
+    "notifications.delivery.dead_lettered.v1",
+    "audit.record.appended.v1"
+  ],
+  "subscribed_events": [
+    "workflow.approval.decided.v1",
+    "workflow.run.completed.v1",
+    "billing.quota.threshold_reached.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "Svix",
+      "url": "https://github.com/svix/svix-webhooks",
+      "focus": "Idempotent webhook delivery, exponential backoff retries, and HMAC-SHA256 replay protection"
+    },
+    {
+      "name": "Novu",
+      "url": "https://github.com/novuhq/novu",
+      "focus": "Multi-channel notification preferences and template fallback routing"
+    },
+    {
+      "name": "PocketBase",
+      "url": "https://github.com/pocketbase/pocketbase",
+      "focus": "SQLite WAL outbox durability with clean Go interfaces"
+    }
+  ],
+  "code_anchors": [
+    "internal/api/server.go",
+    "internal/sweflow/modules.go",
+    "internal/store/sqlite.go"
+  ]
+}

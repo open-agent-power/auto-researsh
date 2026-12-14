@@ -787,8 +787,15 @@ func TestAPIProbesAndDocAllowlist(t *testing.T) {
 	}
 
 	// 2. Doc reader loads allowlisted assets SQL and runs patch.
+	if err := os.MkdirAll(filepath.Join(tmp, "vault", "ui-craft"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "vault", "ui-craft", "12-outcome.md"), []byte("# Outcome First\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for _, wantPath := range []string{
 		"assets/business-modules/auth-rbac/schema.sql",
+		"vault/ui-craft/12-outcome.md",
 		"runs/dispatch/swe-real-patch-01/changes.patch",
 	} {
 		dRec := httptest.NewRecorder()
@@ -830,6 +837,21 @@ func TestAPIProbesAndDocAllowlist(t *testing.T) {
 	h.ServeHTTP(sRec, httptest.NewRequest(http.MethodGet, "/api/v1/search?q=sqlite", nil))
 	if sRec.Code != http.StatusOK || !strings.Contains(sRec.Body.String(), `"swe-real-patch-01"`) {
 		t.Fatalf("GET /api/v1/search?q=sqlite unexpected response %d: %s", sRec.Code, sRec.Body.String())
+	}
+
+	// 5. Before/After PNG artifacts serve cleanly when present.
+	if err := os.WriteFile(filepath.Join(patchDir, "before_proof.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(patchDir, "after_proof.png"), []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, art := range []string{"before_proof.png", "after_proof.png"} {
+		aRec := httptest.NewRecorder()
+		h.ServeHTTP(aRec, httptest.NewRequest(http.MethodGet, "/api/v1/dispatch/swe-real-patch-01/artifact/"+art, nil))
+		if aRec.Code != http.StatusOK || aRec.Header().Get("Content-Type") != "image/png" {
+			t.Fatalf("expected 200 image/png for %s, got %d (%s)", art, aRec.Code, aRec.Header().Get("Content-Type"))
+		}
 	}
 }
 

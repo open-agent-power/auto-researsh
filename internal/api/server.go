@@ -628,6 +628,8 @@ type dispatchRecord struct {
 
 var allowedDispatchArtifacts = map[string]string{
 	"changes.patch":     "text/plain; charset=utf-8",
+	"before_proof.png":  "image/png",
+	"after_proof.png":   "image/png",
 	"visual_proof.png":  "image/png",
 	"proof_bundle.json": "application/json",
 	"plan.json":         "application/json",
@@ -636,6 +638,8 @@ var allowedDispatchArtifacts = map[string]string{
 
 var dispatchArtifactOrder = []string{
 	"changes.patch",
+	"before_proof.png",
+	"after_proof.png",
 	"visual_proof.png",
 	"proof_bundle.json",
 	"plan.json",
@@ -1352,6 +1356,9 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 			"blamed_asset_ids": blamedOut,
 			"recorded_at":      record.RecordedAt,
 		}
+		if strings.TrimSpace(record.Notes) != "" {
+			telemetry["notes"] = strings.TrimSpace(record.Notes)
+		}
 		if record.Decision == "approve" {
 			if rawPlan, err := os.ReadFile(filepath.Join(s.cfg.RunsDir, "dispatch", record.RunID, "plan.json")); err == nil {
 				var dp sweflow.DispatchPlan
@@ -1645,7 +1652,7 @@ func (s *server) handleDoc(w http.ResponseWriter, r *http.Request) {
 	}
 
 	allowedPrefix := false
-	for _, prefix := range []string{"assets/", "kb/", "docs/", "contracts/", "runs/"} {
+	for _, prefix := range []string{"assets/", "vault/", "kb/", "docs/", "contracts/", "runs/"} {
 		if strings.HasPrefix(cleanSlash, prefix) {
 			allowedPrefix = true
 			break
@@ -1800,7 +1807,7 @@ func (s *server) handleAssets(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	for _, listKey := range []string{"ui_presets", "business_modules", "enforcers"} {
+	for _, listKey := range []string{"ui_presets", "business_modules", "enforcers", "vault_cards"} {
 		if _, ok := payload[listKey]; !ok {
 			payload[listKey] = []any{}
 		}

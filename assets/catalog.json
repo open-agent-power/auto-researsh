@@ -1,32 +1,32 @@
 {
   "schema_version": "auto-research.asset-catalog/v0.1",
-  "generated_at": "2026-12-14T04:48:54Z",
+  "generated_at": "2026-12-14T12:42:16Z",
   "telemetry_source": null,
   "summary": {
-    "ui_references": 3,
-    "business_modules": 3,
-    "enforcer_rules": 21,
-    "vault_cards": 47,
+    "ui_references": 4,
+    "business_modules": 5,
+    "enforcer_rules": 23,
+    "vault_cards": 51,
     "health": {
-      "green": 19,
-      "yellow": 34,
+      "green": 22,
+      "yellow": 38,
       "red": 0
     }
   },
   "vault_summary": {
-    "ui_references": 3,
-    "business_modules": 3,
-    "enforcer_rules": 21,
-    "vault_cards": 47,
+    "ui_references": 4,
+    "business_modules": 5,
+    "enforcer_rules": 23,
+    "vault_cards": 51,
     "health": {
-      "green": 19,
-      "yellow": 34,
+      "green": 22,
+      "yellow": 38,
       "red": 0
     }
   },
   "health_summary": {
-    "green": 19,
-    "yellow": 34,
+    "green": 22,
+    "yellow": 38,
     "red": 0
   },
   "ui_references": [
@@ -182,6 +182,52 @@
         "approval-decision-sheet.html"
       ],
       "hit_count": 0
+    },
+    {
+      "id": "04-outcome-studio-preview",
+      "title": "Outcome Studio & Before/After Review",
+      "archetype": "Outcome-first visual delivery & progressive-disclosure approval",
+      "best_for": [
+        "Non-technical founder or PM product experience review",
+        "Side-by-side Before/After UI screenshot comparison",
+        "Progressive disclosure hiding diffs, gate IDs, and telemetry behind details folds"
+      ],
+      "when_not_to_use": "Avoid when engineers need live multi-pane terminal logs and stack traces pinned permanently in the viewport.",
+      "path": "assets/ui-references/04-outcome-studio-preview",
+      "preview_swatches": [
+        "#F6F7F9",
+        "#FFFFFF",
+        "#047857",
+        "#B45309",
+        "#6D28D9"
+      ],
+      "design_systems": [
+        {
+          "name": "Lovable Outcome Studio",
+          "url": "https://lovable.dev/",
+          "what_to_borrow": "Default live product outcome & visual compare surface before exposing raw source or build logs."
+        },
+        {
+          "name": "Linear Reviews",
+          "url": "https://linear.app/",
+          "what_to_borrow": "Calm inbox triage pairing original human intent directly with verifiable outcome status."
+        },
+        {
+          "name": "Apple Human Interface Guidelines",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/",
+          "what_to_borrow": "Light studio surfaces with progressive disclosure for technical inspector drawers."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "outcome-compare-card.css",
+        "outcome-compare-card.html"
+      ],
+      "hit_count": 0
     }
   ],
   "ui_presets": [
@@ -335,6 +381,52 @@
       "blocks": [
         "approval-decision-sheet.css",
         "approval-decision-sheet.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "04-outcome-studio-preview",
+      "title": "Outcome Studio & Before/After Review",
+      "archetype": "Outcome-first visual delivery & progressive-disclosure approval",
+      "best_for": [
+        "Non-technical founder or PM product experience review",
+        "Side-by-side Before/After UI screenshot comparison",
+        "Progressive disclosure hiding diffs, gate IDs, and telemetry behind details folds"
+      ],
+      "when_not_to_use": "Avoid when engineers need live multi-pane terminal logs and stack traces pinned permanently in the viewport.",
+      "path": "assets/ui-references/04-outcome-studio-preview",
+      "preview_swatches": [
+        "#F6F7F9",
+        "#FFFFFF",
+        "#047857",
+        "#B45309",
+        "#6D28D9"
+      ],
+      "design_systems": [
+        {
+          "name": "Lovable Outcome Studio",
+          "url": "https://lovable.dev/",
+          "what_to_borrow": "Default live product outcome & visual compare surface before exposing raw source or build logs."
+        },
+        {
+          "name": "Linear Reviews",
+          "url": "https://linear.app/",
+          "what_to_borrow": "Calm inbox triage pairing original human intent directly with verifiable outcome status."
+        },
+        {
+          "name": "Apple Human Interface Guidelines",
+          "url": "https://developer.apple.com/design/human-interface-guidelines/",
+          "what_to_borrow": "Light studio surfaces with progressive disclosure for technical inspector drawers."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "outcome-compare-card.css",
+        "outcome-compare-card.html"
       ],
       "hit_count": 0
     }
@@ -500,6 +592,122 @@
       "age_days": 0,
       "health": "green",
       "hit_count": 0
+    },
+    {
+      "module_id": "04-notifications-audit-and-webhooks",
+      "domain": "Transactional Outbox Notifications, HMAC-Signed Webhooks & Append-Only Audit Trail",
+      "path": "assets/business-modules/04-notifications-audit-and-webhooks",
+      "owner": "platform-reliability-team",
+      "owned_tables": [
+        "notif_channels",
+        "notif_deliveries",
+        "webhook_endpoints",
+        "webhook_outbox",
+        "sys_audit_trail"
+      ],
+      "public_api": [
+        "notify.ChannelService.RegisterChannel",
+        "notify.OutboxDispatcher.EnqueueEvent",
+        "notify.OutboxDispatcher.FlushPending",
+        "webhook.Signer.SignSHA256Payload",
+        "webhook.Verifier.CheckTimestampAndSignature",
+        "audit.TrailStore.AppendImmutableRecord"
+      ],
+      "public_api_count": 6,
+      "published_events": [
+        "notifications.delivery.succeeded.v1",
+        "notifications.delivery.dead_lettered.v1",
+        "audit.record.appended.v1"
+      ],
+      "subscribed_events": [
+        "workflow.approval.decided.v1",
+        "workflow.run.completed.v1",
+        "billing.quota.threshold_reached.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "Svix",
+          "url": "https://github.com/svix/svix-webhooks",
+          "focus": "Idempotent webhook delivery, exponential backoff retries, and HMAC-SHA256 replay protection"
+        },
+        {
+          "name": "Novu",
+          "url": "https://github.com/novuhq/novu",
+          "focus": "Multi-channel notification preferences and template fallback routing"
+        },
+        {
+          "name": "PocketBase",
+          "url": "https://github.com/pocketbase/pocketbase",
+          "focus": "SQLite WAL outbox durability with clean Go interfaces"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [
+        "internal/api/server.go",
+        "internal/sweflow/modules.go",
+        "internal/store/sqlite.go"
+      ],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "module_id": "05-search-knowledge-and-vector-rag",
+      "domain": "Scoped FTS5 Knowledge Retrieval, Evo-Memory/ReMem Pruning & Online Feedback Weighting",
+      "path": "assets/business-modules/05-search-knowledge-and-vector-rag",
+      "owner": "knowledge-evolution-team",
+      "owned_tables": [
+        "kb_documents",
+        "kb_chunks",
+        "kb_retrieval_logs",
+        "kb_feedback_weights"
+      ],
+      "public_api": [
+        "kb.Retriever.RecallScoped",
+        "kb.MemoryRefiner.PruneAndReconcile",
+        "kb.FeedbackLedger.RecordOutcome",
+        "kb.Audit.DetectMissingCodeAnchors"
+      ],
+      "public_api_count": 4,
+      "published_events": [
+        "knowledge.cards.recalled.v1",
+        "knowledge.card.suppressed.v1",
+        "knowledge.memory.refined.v1"
+      ],
+      "subscribed_events": [
+        "workflow.approval.decided.v1",
+        "workflow.run.completed.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "DeepMind Evo-Memory",
+          "url": "https://arxiv.org/abs/2511.20857",
+          "focus": "Think -> Act -> Memory Refine procedural memory distillation and pruning"
+        },
+        {
+          "name": "SQLite FTS5",
+          "url": "https://www.sqlite.org/fts5.html",
+          "focus": "Zero-dependency local full-text BM25 retrieval with prefix/column scoping"
+        },
+        {
+          "name": "Meilisearch",
+          "url": "https://github.com/meilisearch/meilisearch",
+          "focus": "Typo-tolerant ranking rules and fast facet filtering ergonomics"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [
+        "scripts/swe_vault.py",
+        "internal/oks/oks.go",
+        "internal/api/server.go"
+      ],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
     }
   ],
   "enforcers": [
@@ -649,6 +857,20 @@
       "kind": "forbid_regex",
       "severity": "error",
       "source": "assets/business-modules/03-workflow-control-plane/enforcers.json"
+    },
+    {
+      "rule_id": "bm-notif-no-insecure-skip-verify",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/04-notifications-audit-and-webhooks/enforcers.json"
+    },
+    {
+      "rule_id": "bm-kb-no-unbounded-select-chunks",
+      "card_id": "antipattern-05-n-plus-one-and-unbounded-memory-reads",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/05-search-knowledge-and-vector-rag/enforcers.json"
     }
   ],
   "vault_cards": [
@@ -661,7 +883,7 @@
       "path": "vault/ASSET_SCHEMA.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -703,7 +925,7 @@
       "path": "vault/anti-patterns/03-prompt-only-governance-and-prose-bloat.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -717,7 +939,7 @@
       "path": "vault/anti-patterns/04-over-abstraction-global-state-and-hardcoded-env.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -731,7 +953,7 @@
       "path": "vault/anti-patterns/05-n-plus-one-and-unbounded-memory-reads.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -745,7 +967,7 @@
       "path": "vault/anti-patterns/06-context-drift-and-unbounded-prompt-growth.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -759,7 +981,7 @@
       "path": "vault/anti-patterns/07-goroutine-promise-and-resource-leaks.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -773,9 +995,23 @@
       "path": "vault/anti-patterns/08-flaky-time-dependent-and-order-coupled-tests.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 7,
       "missing_anchors": 0,
       "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-09-engine-hood-leakage-and-metric-theater",
+      "title": "反模式 · 把发动机舱内部编号、适配分小数与自测噪音裸露给终端用户",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/anti-patterns/09-engine-hood-leakage-and-metric-theater.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
       "hit_count": 0
     },
     {
@@ -787,7 +1023,7 @@
       "path": "vault/backend-arch/01-layered-boundaries-and-dependency-inversion.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -801,9 +1037,9 @@
       "path": "vault/backend-arch/02-sqlite-wal-idempotency-and-state-machines.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -829,7 +1065,7 @@
       "path": "vault/backend-arch/04-security-auth-and-untrusted-input-hardening.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -843,9 +1079,9 @@
       "path": "vault/backend-arch/05-schema-migrations-and-query-safety.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 2,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -857,7 +1093,7 @@
       "path": "vault/backend-arch/06-auth-jwt-rbac-and-session-hardening.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -871,7 +1107,7 @@
       "path": "vault/backend-arch/07-job-queues-backpressure-and-graceful-shutdown.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -899,7 +1135,7 @@
       "path": "vault/backend-arch/09-file-upload-streaming-and-content-safety.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -913,9 +1149,9 @@
       "path": "vault/backend-arch/10-rate-limiting-quota-ledger-and-idempotent-billing.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -927,7 +1163,7 @@
       "path": "vault/backend-arch/11-problem-details-and-structured-error-codes.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -941,7 +1177,7 @@
       "path": "vault/eval-and-qa/01-behavior-first-tdd-and-anti-brittle-tests.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -997,7 +1233,7 @@
       "path": "vault/eval-and-qa/05-api-contract-and-schema-fuzzing.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1017,6 +1253,20 @@
       "hit_count": 0
     },
     {
+      "id": "eval-07-executable-evolution-and-remem-refinement",
+      "title": "可执行验证演化、ReMem 记忆提纯与测试协同进化（DGM × Evo-Memory × ReVeal）",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/07-executable-evolution-and-remem-refinement.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
       "id": "fullstack-01-additive-contracts-and-sse-streaming",
       "title": "Additive-Only 跨语言契约演进与 SSE 实时事件流",
       "asset_type": "fullstack-recipe",
@@ -1025,7 +1275,7 @@
       "path": "vault/fullstack-recipes/01-additive-contracts-and-sse-streaming.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 8,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1039,7 +1289,7 @@
       "path": "vault/fullstack-recipes/02-thin-adapter-and-external-worker-bridge.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1067,7 +1317,7 @@
       "path": "vault/fullstack-recipes/04-observability-structured-logs-and-triage.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1081,7 +1331,7 @@
       "path": "vault/fullstack-recipes/05-ci-release-rollback-and-merge-queue.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1095,7 +1345,7 @@
       "path": "vault/fullstack-recipes/06-github-actions-safe-outputs-and-auto-triage.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 7,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1109,7 +1359,7 @@
       "path": "vault/fullstack-recipes/07-worktree-isolation-and-merge-queue-automation.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1123,7 +1373,7 @@
       "path": "vault/fullstack-recipes/08-live-knowledge-distillation-pipeline.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1137,9 +1387,23 @@
       "path": "vault/fullstack-recipes/09-realtime-web-cockpit-control-plane.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 9,
       "missing_anchors": 0,
       "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-10-transactional-outbox-webhooks-and-audit",
+      "title": "事务发件箱（Transactional Outbox）、HMAC Webhook 与不可篡改审计链",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/10-transactional-outbox-webhooks-and-audit.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
       "hit_count": 0
     },
     {
@@ -1151,7 +1415,7 @@
       "path": "vault/project-profiles/auto-research-agentarts.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 5,
+      "drift_commits": 11,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1165,7 +1429,7 @@
       "path": "vault/ui-craft/01-visual-hierarchy-and-anti-slop.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1179,7 +1443,7 @@
       "path": "vault/ui-craft/02-five-state-ui-completeness.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1193,7 +1457,7 @@
       "path": "vault/ui-craft/03-restrained-data-dashboard-and-proof-cards.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1207,7 +1471,7 @@
       "path": "vault/ui-craft/04-responsive-accessibility-and-interaction-feel.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1221,7 +1485,7 @@
       "path": "vault/ui-craft/05-state-routing-and-render-performance.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1235,7 +1499,7 @@
       "path": "vault/ui-craft/06-react-ts-component-composition.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1249,7 +1513,7 @@
       "path": "vault/ui-craft/07-design-tokens-and-contrast-systems.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1263,7 +1527,7 @@
       "path": "vault/ui-craft/08-forms-validation-and-optimistic-ux.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1277,7 +1541,7 @@
       "path": "vault/ui-craft/09-high-density-tables-filtering-and-pagination.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1291,7 +1555,7 @@
       "path": "vault/ui-craft/10-motion-discipline-and-micro-interactions.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1305,6 +1569,20 @@
       "path": "vault/ui-craft/11-frontend-bundle-and-web-vitals-performance.md",
       "updated": "2026-12-13",
       "age_days": 1,
+      "drift_commits": 2,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-12-outcome-first-progressive-disclosure",
+      "title": "成果体验优先与技术细节渐进式披露（Outcome-First Progressive Disclosure）",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/12-outcome-first-progressive-disclosure.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
       "drift_commits": 0,
       "missing_anchors": 0,
       "health": "green",

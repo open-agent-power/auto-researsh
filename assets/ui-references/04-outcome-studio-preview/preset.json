@@ -1,0 +1,21 @@
+{
+  "id": "04-outcome-studio-preview",
+  "title": "Outcome Studio & Before/After Review",
+  "archetype": "Outcome-first visual delivery & progressive-disclosure approval",
+  "best_for": [
+    "Non-technical founder or PM product experience review",
+    "Side-by-side Before/After UI screenshot comparison",
+    "Progressive disclosure hiding diffs, gate IDs, and telemetry behind details folds"
+  ],
+  "when_not_to_use": "Avoid when engineers need live multi-pane terminal logs and stack traces pinned permanently in the viewport.",
+  "preview_swatches": [
+    "#F6F7F9",
+    "#FFFFFF",
+    "#047857",
+    "#B45309",
+    "#6D28D9"
+  ],
+  "owner": "ui-craft-team",
+  "ttl_days": 90,
+  "updated": "2026-12-14"
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "05-search-knowledge-and-vector-rag",
+  "rules": [
+    {
+      "rule_id": "bm-kb-no-unbounded-select-chunks",
+      "card_id": "antipattern-05-n-plus-one-and-unbounded-memory-reads",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "scripts/**/*.py"],
+      "exclude_globs": ["**/*_test.go", "**/test_*.py"],
+      "pattern": "SELECT\\s+\\*\\s+FROM\\s+kb_chunks\\s*;?[\"']",
+      "message": "Unbounded full-table read on `kb_chunks` without LIMIT detected.",
+      "fix_hint": "Always scope via `kb_chunks_fts MATCH ?` with explicit `LIMIT` and character budget."
+    }
+  ]
+}

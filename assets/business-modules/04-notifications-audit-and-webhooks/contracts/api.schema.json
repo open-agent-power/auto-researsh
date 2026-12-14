@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:business-module:04-notifications-audit-and-webhooks:v0.1",
+  "title": "Transactional Outbox Notifications & Audit Contract",
+  "type": "object",
+  "properties": {
+    "register_webhook_request": {
+      "type": "object",
+      "required": ["tenant_id", "target_url", "subscribed_events", "idempotency_key"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "target_url": { "type": "string", "pattern": "^https://" },
+        "subscribed_events": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "idempotency_key": { "type": "string", "minLength": 8 }
+      },
+      "additionalProperties": false
+    },
+    "enqueue_notification_request": {
+      "type": "object",
+      "required": ["tenant_id", "channel_id", "event_type", "payload", "idempotency_key"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "channel_id": { "type": "string", "minLength": 1 },
+        "event_type": { "type": "string", "minLength": 1 },
+        "payload": { "type": "object" },
+        "idempotency_key": { "type": "string", "minLength": 8 }
+      },
+      "additionalProperties": false
+    }
+  }
+}
