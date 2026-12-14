@@ -122,6 +122,9 @@ func stageRunArtifacts(t *testing.T, runDir, taskID, repoDir, baseCommit string,
 }
 
 func TestThreeLanguageGoldenCanariesEndToEndJudgeAndGate(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	canaries := []canaryCase{
 		{
 			taskID:        "more_itertools_exactly_n_negative",

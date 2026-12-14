@@ -108,6 +108,9 @@ func loadResolvedTestRecipe(t *testing.T, resetThreshold int) *recipe.ResolvedRe
 }
 
 func TestEndToEndPureGoLoopWithFailoverValidateAndBlindJudge(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	pyBin := findPythonBin(t)
 	tmp := t.TempDir()
 
@@ -306,6 +309,9 @@ func (s *scriptedCompleter) Complete(_ context.Context, req CompletionRequest) (
 }
 
 func TestFourGateM2NegativeCasesAndPrefixInvarianceAcrossHardReset(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	pyBin := findPythonBin(t)
 	tmp := t.TempDir()
 
@@ -704,6 +710,9 @@ func TestPatchDanglingToolCallsAndMalformedArgFeedback(t *testing.T) {
 }
 
 func TestStopImmediatelyAfterGreenPublicTestSavesExtraTurn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	pyBin := findPythonBin(t)
 	tmp := t.TempDir()
 	originRepo := filepath.Join(tmp, "repo")
@@ -786,6 +795,9 @@ func TestStopImmediatelyAfterGreenPublicTestSavesExtraTurn(t *testing.T) {
 }
 
 func TestDomainPackCounterExampleHaltAndIncrementalDeltaSpecResume(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	pyBin := findPythonBin(t)
 	tmp := t.TempDir()
 	originRepo := filepath.Join(tmp, "repo")
@@ -967,6 +979,9 @@ func TestDomainPackCounterExampleHaltAndIncrementalDeltaSpecResume(t *testing.T)
 }
 
 func TestDomainPackUserSimulatorAndCrutchToCageOffBypass(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	pyBin := findPythonBin(t)
 	tmp := t.TempDir()
 	originRepo := filepath.Join(tmp, "repo")
@@ -1103,6 +1118,9 @@ func TestDomainPackUserSimulatorAndCrutchToCageOffBypass(t *testing.T) {
 }
 
 func TestFallbackTriggeredAttributionAndFormalTrialFiltering(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	pyBin := findPythonBin(t)
 	tmp := t.TempDir()
 	originRepo := filepath.Join(tmp, "repo")

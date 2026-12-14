@@ -82,6 +82,9 @@ func TestLoadHiddenGroundTruthRejectsInsideRepoAndAnswersDeterministically(t *te
 }
 
 func TestR1AmbiguousIntentSimulatorJudgeAndGateE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	tmp := t.TempDir()
 	repoRootAbs, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

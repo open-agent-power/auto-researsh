@@ -26,6 +26,9 @@ import (
 // ("scientific-computing") and R-SCI-01 works end-to-end across unmodified
 // agentloop, contracts, judge, and gate packages.
 func TestR4SciDomainPackZeroKernelChangeE2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	tmp := t.TempDir()
 	repoRootAbs, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

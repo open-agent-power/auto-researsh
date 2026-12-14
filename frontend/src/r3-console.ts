@@ -213,6 +213,7 @@ interface BusinessModuleItem {
   title?: string;
   domain?: string;
   description?: string;
+  path?: string;
   owned_tables?: string[];
   public_api?: string | string[];
   published_events?: string[];
@@ -226,6 +227,35 @@ interface BusinessModuleItem {
   ttl_days?: number;
   updated?: string;
   owner?: string;
+}
+
+interface ToolchainProbe {
+  id: string;
+  name: string;
+  category: string;
+  binary: string;
+  path?: string;
+  status: string;
+  available: boolean;
+  version?: string;
+  detail?: string;
+}
+
+interface ProbesResponse {
+  checked_at?: string;
+  repo_root?: string;
+  ready_count: number;
+  total_count: number;
+  probes: ToolchainProbe[];
+}
+
+interface DocReadResponse {
+  path: string;
+  name: string;
+  ext: string;
+  size_bytes: number;
+  truncated: boolean;
+  content: string;
 }
 
 interface AssetsCatalogResponse {
@@ -299,6 +329,8 @@ interface ConsoleState {
   assets: AssetsCatalogResponse;
   assetsUnavailable: boolean;
   notify: NotifyResponse;
+  probes: ProbesResponse;
+  probesUnavailable: boolean;
   decisions: DecisionRecord[];
   drafts: { kb: string; total_drafts: number; promotable_count: number; drafts: DraftAuditItem[] };
   wiki: { kb: string; oks_snapshot_ref: string; total_cards: number; cards: OKSCandidate[] };
@@ -321,6 +353,8 @@ const state: ConsoleState = {
   assets: { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_summary: null },
   assetsUnavailable: false,
   notify: { has_report: false, latest: null },
+  probes: { ready_count: 0, total_count: 0, probes: [] },
+  probesUnavailable: false,
   decisions: [],
   drafts: { kb: "kb/oks", total_drafts: 0, promotable_count: 0, drafts: [] },
   wiki: { kb: "kb/oks", oks_snapshot_ref: "", total_cards: 0, cards: [] },
@@ -554,23 +588,23 @@ function configureShellForR3(): void {
     topActions.append(capsule, switchWrap, refreshBtn);
   }
 
-  const navTitle = $("nav-project-title");
-  navTitle.textContent = "R3 轻量人机决策台";
+const navTitle = $("nav-project-title");
+  navTitle.textContent = "软件工程自治与审批台";
   const topTitle = $("project-title");
-  topTitle.textContent = "Auto Research · Go Control Plane (R3)";
+  topTitle.textContent = "Auto Research · 软件工程自治工作台";
   const topLabel = $("project-label");
-  topLabel.textContent = "控制面实时看板";
+  topLabel.textContent = "人机对齐与实时监控";
 
   const statusNode = document.querySelector<HTMLElement>(".topbar-status");
   if (statusNode) {
-    statusNode.replaceChildren(el("span", "status-dot"), document.createTextNode("ar serve 已连接"), el("span", "topbar-status-extra", " · R3 决策视图"));
+    statusNode.replaceChildren(el("span", "status-dot"), document.createTextNode("ar serve 已连接"), el("span", "topbar-status-extra", " · 工程控制台"));
   }
 
   const navLabels: Record<string, string> = {
-    overview: "控制总览",
-    research: "调度与轨迹",
-    experiments: "帕累托与演进",
-    knowledge: "OKS 审批",
+    overview: "工作台总览",
+    research: "任务与日志流",
+    experiments: "演进与指标对比",
+    knowledge: "知识与模块库",
   };
   document.querySelectorAll<HTMLAnchorElement>("[data-page]").forEach((link) => {
     const p = link.dataset.page || "";
@@ -671,6 +705,167 @@ function renderNotifyDigestStrip(): HTMLElement | null {
   return strip;
 }
 
+interface DocDrawerRefs {
+  backdrop: HTMLElement;
+  drawer: HTMLElement;
+  titleEl: HTMLElement;
+  subtitleEl: HTMLElement;
+  pathEl: HTMLElement;
+  metaEl: HTMLElement;
+  bodyEl: HTMLElement;
+  copyBtn: HTMLButtonElement;
+  closeBtn: HTMLButtonElement;
+}
+
+let docDrawerRefs: DocDrawerRefs | null = null;
+let docDrawerCurrentPath = "";
+let docDrawerReqSeq = 0;
+
+function closeDocDrawer(): void {
+  if (!docDrawerRefs) return;
+  docDrawerRefs.drawer.classList.remove("open");
+  docDrawerRefs.backdrop.classList.remove("open");
+  docDrawerRefs.drawer.setAttribute("aria-hidden", "true");
+  document.body.classList.remove("has-doc-drawer");
+}
+
+function ensureDocDrawer(): DocDrawerRefs {
+  if (docDrawerRefs) return docDrawerRefs;
+
+  const backdrop = el("div", "ar-doc-backdrop");
+  const drawer = el("aside", "ar-doc-drawer");
+  drawer.setAttribute("role", "dialog");
+  drawer.setAttribute("aria-modal", "true");
+  drawer.setAttribute("aria-hidden", "true");
+  drawer.setAttribute("aria-label", "文件与补丁阅读抽屉");
+  drawer.dataset.testid = "ar-doc-drawer";
+
+  const header = el("div", "ar-doc-header");
+  const headerCopy = el("div", "ar-doc-header-copy");
+  const overline = el("span", "overline", "工作区文档与补丁检视");
+  const titleEl = el("h2", "", "文档预览");
+  titleEl.tabIndex = -1;
+  const subtitleEl = el("p", "muted", "");
+  headerCopy.append(overline, titleEl, subtitleEl);
+
+  const closeBtn = el("button", "icon-button", "×");
+  closeBtn.type = "button";
+  closeBtn.setAttribute("aria-label", "关闭阅读抽屉");
+  closeBtn.addEventListener("click", closeDocDrawer);
+  header.append(headerCopy, closeBtn);
+
+  const metaBar = el("div", "ar-doc-metabar");
+  const pathEl = el("span", "mono ar-doc-path", "");
+  const metaRight = el("div", "r3-badges-row");
+  const metaEl = el("span", "pill", "");
+  const copyBtn = el("button", "quiet-button", "复制路径");
+  copyBtn.type = "button";
+  copyBtn.addEventListener("click", () => {
+    if (!docDrawerCurrentPath) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      void navigator.clipboard.writeText(docDrawerCurrentPath).then(() => {
+        showToast("已复制路径：" + docDrawerCurrentPath);
+      });
+    } else {
+      showToast("路径：" + docDrawerCurrentPath);
+    }
+  });
+  metaRight.append(metaEl, copyBtn);
+  metaBar.append(pathEl, metaRight);
+
+  const bodyEl = el("div", "ar-doc-body");
+  drawer.append(header, metaBar, bodyEl);
+  backdrop.addEventListener("click", closeDocDrawer);
+  window.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && docDrawerRefs?.drawer.classList.contains("open")) {
+      closeDocDrawer();
+    }
+  });
+
+  document.body.append(backdrop, drawer);
+  docDrawerRefs = {
+    backdrop,
+    drawer,
+    titleEl,
+    subtitleEl,
+    pathEl,
+    metaEl,
+    bodyEl,
+    copyBtn,
+    closeBtn,
+  };
+  return docDrawerRefs;
+}
+
+function renderFormattedDocContent(bodyEl: HTMLElement, doc: DocReadResponse): void {
+  const ext = (doc.ext || "").toLowerCase();
+  const text = doc.content || "";
+  if (ext === ".patch" || ext === ".diff") {
+    const codeBox = el("div", "ar-code-block");
+    const lines = text.split("\n");
+    lines.forEach((line) => {
+      let cls = "ar-diff-line ctx";
+      if (line.startsWith("+++") || line.startsWith("---") || line.startsWith("diff --git") || line.startsWith("index ")) {
+        cls = "ar-diff-line meta";
+      } else if (line.startsWith("@@")) {
+        cls = "ar-diff-line hunk";
+      } else if (line.startsWith("+")) {
+        cls = "ar-diff-line add";
+      } else if (line.startsWith("-")) {
+        cls = "ar-diff-line del";
+      }
+      codeBox.append(el("div", cls, line === "" ? " " : line));
+    });
+    bodyEl.replaceChildren(codeBox);
+    return;
+  }
+
+  let display = text;
+  if (ext === ".json") {
+    try {
+      display = JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+      display = text;
+    }
+  }
+  const pre = el("pre", "ar-code-pre", display);
+  bodyEl.replaceChildren(pre);
+}
+
+function openDocDrawer(docPath: string, title: string, subtitle = ""): void {
+  const refs = ensureDocDrawer();
+  docDrawerCurrentPath = docPath;
+  const mySeq = ++docDrawerReqSeq;
+
+  refs.titleEl.textContent = title;
+  refs.subtitleEl.textContent = subtitle;
+  refs.subtitleEl.hidden = !subtitle;
+  refs.pathEl.textContent = docPath;
+  refs.metaEl.textContent = "加载中…";
+  refs.bodyEl.replaceChildren(el("p", "empty-state", "正在读取工作区文件内容…"));
+
+  refs.backdrop.classList.add("open");
+  refs.drawer.classList.add("open");
+  refs.drawer.setAttribute("aria-hidden", "false");
+  document.body.classList.add("has-doc-drawer");
+  refs.titleEl.focus({ preventScroll: true });
+
+  void fetchJSON<DocReadResponse>("/api/v1/doc?path=" + encodeURIComponent(docPath))
+    .then((doc) => {
+      if (mySeq !== docDrawerReqSeq) return;
+      const kb = (doc.size_bytes / 1024).toFixed(1) + " KB";
+      refs.metaEl.textContent = kb + (doc.truncated ? " · 已截断前 512KB" : "");
+      renderFormattedDocContent(refs.bodyEl, doc);
+    })
+    .catch((err: unknown) => {
+      if (mySeq !== docDrawerReqSeq) return;
+      refs.metaEl.textContent = "读取失败";
+      refs.bodyEl.replaceChildren(
+        el("p", "empty-state", err instanceof Error ? err.message : "无法读取该文件，请确认路径在允许清单内且文件存在。")
+      );
+    });
+}
+
 function renderSignoffInbox(isArch: boolean): HTMLElement {
   const sec = el("section", "content-section r3-inbox-section");
   sec.dataset.testid = "r3-signoff-inbox";
@@ -689,9 +884,9 @@ function renderSignoffInbox(isArch: boolean): HTMLElement {
   const pendingCount = Math.max(0, state.dispatches.length - decidedCount);
 
   const head = el("div", "r3-panel-header");
-  const headLeft = el("div");
+    const headLeft = el("div");
   headLeft.append(
-    el("span", "overline", "HUMAN ATTENTION ALIGNMENT · 终审拍板收件箱"),
+    el("span", "overline", "人机对齐验收台 · 待审核的修改卡片"),
     el("h2", "section-title", "待拍板成品证据卡")
   );
   head.append(
@@ -748,13 +943,25 @@ function renderSignoffInbox(isArch: boolean): HTMLElement {
       card.append(thumbLink);
     }
 
-    // 2. 解决的问题标题
+    // 2. 解决的问题标题与标识 / 涉及文件
+    card.append(el("span", "mono muted", "run_id: " + plan.run_id));
     card.append(el("h3", "", proof?.problem_solved || plan.title || plan.run_id));
     if (proof?.problem_solved && plan.title && proof.problem_solved !== plan.title) {
       card.append(el("p", "muted", "任务单：" + plan.title));
     }
+    if (plan.owned_paths && plan.owned_paths.length) {
+      const ownWrap = el("div", "r3-owned-row");
+      const limit = isArch ? plan.owned_paths.length : Math.min(4, plan.owned_paths.length);
+      for (let i = 0; i < limit; i++) {
+        ownWrap.append(el("span", "ref-button", plan.owned_paths[i]));
+      }
+      if (!isArch && plan.owned_paths.length > limit) {
+        ownWrap.append(el("span", "pill", "等 " + String(plan.owned_paths.length) + " 项路径"));
+      }
+      card.append(ownWrap);
+    }
 
-    // 3. 门禁通过 X/Y 与成本 + 补丁/证据链接
+    // 3. 门禁通过 X/Y 与成本 + 抽屉阅读按钮
     const metricsRow = el("div", "r3-badges-row");
     if (gates.length > 0) {
       const allPass = gatesPassed === gates.length;
@@ -772,11 +979,17 @@ function renderSignoffInbox(isArch: boolean): HTMLElement {
     metricsRow.append(el("span", "pill sand", costLabel));
 
     if (avail.has("changes.patch")) {
-      const patchLink = el("a", "quiet-button", "查看补丁 changes.patch");
-      patchLink.href = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/changes.patch";
-      patchLink.target = "_blank";
-      patchLink.rel = "noopener noreferrer";
-      metricsRow.append(patchLink);
+      const patchBtn = el("button", "quiet-button", "查看补丁 Diff");
+      patchBtn.type = "button";
+      patchBtn.dataset.action = "view-patch";
+      patchBtn.addEventListener("click", () => {
+        openDocDrawer(
+          "runs/dispatch/" + plan.run_id + "/changes.patch",
+          "补丁 Diff · " + plan.run_id,
+          proof?.problem_solved || plan.title
+        );
+      });
+      metricsRow.append(patchBtn);
     }
     if (avail.has("visual_proof.png")) {
       const shotLink = el("a", "quiet-button", "视觉截图 PNG");
@@ -786,11 +999,17 @@ function renderSignoffInbox(isArch: boolean): HTMLElement {
       metricsRow.append(shotLink);
     }
     if (avail.has("proof_bundle.json")) {
-      const proofLink = el("a", "quiet-button", "证据包 JSON");
-      proofLink.href = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/proof_bundle.json";
-      proofLink.target = "_blank";
-      proofLink.rel = "noopener noreferrer";
-      metricsRow.append(proofLink);
+      const proofBtn = el("button", "quiet-button", "查看证据详情");
+      proofBtn.type = "button";
+      proofBtn.dataset.action = "view-proof";
+      proofBtn.addEventListener("click", () => {
+        openDocDrawer(
+          "runs/dispatch/" + plan.run_id + "/proof_bundle.json",
+          "交付证据详情 · " + plan.run_id,
+          plan.title
+        );
+      });
+      metricsRow.append(proofBtn);
     }
     if (!avail.has("changes.patch") && !avail.has("visual_proof.png")) {
       metricsRow.append(el("span", "muted", "未附带补丁或视觉截图"));
@@ -949,21 +1168,71 @@ function renderSignoffInbox(isArch: boolean): HTMLElement {
   return sec;
 }
 
+function renderProbesSection(isArch: boolean): HTMLElement {
+  const sec = el("section", "content-section r3-probes-section");
+  sec.dataset.testid = "r3-toolchain-probes";
+  const head = el("div", "r3-panel-header");
+  const headLeft = el("div");
+  headLeft.append(
+    el("span", "overline", "本机工具链实时探针 · /API/V1/PROBES"),
+    el("h2", "section-title", "本机编译、沙盒与原厂 Agent 可用性")
+  );
+  const countText = state.probesUnavailable
+    ? "探针暂不可用"
+    : String(state.probes.ready_count) + " / " + String(state.probes.total_count) + " 项就绪";
+  head.append(headLeft, el("span", "page-count", countText));
+  sec.append(head);
+
+  if (state.probesUnavailable || !state.probes.probes.length) {
+    sec.append(el("p", "empty-state", "当前后端未返回 /api/v1/probes 探针结果。"));
+    return sec;
+  }
+
+  const grid = el("div", "r3-probe-grid");
+  state.probes.probes.forEach((p) => {
+    const card = el("article", "r3-probe-card");
+    const top = el("div", "r3-probe-head");
+    top.append(el("strong", "mono", p.binary));
+    const badgeCls = p.status === "ready"
+      ? "status-badge accepted"
+      : (p.status === "broken" ? "status-badge failed" : "status-badge rejected");
+    const badgeText = p.status === "ready" ? "可用" : (p.status === "broken" ? "垫片异常" : "未安装");
+    top.append(el("span", badgeCls, badgeText));
+    card.append(top, el("h3", "", p.name));
+    if (p.version) {
+      card.append(el("p", "mono muted", p.version));
+    }
+    if (p.detail) {
+      card.append(el("p", "muted", p.detail));
+    }
+    if (isArch && p.path) {
+      card.append(el("span", "mono muted", p.path));
+    }
+    grid.append(card);
+  });
+  sec.append(grid);
+  return sec;
+}
+
 function renderOverview(container: HTMLElement): void {
   const isArch = state.perspective === "architecture";
   const heading = el("div", "page-heading");
   const headLeft = el("div");
   headLeft.append(
-    el("span", "overline", isArch ? "R3 CONTROL PLANE · ARCHITECTURE VIEW" : "R3 HUMAN-IN-THE-LOOP CONSOLE"),
-    el("h1", "", "研究与 SWE 控制总览"),
+    el("span", "overline", isArch ? "工程架构视角 · 路径锁、工具探针与审计元数据" : "人机对齐工作台 · 改了什么、是否通过、人工拍板"),
+    el("h1", "", "软件工程自治与验收总览"),
     el("p", "", isArch
-      ? "技术架构视角：展示调度路径白名单、SWE Craft Vault 资产注入、门禁命令、审批审计与完整快照元数据。"
-      : "产品体验视角：聚焦待拍板成品证据卡、四道门禁实证灯、演进因果摘要与 Mode-B OKS 知识审批。")
+      ? "技术架构视角：核对调度路径白名单、本机工具链探针、资产注入、门禁命令、审批审计与快照摘要。"
+      : "产品体验视角：先确认本机工具链状态，再审核每张改动卡片的修改范围与补丁 Diff，最后拍板通过或打回。")
   );
-  heading.append(headLeft, el("span", "page-count mono", state.health ? state.health.oks_snapshot_ref.slice(0, 26) + "…" : ""));
+  const headingBadge = isArch
+    ? (state.health ? "wiki: " + state.health.oks_snapshot_ref.slice(0, 18) + "…" : "")
+    : (state.probesUnavailable ? "" : "工具链 " + String(state.probes.ready_count) + "/" + String(state.probes.total_count) + " 就绪");
+  heading.append(headLeft, el("span", "page-count mono", headingBadge));
 
   const digestStrip = renderNotifyDigestStrip();
   const signoffInbox = renderSignoffInbox(isArch);
+  const probesSec = renderProbesSection(isArch);
 
   const passedRuns = state.runs.filter((r) => r.status === "passed").length;
   const fallbackExcluded = state.runs.filter((r) => r.fallback_triggered).length;
@@ -977,19 +1246,19 @@ function renderOverview(container: HTMLElement): void {
     strip.append(box);
   };
   addKPI(
-    "调度单与运行轨迹",
-    String(state.dispatches.length) + " / " + String(state.runs.length),
-    deliveredDispatches + " 交付调度 · " + passedRuns + " 通过轨迹 · " + fallbackExcluded + " 兜底已剥离"
+    "已交付调度任务",
+    String(deliveredDispatches) + " / " + String(state.dispatches.length) + " 份",
+    "正式轨迹 " + String(passedRuns) + " 条通过 · 已剥离兜底 " + String(fallbackExcluded) + " 条"
   );
   addKPI(
-    "演进记录与帕累托裁决",
-    String(state.evolution.length) + " / " + String(state.verdicts.length),
-    latestVerdict ? "最新裁决：" + statusLabelText(latestVerdict.verdict) : (state.evolution.length ? "已有实测演进记录，暂无批次裁决" : "暂无演进与批次裁决")
+    "演进流水与批次对比",
+    String(state.evolution.length) + " 条",
+    latestVerdict ? "最新批次裁决：" + statusLabelText(latestVerdict.verdict) : "当前按单次调度门禁流核验"
   );
   addKPI(
-    "OKS 活跃知识卡",
-    String(state.wiki.total_cards),
-    state.drafts.promotable_count + " 张可晋升 / " + state.drafts.total_drafts + " 草稿"
+    "模块与知识资产",
+    String(state.wiki.total_cards + (state.assets.business_modules?.length || 0)) + " 项",
+    String(state.assets.ui_presets?.length || 0) + " 套视觉原型 · " + String(state.assets.business_modules?.length || 0) + " 个业务模块 · " + String(state.wiki.total_cards) + " 张活跃规范卡"
   );
 
   const grid = el("div", "r3-cards-grid");
@@ -997,27 +1266,27 @@ function renderOverview(container: HTMLElement): void {
   const cardData: Array<{ hash: string; pill: string; pillClass: string; title: string; desc: string; cta: string }> = [
     {
       hash: "#/research",
-      pill: "VIEW 01 · DISPATCH & X6 SSE",
+      pill: "视图 01 · 任务调度与实时流",
       pillClass: "sage",
       title: "任务调度、四道门禁灯与轨迹回放",
-      desc: "查看 L1/L2/L3 风险分级、L1 短路快车道、纵向切片工单与真实门禁灯，并配合 AntV X6 与 SSE 回放执行轨迹。",
-      cta: "进入调度与轨迹 →",
+      desc: "查看 L1/L2/L3 风险分级、L1 短路快车道、隔离工作区状态，并用工作流图与事件流回放执行细节。",
+      cta: "查看调度与轨迹 →",
     },
     {
       hash: "#/experiments",
-      pill: "VIEW 02 · EVOLUTION & 4D PARETO",
+      pill: "视图 02 · 演进与多维对比",
       pillClass: "sand",
-      title: "演进因果时间线与四维帕累托",
-      desc: "追溯 evolution.jsonl 触发源、门禁通过比与人工修订差值，并对比 Delivery / Safety / Economics / Complexity 四维裁决。",
-      cta: "查看演进与帕累托 →",
+      title: "演进因果时间线与四维综合对比",
+      desc: "追溯每次修改的触发原因、门禁通过情况、人工修订行数，以及交付/安全/成本/复杂度四维对比。",
+      cta: "查看演进与指标对比 →",
     },
     {
       hash: "#/knowledge",
-      pill: "VIEW 03 · MODE-B GOVERNANCE",
+      pill: "视图 03 · 知识与模块库",
       pillClass: "lavender",
-      title: "Mode-B OKS 审批与减法台",
-      desc: "审核 drafts/ 过拟合自检结果并签字晋升至 wiki/，或对失效/冲突卡片执行 Deprecate 减法归档。",
-      cta: "打开审批台 →",
+      title: "UI 视觉原型、业务模块包与 OKS 审批",
+      desc: "直接预览模块建表 SQL 与蓝图文档，并把通过自检的草稿经验签字晋升或做减法归档。",
+      cta: "打开知识与模块库 →",
     },
   ];
 
@@ -1040,7 +1309,7 @@ function renderOverview(container: HTMLElement): void {
 
   const nodes: HTMLElement[] = [heading];
   if (digestStrip) nodes.push(digestStrip);
-  nodes.push(strip, signoffInbox, grid);
+  nodes.push(strip, signoffInbox, probesSec, grid);
   if (isArch && state.health) {
     const archInfo = el("section", "content-section");
     archInfo.style.marginTop = "22px";
@@ -1719,11 +1988,11 @@ function renderExperiments(container: HTMLElement): void {
   const heading = el("div", "page-heading");
   const left = el("div");
   left.append(
-    el("span", "overline", "EVOLUTION TIMELINE & 4D PARETO BOARD"),
-    el("h1", "", "演进因果时间线与四维帕累托裁决"),
+    el("span", "overline", "EVOLUTION TIMELINE & 4D COMPARISON"),
+    el("h1", "", "演进因果时间线与四维指标对比"),
     el("p", "", isArch
-      ? "技术架构视角：核对 evolution.jsonl 证据路径、注入资产 ID、治理策略哈希与四维帕累托指标。"
-      : "产品体验视角：按因果时间线追踪交付门禁与修订摘要，并对比隔离裁判生成的四维帕累托裁决。")
+      ? "技术架构视角：核对 evolution.jsonl 证据路径、注入资产 ID、治理策略哈希与四维对比指标。"
+      : "产品体验视角：按时间线追踪每次自动修改的原因与门禁通过情况，并对比基线/候选在交付、安全、成本与复杂度上的变化。")
   );
   heading.append(left, el("span", "page-count", state.evolution.length + " 条演进 · " + state.verdicts.length + " 份裁决"));
 
@@ -2022,19 +2291,35 @@ function renderAssetGovernancePanel(isArch: boolean): HTMLElement {
         }
       }
 
-      const repoLinks = (mod.reference_repos || []).filter((r) => Boolean(safeUrl(r.url)));
-      if (repoLinks.length > 0) {
-        const linkRow = el("div", "r3-link-list");
-        repoLinks.forEach((r) => {
-          const clean = safeUrl(r.url);
-          if (!clean) return;
-          const a = el("a", "quiet-button", r.name || "参考仓");
-          a.href = clean;
-          a.target = "_blank";
-          a.rel = "noopener noreferrer";
-          linkRow.append(a);
+      const actionRow = el("div", "r3-link-list");
+      if (mod.path) {
+        const cleanModPath = mod.path.replace(/\/+$/, "");
+        const sqlBtn = el("button", "quiet-button", "查看建表 SQL");
+        sqlBtn.type = "button";
+        sqlBtn.dataset.action = "view-sql";
+        sqlBtn.addEventListener("click", () => {
+          openDocDrawer(cleanModPath + "/schema.sql", modID + " · SQLite 建表语句", mod.domain || "");
         });
-        card.append(linkRow);
+        const bpBtn = el("button", "quiet-button", "查看模块蓝图");
+        bpBtn.type = "button";
+        bpBtn.dataset.action = "view-blueprint";
+        bpBtn.addEventListener("click", () => {
+          openDocDrawer(cleanModPath + "/blueprint.md", modID + " · 业务模块设计蓝图", mod.domain || "");
+        });
+        actionRow.append(sqlBtn, bpBtn);
+      }
+      const repoLinks = (mod.reference_repos || []).filter((r) => Boolean(safeUrl(r.url)));
+      repoLinks.forEach((r) => {
+        const clean = safeUrl(r.url);
+        if (!clean) return;
+        const a = el("a", "quiet-button", r.name || "参考仓");
+        a.href = clean;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        actionRow.append(a);
+      });
+      if (actionRow.childElementCount > 0) {
+        card.append(actionRow);
       }
 
       modGrid.append(card);
@@ -2183,6 +2468,14 @@ function renderPageR3(): void {
     else link.removeAttribute("aria-current");
   });
 
+  const pageTitleMap: Record<R3Page, string> = {
+    overview: "工作台总览",
+    research: "任务与日志流",
+    experiments: "演进与指标对比",
+    knowledge: "知识与模块库",
+  };
+  document.title = pageTitleMap[page] + " · Auto Research";
+
   if (page === "research") renderResearchReplay(content);
   else if (page === "experiments") renderExperiments(content);
   else if (page === "knowledge") renderKnowledgeApproval(content);
@@ -2205,6 +2498,7 @@ async function reloadAll(showNotice: boolean): Promise<void> {
       budgetRes,
       assetsRes,
       notifyRes,
+      probesRes,
       decisionsRes,
     ] = await Promise.all([
       fetchJSON<HealthInfo>("/api/v1/health"),
@@ -2217,6 +2511,7 @@ async function reloadAll(showNotice: boolean): Promise<void> {
       fetchOptionalJSON<BudgetInfo | null>("/api/v1/budget", null),
       fetchOptionalJSON<AssetsCatalogResponse>("/api/v1/assets", { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_summary: null }),
       fetchOptionalJSON<NotifyResponse>("/api/v1/notify", { has_report: false, latest: null }),
+      fetchOptionalJSON<ProbesResponse>("/api/v1/probes", { ready_count: 0, total_count: 0, probes: [] }),
       fetchOptionalJSON<{ total: number; decisions?: DecisionRecord[] }>("/api/v1/decisions", { total: 0, decisions: [] }),
     ]);
     state.health = health;
@@ -2233,12 +2528,14 @@ async function reloadAll(showNotice: boolean): Promise<void> {
     state.assets = assetsRes.data || { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_summary: null };
     state.assetsUnavailable = assetsRes.unavailable;
     state.notify = notifyRes.data || { has_report: false, latest: null };
+    state.probes = probesRes.data || { ready_count: 0, total_count: 0, probes: [] };
+    state.probesUnavailable = probesRes.unavailable;
     state.decisions = decisionsRes.data.decisions || [];
     updateBudgetCapsule();
     pageState.hidden = true;
     content.hidden = false;
     renderPageR3();
-    if (showNotice) showToast("已刷新 R3 控制面实时数据。");
+    if (showNotice) showToast("已刷新工作台实时数据。");
   } catch (err) {
     pageState.hidden = false;
     pageState.classList.add("error");

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import pathlib
 import sys
+import tempfile
+import unittest
 from unittest import mock
-
-import pytest
 
 WORKERS_PY_DIR = pathlib.Path(__file__).resolve().parents[1]
 REPO_ROOT = WORKERS_PY_DIR.parent.parent
@@ -110,7 +111,7 @@ def _write_run_bundle(
     return rd
 
 
-def test_filter_formal_trials_strips_fallback_and_infra_noise(tmp_path: pathlib.Path) -> None:
+def _case_filter_formal_trials_strips_fallback_and_infra_noise(tmp_path: pathlib.Path) -> None:
     recipe = _load_base_recipe()
     r1 = _write_run_bundle(tmp_path, "run-clean-pass", task_id="t1", recipe=recipe, status="passed", target_passed=True)
     r2 = _write_run_bundle(
@@ -155,7 +156,7 @@ def test_filter_formal_trials_strips_fallback_and_infra_noise(tmp_path: pathlib.
     assert by_id["run-intent-gap"]["failure_category"] == "intent_gap"
 
 
-def test_shinka_mad_sigmoid_scale_invariance_and_fertility_decay() -> None:
+def _case_shinka_mad_sigmoid_scale_invariance_and_fertility_decay() -> None:
     entries_base = [
         {"entry_id": "a", "children_count": 0, "fitness": {"raw_fitness": 0.42}},
         {"entry_id": "b", "children_count": 0, "fitness": {"raw_fitness": 0.68}},
@@ -170,7 +171,7 @@ def test_shinka_mad_sigmoid_scale_invariance_and_fertility_decay() -> None:
     probs_base = evolve_recipe.compute_shinka_sampling_weights(entries_base)
     probs_rescaled = evolve_recipe.compute_shinka_sampling_weights(entries_rescaled)
     for p1, p2 in zip(probs_base, probs_rescaled):
-        assert p1 == pytest.approx(p2, abs=1e-9)
+        assert abs(p1 - p2) <= 1e-9
 
     # Fertility decay 1/(1 + children_count): over-sampled parent 'c' yields priority to sibling 'd'
     entries_base[2]["children_count"] = 5
@@ -178,7 +179,7 @@ def test_shinka_mad_sigmoid_scale_invariance_and_fertility_decay() -> None:
     assert probs_decayed[3] > probs_decayed[2] * 5.5
 
 
-def test_structural_fingerprint_ignores_cosmetic_metadata() -> None:
+def _case_structural_fingerprint_ignores_cosmetic_metadata() -> None:
     r1 = _load_base_recipe("R-SWE-03-INTENT-DELTA-SPEC.json")
     r2 = json.loads(json.dumps(r1))
     r2["recipe_id"] = "R-SWE-03-COSMETIC-CLONE"
@@ -189,7 +190,7 @@ def test_structural_fingerprint_ignores_cosmetic_metadata() -> None:
     assert evolve_recipe.canonical_recipe_fingerprint(r1) == evolve_recipe.canonical_recipe_fingerprint(r2)
 
 
-def test_occam_razor_prunes_unnecessary_crutches_under_equal_delivery(tmp_path: pathlib.Path) -> None:
+def _case_occam_razor_prunes_unnecessary_crutches_under_equal_delivery(tmp_path: pathlib.Path) -> None:
     bloated = _load_base_recipe("R-SWE-03-INTENT-DELTA-SPEC.json")
     bloated["experimental_params"]["intent_clarify_mode"] = "enforce"
     bloated["experimental_params"]["recommended_branches_k"] = 3
@@ -225,7 +226,7 @@ def test_occam_razor_prunes_unnecessary_crutches_under_equal_delivery(tmp_path: 
     assert fit_pruned["raw_fitness"] > fit_bloated["raw_fitness"]
 
 
-def test_end_to_end_cli_persists_bandit_and_candidates(tmp_path: pathlib.Path) -> None:
+def _case_end_to_end_cli_persists_bandit_and_candidates(tmp_path: pathlib.Path) -> None:
     base_path = REPO_ROOT / "recipes" / "swe" / "R-SWE-02-DEFECT-REPAIR-v1.1-gepa.json"
     base_recipe = _load_base_recipe()
     runs_dir = tmp_path / "runs"
@@ -319,8 +320,7 @@ def test_end_to_end_cli_persists_bandit_and_candidates(tmp_path: pathlib.Path) -
     assert summary2["bandit_state"]["total_pulls"] > summary["bandit_state"]["total_pulls"]
 
 
-def test_llm_novelty_check_accounts_cost_in_ledger(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "test-dummy-key")
+def _case_llm_novelty_check_accounts_cost_in_ledger(tmp_path: pathlib.Path) -> None:
     base_recipe = _load_base_recipe()
     r1 = _write_run_bundle(tmp_path, "r1", task_id="t1", recipe=base_recipe, status="failed", target_passed=False)
     records = [evolve_recipe.analyze_run_with_r1_signals(r1)]
@@ -339,18 +339,43 @@ def test_llm_novelty_check_accounts_cost_in_ledger(monkeypatch: pytest.MonkeyPat
         def __exit__(self, *args):
             return False
 
-    with mock.patch("urllib.request.urlopen", side_effect=lambda *a, **kw: _FakeHTTPResp(fake_resp_body)):
-        res = evolve_recipe.run_recipe_evolution(
-            [base_recipe],
-            records,
-            generations=1,
-            offspring_per_generation=2,
-            llm_novelty_check=True,
-            seed=5,
-        )
+    with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "test-dummy-key"}):
+        with mock.patch("urllib.request.urlopen", side_effect=lambda *a, **kw: _FakeHTTPResp(fake_resp_body)):
+            res = evolve_recipe.run_recipe_evolution(
+                [base_recipe],
+                records,
+                generations=1,
+                offspring_per_generation=2,
+                llm_novelty_check=True,
+                seed=5,
+            )
 
     ledger = res["evolution_ledger"]
     assert ledger["novelty_llm_calls"] >= 1
     assert ledger["rejected_llm_duplicates"] >= 1
     assert ledger["novelty_llm_prompt_tokens"] >= 250
     assert ledger["novelty_llm_cost_usd"] > 0.0
+
+
+class TestEvolveRecipe(unittest.TestCase):
+    def test_filter_formal_trials_strips_fallback_and_infra_noise(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _case_filter_formal_trials_strips_fallback_and_infra_noise(pathlib.Path(td))
+
+    def test_shinka_mad_sigmoid_scale_invariance_and_fertility_decay(self) -> None:
+        _case_shinka_mad_sigmoid_scale_invariance_and_fertility_decay()
+
+    def test_structural_fingerprint_ignores_cosmetic_metadata(self) -> None:
+        _case_structural_fingerprint_ignores_cosmetic_metadata()
+
+    def test_occam_razor_prunes_unnecessary_crutches_under_equal_delivery(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _case_occam_razor_prunes_unnecessary_crutches_under_equal_delivery(pathlib.Path(td))
+
+    def test_end_to_end_cli_persists_bandit_and_candidates(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _case_end_to_end_cli_persists_bandit_and_candidates(pathlib.Path(td))
+
+    def test_llm_novelty_check_accounts_cost_in_ledger(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _case_llm_novelty_check_accounts_cost_in_ledger(pathlib.Path(td))

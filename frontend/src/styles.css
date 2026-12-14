@@ -345,3 +345,36 @@ body.saved-study-only .topbar-actions{display:none!important}
 @media(max-width:1050px){.r3-cards-grid,.r3-replay-layout,.r3-4d-grid,.r3-oks-columns,.r3-signoff-grid{grid-template-columns:1fr}}
 @media(max-width:860px){.r3-asset-grid{grid-template-columns:1fr}}
 @media(max-width:720px){.r3-x6-container{height:340px;min-height:340px;max-height:340px}.r3-select,.r3-input{max-width:none;width:100%}.topbar-actions .r3-refresh-btn{font-size:11px;padding:7px 11px}.r3-budget-capsule{font-size:10px;padding:5px 9px}}
+
+/* Probes & 520px Right-Hand Frosted-Glass Reading Drawer */
+.r3-probes-section{margin-bottom:24px}
+.r3-probe-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.r3-probe-card{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border:1px solid var(--ar-content-border);border-radius:13px;background:#fafcf9;min-width:0}
+.r3-probe-card h3{font-size:13px;line-height:1.45;color:var(--ar-content-text);margin:0}
+.r3-probe-card p{font-size:11px;line-height:1.55;margin:0}
+.r3-probe-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.r3-owned-row{display:flex;flex-wrap:wrap;gap:6px}
+
+.ar-doc-backdrop{position:fixed;inset:0;z-index:70;background:rgba(33,52,38,.18);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .2s ease}
+.ar-doc-backdrop.open{opacity:1;pointer-events:auto}
+.ar-doc-drawer{position:fixed;top:16px;right:16px;bottom:16px;z-index:75;width:min(520px,calc(100vw - 32px));display:flex;flex-direction:column;padding:16px;border-radius:18px;border:1px solid rgba(255,255,255,.88);background:rgba(248,251,246,.86);backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);box-shadow:inset 0 1px 0 #fff,0 24px 64px -18px rgba(34,54,40,.28);transform:translateX(calc(100% + 28px));opacity:0;pointer-events:none;transition:transform .24s cubic-bezier(.22,1,.36,1),opacity .2s ease}
+.ar-doc-drawer.open{transform:translateX(0);opacity:1;pointer-events:auto}
+.ar-doc-header{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:4px 4px 12px}
+.ar-doc-header-copy{min-width:0;flex:1}
+.ar-doc-header-copy h2{font-size:18px;line-height:1.45;color:var(--ar-content-text);margin:4px 0 4px;outline:none}
+.ar-doc-header-copy p{font-size:12px;line-height:1.6}
+.ar-doc-metabar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;margin-bottom:12px;border-radius:11px;border:1px solid #e1e9dc;background:#ffffffcc}
+.ar-doc-path{color:#355641;word-break:break-all}
+.ar-doc-body{flex:1;min-height:0;overflow:auto;border-radius:13px;border:1px solid #dfe7d9;background:#fff;padding:14px}
+.ar-code-pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:var(--ar-font-mono);font-size:12px;line-height:1.75;color:#2c4234}
+.ar-code-block{font-family:var(--ar-font-mono);font-size:12px;line-height:1.7;border-radius:10px;overflow:hidden;border:1px solid #e4ece0;background:#fcfdfb}
+.ar-diff-line{padding:1px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ar-diff-line.add{background:#e8f4e8;color:#215b31}
+.ar-diff-line.del{background:#faeae8;color:#8c322b}
+.ar-diff-line.hunk{background:#edf2f7;color:#39587a;font-weight:600}
+.ar-diff-line.meta{background:#f2f5ef;color:#5f7062;font-weight:600}
+.ar-diff-line.ctx{color:#394a3d}
+.has-doc-drawer{overflow:hidden}
+@media(max-width:1200px){.r3-probe-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.r3-probe-grid{grid-template-columns:1fr}.ar-doc-drawer{top:0;right:0;bottom:0;width:100%;max-width:none;border-radius:0;padding:12px}}
+@media(prefers-reduced-motion:reduce){.ar-doc-backdrop,.ar-doc-drawer{transition:none}}

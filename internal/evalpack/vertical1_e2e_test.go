@@ -104,6 +104,9 @@ type fixtureTaskSpec struct {
 }
 
 func TestVertical1BatchJudgeGateMode2E2E(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping heavy nested-build/worktree E2E test in -short mode")
+	}
 	repoRootAbs, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)

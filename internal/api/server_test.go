@@ -722,6 +722,92 @@ func TestAPIDispatchArtifactsAllowlistAndSecurity(t *testing.T) {
 	}
 }
 
+func TestAPIProbesAndDocAllowlist(t *testing.T) {
+	tmp := t.TempDir()
+	runsDir := filepath.Join(tmp, "runs")
+	kbDir := filepath.Join(tmp, "kb")
+	modDir := filepath.Join(tmp, "assets", "business-modules", "auth-rbac")
+	patchDir := filepath.Join(runsDir, "dispatch", "swe-real-patch-01")
+	if err := os.MkdirAll(kbDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(modDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(patchDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modDir, "schema.sql"), []byte("CREATE TABLE users (id TEXT PRIMARY KEY);\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(patchDir, "changes.patch"), []byte("diff --git a/x.go b/x.go\n+ok\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, ".env.local"), []byte("SECRET_TOKEN=nope\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	outsideFile := filepath.Join(t.TempDir(), "escape.md")
+	if err := os.WriteFile(outsideFile, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Symlink(outsideFile, filepath.Join(tmp, "assets", "escape.md"))
+
+	h := NewHandler(Config{RunsDir: runsDir, KBDir: kbDir, RepoRoot: tmp})
+
+	// 1. Probes endpoint returns 200 with go/python3/git/codex/claude/gemini probes.
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/probes", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/probes expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var probesPayload struct {
+		TotalCount int `json:"total_count"`
+		ReadyCount int `json:"ready_count"`
+		Probes     []struct {
+			ID        string `json:"id"`
+			Status    string `json:"status"`
+			Available bool   `json:"available"`
+		} `json:"probes"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &probesPayload); err != nil {
+		t.Fatalf("decode /api/v1/probes failed: %v", err)
+	}
+	if probesPayload.TotalCount < 6 || len(probesPayload.Probes) != probesPayload.TotalCount {
+		t.Fatalf("unexpected probes payload: %+v", probesPayload)
+	}
+
+	// 2. Doc reader loads allowlisted assets SQL and runs patch.
+	for _, wantPath := range []string{
+		"assets/business-modules/auth-rbac/schema.sql",
+		"runs/dispatch/swe-real-patch-01/changes.patch",
+	} {
+		dRec := httptest.NewRecorder()
+		h.ServeHTTP(dRec, httptest.NewRequest(http.MethodGet, "/api/v1/doc?path="+wantPath, nil))
+		if dRec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/doc?path=%s expected 200, got %d: %s", wantPath, dRec.Code, dRec.Body.String())
+		}
+		if !strings.Contains(dRec.Body.String(), `"content":`) {
+			t.Fatalf("missing content in response for %s", wantPath)
+		}
+	}
+
+	// 3. Path traversal, .env.local, and symlink escape must all be blocked (403).
+	for _, badPath := range []string{
+		"../.env.local",
+		".env.local",
+		"assets/../../.env.local",
+		"assets/escape.md",
+		"internal/store/sqlite.go",
+	} {
+		bRec := httptest.NewRecorder()
+		h.ServeHTTP(bRec, httptest.NewRequest(http.MethodGet, "/api/v1/doc?path="+badPath, nil))
+		if bRec.Code != http.StatusForbidden {
+			t.Fatalf("GET /api/v1/doc?path=%s expected 403 Forbidden, got %d: %s", badPath, bRec.Code, bRec.Body.String())
+		}
+	}
+}
+
 func TestDispatchPostOptInIdempotencyValidationAndAGUIEvents(t *testing.T) {
 	tmp := t.TempDir()
 	runsDir := filepath.Join(tmp, "runs")

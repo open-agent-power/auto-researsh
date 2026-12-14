@@ -5,6 +5,7 @@ package api
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"os/exec"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -76,6 +79,8 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/v1/budget", s.handleBudget)
 	mux.HandleFunc("/api/v1/assets", s.handleAssets)
 	mux.HandleFunc("/api/v1/notify", s.handleNotify)
+	mux.HandleFunc("/api/v1/probes", s.handleProbes)
+	mux.HandleFunc("/api/v1/doc", s.handleDoc)
 	mux.HandleFunc("/api/v1/oks/drafts", s.handleOKSDrafts)
 	mux.HandleFunc("/api/v1/oks/wiki", s.handleOKSWiki)
 	mux.HandleFunc("/api/v1/oks/promote", s.handleOKSPromote)
@@ -1213,6 +1218,227 @@ func (s *server) handleDispatchSubroute(w http.ResponseWriter, r *http.Request) 
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(raw)
+}
+
+type toolchainProbeSpec struct {
+	ID       string
+	Name     string
+	Category string
+	Binary   string
+	Args     []string
+}
+
+type toolchainProbeResult struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Category  string `json:"category"`
+	Binary    string `json:"binary"`
+	Path      string `json:"path,omitempty"`
+	Status    string `json:"status"` // ready | broken | missing
+	Available bool   `json:"available"`
+	Version   string `json:"version,omitempty"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+func (s *server) handleProbes(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	specs := []toolchainProbeSpec{
+		{ID: "go", Name: "Go 编译与底座", Category: "runtime", Binary: "go", Args: []string{"version"}},
+		{ID: "python3", Name: "Python 评测与演化脚本", Category: "runtime", Binary: "python3", Args: []string{"--version"}},
+		{ID: "node", Name: "Node.js 前端构建工具链", Category: "runtime", Binary: "node", Args: []string{"--version"}},
+		{ID: "git", Name: "Git 隔离工作区", Category: "runtime", Binary: "git", Args: []string{"--version"}},
+		{ID: "docker", Name: "Docker 无网盲审容器", Category: "sandbox", Binary: "docker", Args: []string{"--version"}},
+		{ID: "codex", Name: "Codex 原厂编程 Agent", Category: "agent", Binary: "codex", Args: []string{"--version"}},
+		{ID: "claude", Name: "Claude Code 原厂编程 Agent", Category: "agent", Binary: "claude", Args: []string{"--version"}},
+		{ID: "gemini", Name: "Gemini CLI 原厂编程 Agent", Category: "agent", Binary: "gemini", Args: []string{"--version"}},
+	}
+
+	results := make([]toolchainProbeResult, len(specs))
+	var wg sync.WaitGroup
+	for i, spec := range specs {
+		wg.Add(1)
+		go func(idx int, sp toolchainProbeSpec) {
+			defer wg.Done()
+			res := toolchainProbeResult{
+				ID:       sp.ID,
+				Name:     sp.Name,
+				Category: sp.Category,
+				Binary:   sp.Binary,
+				Status:   "missing",
+			}
+			binPath, err := exec.LookPath(sp.Binary)
+			if err != nil {
+				res.Detail = "未在当前环境 PATH 中找到可执行文件"
+				results[idx] = res
+				return
+			}
+			res.Path = binPath
+			ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, binPath, sp.Args...)
+			out, runErr := cmd.CombinedOutput()
+			firstLine := ""
+			for _, ln := range strings.Split(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n") {
+				trimmed := strings.TrimSpace(ln)
+				if trimmed != "" {
+					firstLine = trimmed
+					break
+				}
+			}
+			if len(firstLine) > 120 {
+				firstLine = firstLine[:120] + "..."
+			}
+			if runErr == nil {
+				res.Status = "ready"
+				res.Available = true
+				res.Version = firstLine
+				if firstLine == "" {
+					res.Version = "可用"
+				}
+			} else {
+				res.Status = "broken"
+				res.Available = false
+				res.Version = firstLine
+				if strings.Contains(strings.ToLower(firstLine), "volta") {
+					res.Detail = "检测到失效的 Windows/Volta 垫片，请安装原生 Linux CLI 或切换可用 Worker"
+				} else {
+					res.Detail = fmt.Sprintf("命令退出失败: %v", runErr)
+				}
+			}
+			results[idx] = res
+		}(i, spec)
+	}
+	wg.Wait()
+
+	readyCount := 0
+	for _, item := range results {
+		if item.Available {
+			readyCount++
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"checked_at":  time.Now().UTC().Format(time.RFC3339),
+		"repo_root":   s.cfg.RepoRoot,
+		"ready_count": readyCount,
+		"total_count": len(results),
+		"probes":      results,
+	})
+}
+
+func (s *server) handleDoc(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	raw := strings.TrimSpace(r.URL.Query().Get("path"))
+	if raw == "" || strings.ContainsRune(raw, 0) || strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "\\") {
+		writeErr(w, http.StatusForbidden, "invalid or forbidden doc path")
+		return
+	}
+	slashRaw := strings.ReplaceAll(raw, "\\", "/")
+	for _, seg := range strings.Split(slashRaw, "/") {
+		if seg == ".." || seg == ".git" {
+			writeErr(w, http.StatusForbidden, "path traversal not allowed")
+			return
+		}
+	}
+	cleanSlash := strings.TrimPrefix(path.Clean(slashRaw), "./")
+	if cleanSlash == "." || cleanSlash == "" || strings.HasPrefix(cleanSlash, "../") {
+		writeErr(w, http.StatusForbidden, "invalid doc path")
+		return
+	}
+
+	allowedPrefix := false
+	for _, prefix := range []string{"assets/", "kb/", "docs/", "contracts/", "runs/"} {
+		if strings.HasPrefix(cleanSlash, prefix) {
+			allowedPrefix = true
+			break
+		}
+	}
+	if !allowedPrefix {
+		writeErr(w, http.StatusForbidden, "doc path outside allowlisted directories")
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(cleanSlash))
+	switch ext {
+	case ".md", ".sql", ".json", ".patch", ".diff", ".txt", ".yaml", ".yml", ".jsonl", ".log", ".csv":
+	default:
+		writeErr(w, http.StatusForbidden, "unsupported doc file extension")
+		return
+	}
+
+	baseRoot := s.cfg.RepoRoot
+	relPath := cleanSlash
+	if strings.HasPrefix(cleanSlash, "runs/") {
+		baseRoot = s.cfg.RunsDir
+		relPath = strings.TrimPrefix(cleanSlash, "runs/")
+	}
+	if strings.TrimSpace(baseRoot) == "" || strings.TrimSpace(relPath) == "" {
+		writeErr(w, http.StatusForbidden, "root directory unavailable")
+		return
+	}
+
+	realRoot, err := filepath.EvalSymlinks(baseRoot)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "base directory not found")
+		return
+	}
+	candidate := filepath.Join(baseRoot, filepath.FromSlash(relPath))
+	realTarget, err := filepath.EvalSymlinks(candidate)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeErr(w, http.StatusNotFound, "doc not found")
+			return
+		}
+		writeErr(w, http.StatusForbidden, "unresolvable doc path")
+		return
+	}
+	relFromRoot, err := filepath.Rel(realRoot, realTarget)
+	if err != nil || relFromRoot == ".." || strings.HasPrefix(relFromRoot, ".."+string(os.PathSeparator)) {
+		writeErr(w, http.StatusForbidden, "symlink escape blocked")
+		return
+	}
+
+	info, err := os.Stat(realTarget)
+	if err != nil || !info.Mode().IsRegular() {
+		writeErr(w, http.StatusNotFound, "doc is not a regular file")
+		return
+	}
+
+	const maxDocBytes = 512 * 1024
+	f, err := os.Open(realTarget)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to open doc")
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	buf, err := io.ReadAll(io.LimitReader(f, maxDocBytes+1))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "failed to read doc")
+		return
+	}
+	truncated := false
+	if len(buf) > maxDocBytes {
+		buf = buf[:maxDocBytes]
+		truncated = true
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path":       cleanSlash,
+		"name":       filepath.Base(realTarget),
+		"ext":        ext,
+		"size_bytes": info.Size(),
+		"truncated":  truncated,
+		"content":    string(buf),
+	})
 }
 
 func (s *server) handleAssets(w http.ResponseWriter, r *http.Request) {

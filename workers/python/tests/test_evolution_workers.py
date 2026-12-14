@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import pathlib
-import pytest
+import tempfile
+import unittest
 
 from workers.python.reflect_gepa_sim import (
     analyze_single_run,
@@ -57,7 +58,7 @@ def _make_mock_run(
     return rd
 
 
-def test_reflect_gepa_sim_scrubs_paths_and_emits_schema_valid_drafts(tmp_path: pathlib.Path) -> None:
+def _case_reflect_gepa_sim_scrubs_paths_and_emits_schema_valid_drafts(tmp_path: pathlib.Path) -> None:
     runs_root = tmp_path / "runs"
     _make_mock_run(
         runs_root,
@@ -96,7 +97,7 @@ def test_reflect_gepa_sim_scrubs_paths_and_emits_schema_valid_drafts(tmp_path: p
     assert "test_alpha.py" not in unowned_card["proposed_anti_pattern"]
 
 
-def test_expel_paired_contrast_awm_sequence_and_wiki_reconciliation(tmp_path: pathlib.Path) -> None:
+def _case_expel_paired_contrast_awm_sequence_and_wiki_reconciliation(tmp_path: pathlib.Path) -> None:
     runs_root = tmp_path / "runs"
     # Fast clean run on task_gamma (4 steps, 1 green test -> finish)
     _make_mock_run(
@@ -183,7 +184,7 @@ def test_expel_paired_contrast_awm_sequence_and_wiki_reconciliation(tmp_path: pa
     assert any(p["pareto_optimal"] for p in report["gepa_pareto_candidates"])
 
 
-def test_train_rft_lora_curates_only_clean_passed_and_enforces_100_gate(tmp_path: pathlib.Path) -> None:
+def _case_train_rft_lora_curates_only_clean_passed_and_enforces_100_gate(tmp_path: pathlib.Path) -> None:
     runs_root = tmp_path / "runs"
     # 1. Clean passed run -> accepted
     _make_mock_run(
@@ -223,7 +224,7 @@ def test_train_rft_lora_curates_only_clean_passed_and_enforces_100_gate(tmp_path
     assert "<workspace>" in sft_text
 
     # Verify 100-trajectory gate blocks premature GPU training.
-    with pytest.raises(RuntimeError, match="anti-overfitting P2 gate blocked training"):
+    with unittest.TestCase().assertRaisesRegex(RuntimeError, "anti-overfitting P2 gate blocked training"):
         run_lora_training(
             manifest,
             base_model="Qwen/Qwen2.5-Coder-7B-Instruct",
@@ -231,3 +232,17 @@ def test_train_rft_lora_curates_only_clean_passed_and_enforces_100_gate(tmp_path
             job_id="job-1",
             allow_small_sample_smoke=False,
         )
+
+
+class TestEvolutionWorkers(unittest.TestCase):
+    def test_reflect_gepa_sim_scrubs_paths_and_emits_schema_valid_drafts(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _case_reflect_gepa_sim_scrubs_paths_and_emits_schema_valid_drafts(pathlib.Path(td))
+
+    def test_expel_paired_contrast_awm_sequence_and_wiki_reconciliation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _case_expel_paired_contrast_awm_sequence_and_wiki_reconciliation(pathlib.Path(td))
+
+    def test_train_rft_lora_curates_only_clean_passed_and_enforces_100_gate(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            _case_train_rft_lora_curates_only_clean_passed_and_enforces_100_gate(pathlib.Path(td))

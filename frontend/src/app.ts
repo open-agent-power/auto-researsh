@@ -161,7 +161,7 @@ function renderRoute(): void {
   if (!project) return;
   closePreview(false);rememberCanvas();board?.dispose(); board=null;boardDirty=false;
   const hash=location.hash || "#/overview"; const route=parseRoute(hash); activeHash=hash;
-  document.title=pageLabels[route.page]+" · 空间研究";
+  document.title=pageLabels[route.page]+" · Auto Research";
   const activePage=route.page==="read" ? parseRoute(route.from).page : route.page;
   document.querySelectorAll<HTMLAnchorElement>("[data-page]").forEach((link)=>{const active=link.dataset.page===activePage;link.classList.toggle("active",active);if(active)link.setAttribute("aria-current","page");else link.removeAttribute("aria-current");});
   const result=renderPage(content,route,context());
