@@ -17,6 +17,7 @@ import (
 	"github.com/open-agent-power/auto-research-agentarts/internal/gate"
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
 	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
+	"github.com/open-agent-power/auto-research-agentarts/internal/sweflow"
 )
 
 func TestAPIR3ReplayVerdictsAndOKSApproval(t *testing.T) {
@@ -972,5 +973,151 @@ func TestDispatchPostOptInIdempotencyValidationAndAGUIEvents(t *testing.T) {
 	qSSE.Body.Close()
 	if qSSE.StatusCode != http.StatusOK || !strings.Contains(string(rawQSSE), `"ag_ui_type":"RUN_STARTED"`) {
 		t.Fatalf("expected queued dispatch SSE to emit RUN_STARTED, status=%d body=\n%s", qSSE.StatusCode, string(rawQSSE))
+	}
+}
+
+func TestAPIBenchmarksLatestVisualHealthAndPostDecisions(t *testing.T) {
+	repoRoot, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	runsDir := filepath.Join(tmp, "runs")
+	kbDir := filepath.Join(tmp, "kb", "oks")
+
+	srv := httptest.NewServer(NewHandler(Config{
+		RepoRoot:      repoRoot,
+		RunsDir:       runsDir,
+		KBDir:         kbDir,
+		AllowDispatch: true,
+	}))
+	defer srv.Close()
+	client := srv.Client()
+
+	// 1. GET /api/v1/benchmarks/latest gracefully returns ready=false when missing (no 500).
+	bResp, err := client.Get(srv.URL + "/api/v1/benchmarks/latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var emptyBench struct {
+		Ready  bool   `json:"ready"`
+		Status string `json:"status"`
+	}
+	_ = json.NewDecoder(bResp.Body).Decode(&emptyBench)
+	bResp.Body.Close()
+	if bResp.StatusCode != http.StatusOK || emptyBench.Ready || emptyBench.Status != "empty" {
+		t.Fatalf("expected 200 ready=false empty state, got %d %+v", bResp.StatusCode, emptyBench)
+	}
+
+	// 2. When runs/benchmarks/latest.json exists, GET /api/v1/benchmarks/latest returns it with ready=true.
+	benchDir := filepath.Join(runsDir, "benchmarks")
+	if err := os.MkdirAll(benchDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeJSONFile(t, filepath.Join(benchDir, "latest.json"), map[string]any{
+		"schema_version": "auto-research.swe-benchmark/v0.1",
+		"paid_api_calls": 0,
+		"summary":        map[string]any{"all_passed": true},
+	})
+	bResp2, err := client.Get(srv.URL + "/api/v1/benchmarks/latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var readyBench struct {
+		Ready        bool `json:"ready"`
+		PaidAPICalls int  `json:"paid_api_calls"`
+	}
+	_ = json.NewDecoder(bResp2.Body).Decode(&readyBench)
+	bResp2.Body.Close()
+	if bResp2.StatusCode != http.StatusOK || !readyBench.Ready || readyBench.PaidAPICalls != 0 {
+		t.Fatalf("expected 200 ready=true benchmark payload, got %d %+v", bResp2.StatusCode, readyBench)
+	}
+
+	// 3. GET /api/v1/dispatch exposes visual_health.json and artifact route serves it.
+	dispatchDir := filepath.Join(runsDir, "dispatch", "swe-vis-01")
+	if err := os.MkdirAll(dispatchDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeJSONFile(t, filepath.Join(dispatchDir, "plan.json"), sweflow.DispatchPlan{
+		RunID:              "swe-vis-01",
+		TaskID:             "UI-VIS",
+		Title:              "Visual gate check",
+		CurrentStage:       sweflow.StateDelivered,
+		InjectedAssetIDs:   []string{"ui-01-visual-hierarchy-and-anti-slop"},
+		UpdatedAt:          "2026-12-14T12:00:00Z",
+	})
+	writeJSONFile(t, filepath.Join(dispatchDir, "visual_health.json"), sweflow.VisualHealthReport{
+		SchemaVersion: sweflow.VisualHealthSchemaVersion,
+		RunID:         "swe-vis-01",
+		Triggered:     true,
+		Status:        sweflow.VisualStatusDegradedStatic,
+		CaptureMode:   sweflow.VisualCaptureModeStaticAudit,
+		Passed:        true,
+	})
+	dResp, err := client.Get(srv.URL + "/api/v1/dispatch")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dList struct {
+		Dispatches []dispatchRecord `json:"dispatches"`
+	}
+	_ = json.NewDecoder(dResp.Body).Decode(&dList)
+	dResp.Body.Close()
+	if len(dList.Dispatches) != 1 || dList.Dispatches[0].VisualHealth == nil || dList.Dispatches[0].VisualHealth.Status != sweflow.VisualStatusDegradedStatic {
+		t.Fatalf("expected visual_health in GET /api/v1/dispatch, got %+v", dList.Dispatches)
+	}
+	vhArt, err := client.Get(srv.URL + "/api/v1/dispatch/swe-vis-01/artifact/visual_health.json")
+	if err != nil || vhArt.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 for visual_health.json artifact, got %v err=%v", vhArt, err)
+	}
+	vhArt.Body.Close()
+
+	// 4. POST /api/v1/decisions (reject with notes + blame) triggers FastLoopRefresh + Mode-B draft, and approve records positive utility weight.
+	rejResp, err := client.Post(srv.URL+"/api/v1/decisions", "application/json", strings.NewReader(`{
+		"request_id": "dec-post-rej-1",
+		"run_id": "swe-vis-01",
+		"decision": "reject",
+		"reviewer": "feng",
+		"blamed_asset_ids": ["ui-10-motion-discipline-and-micro-interactions"],
+		"notes": "Layout spacing felt cramped on mobile"
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rejOut struct {
+		OK                bool                    `json:"ok"`
+		FastLoop          *sweflow.FastLoopResult `json:"fast_loop"`
+		FixupDraftRelPath string                  `json:"fixup_draft_rel_path"`
+	}
+	_ = json.NewDecoder(rejResp.Body).Decode(&rejOut)
+	rejResp.Body.Close()
+	if rejResp.StatusCode != http.StatusOK || !rejOut.OK || rejOut.FastLoop == nil || rejOut.FastLoop.TotalCards == 0 {
+		t.Fatalf("expected POST /api/v1/decisions reject to return fast_loop, got %d %+v", rejResp.StatusCode, rejOut)
+	}
+	if _, statErr := os.Stat(filepath.Join(kbDir, "drafts", "fixup-swe-vis-01.json")); statErr != nil {
+		t.Fatalf("expected fixup Mode-B draft created on reject with notes: %v", statErr)
+	}
+
+	appResp, err := client.Post(srv.URL+"/api/v1/decisions", "application/json", strings.NewReader(`{
+		"request_id": "dec-post-app-1",
+		"run_id": "swe-vis-01",
+		"decision": "approve",
+		"reviewer": "feng"
+	}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var appOut struct {
+		OK       bool                    `json:"ok"`
+		FastLoop *sweflow.FastLoopResult `json:"fast_loop"`
+	}
+	_ = json.NewDecoder(appResp.Body).Decode(&appOut)
+	appResp.Body.Close()
+	if appResp.StatusCode != http.StatusOK || !appOut.OK || appOut.FastLoop == nil {
+		t.Fatalf("expected POST /api/v1/decisions approve to return fast_loop, got %d %+v", appResp.StatusCode, appOut)
+	}
+	teleRaw, err := os.ReadFile(filepath.Join(runsDir, "asset-telemetry.jsonl"))
+	if err != nil || !strings.Contains(string(teleRaw), `"utility_weight_delta":0.15`) || !strings.Contains(string(teleRaw), `"ui-01-visual-hierarchy-and-anti-slop"`) {
+		t.Fatalf("expected positive utility_weight_delta and approved_asset_ids in telemetry, err=%v raw=%s", err, string(teleRaw))
 	}
 }

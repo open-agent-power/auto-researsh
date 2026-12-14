@@ -25,6 +25,9 @@ type EngineConfig struct {
 	Assets                  AssetContextProvider
 	Worker                  Worker
 	Verifier                GateVerifier
+	VisualProof             VisualProofCapturer
+	VisualWebDir            string
+	VisualHealthURL         string
 	MaxSelfHealAttempts     int
 	RecipeID                string
 	ImmutablePaths          []string
@@ -47,9 +50,10 @@ type RunOutcome struct {
 	FinalStage   Stage          `json:"final_stage"`
 	Checkpoints  []Checkpoint   `json:"checkpoints"`
 	Plan         DispatchPlan   `json:"plan"`
-	Proof        ProofBundle    `json:"proof"`
-	Evolution    EvolutionEntry `json:"evolution"`
-	DispatchDir  string         `json:"dispatch_dir"`
+	Proof        ProofBundle         `json:"proof"`
+	Evolution    EvolutionEntry      `json:"evolution"`
+	VisualHealth *VisualHealthReport `json:"visual_health,omitempty"`
+	DispatchDir  string              `json:"dispatch_dir"`
 }
 
 // NewEngine validates config and constructs a concurrency-safe SWE automation engine.
@@ -239,6 +243,7 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 	var (
 		lastResult         WorkerResult
 		lastGates          []GateCheckResult
+		lastVisualHealth   *VisualHealthReport
 		priorDiagnostics   []string
 		allPassed          bool
 		attemptsUsed       int
@@ -403,6 +408,51 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 			}
 			continue
 		}
+		if HasFrontendChanges(res.ModifiedFiles) {
+			capturer := e.cfg.VisualProof
+			if capturer == nil {
+				capturer = &DefaultVisualProofCapturer{}
+			}
+			vh, vhErr := capturer.Capture(ctx, VisualProofRequest{
+				RepoRoot:      e.cfg.RepoRoot,
+				DispatchDir:   dispatchDir,
+				RunID:         runID,
+				ModifiedFiles: res.ModifiedFiles,
+				HealthURL:     e.cfg.VisualHealthURL,
+				WebDir:        e.cfg.VisualWebDir,
+			})
+			if vhErr != nil {
+				gates = append(gates, GateCheckResult{
+					Level:   "L2",
+					Name:    "visual-dom-health",
+					Passed:  false,
+					Command: "visual_proof:error",
+					Summary: vhErr.Error(),
+				})
+			} else {
+				vhCopy := vh
+				lastVisualHealth = &vhCopy
+				_ = writeJSONFile(filepath.Join(dispatchDir, "visual_health.json"), vhCopy)
+				appendTrace("visual_proof", map[string]any{
+					"status":          vh.Status,
+					"capture_mode":    vh.CaptureMode,
+					"passed":          vh.Passed,
+					"after_proof_rel": vh.AfterProofRel,
+					"attempt":         attempt,
+				})
+				summary := fmt.Sprintf("status=%s mode=%s html=%v refs_valid=%v", vh.Status, vh.CaptureMode, vh.DOMMetrics.HTMLExists, vh.DOMMetrics.AssetRefsValid)
+				if !vh.Passed && len(vh.Errors) > 0 {
+					summary += " errors=" + strings.Join(vh.Errors, "; ")
+				}
+				gates = append(gates, GateCheckResult{
+					Level:   "L2",
+					Name:    "visual-dom-health",
+					Passed:  vh.Passed,
+					Command: "visual_proof:" + vh.CaptureMode,
+					Summary: summary,
+				})
+			}
+		}
 		lastGates = gates
 
 		var failedGateMsgs []string
@@ -538,6 +588,7 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 		DeliveryBranch: finalDeliveryBranch,
 		TamperChecked:  tamperChecked,
 		Budget:         budgetSummary,
+		VisualHealth:   lastVisualHealth,
 		CreatedAt:      nowISO,
 	}
 	proofFile := filepath.Join(dispatchDir, "proof_bundle.json")
@@ -641,14 +692,15 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 	}
 
 	return &RunOutcome{
-		RunID:       runID,
-		Triage:      triage,
-		FinalStage:  finalStage,
-		Checkpoints: checkpoints,
-		Plan:        plan,
-		Proof:       proof,
-		Evolution:   evo,
-		DispatchDir: dispatchDir,
+		RunID:        runID,
+		Triage:       triage,
+		FinalStage:   finalStage,
+		Checkpoints:  checkpoints,
+		Plan:         plan,
+		Proof:        proof,
+		Evolution:    evo,
+		VisualHealth: lastVisualHealth,
+		DispatchDir:  dispatchDir,
 	}, nil
 }
 

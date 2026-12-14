@@ -78,6 +78,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/v1/evolution", s.handleEvolution)
 	mux.HandleFunc("/api/v1/evolution/cycles", s.handleEvolutionCycles)
 	mux.HandleFunc("/api/v1/evolve", s.handleTriggerEvolve)
+	mux.HandleFunc("/api/v1/benchmarks/latest", s.handleBenchmarksLatest)
 	mux.HandleFunc("/api/v1/search", s.handleSearch)
 	mux.HandleFunc("/api/v1/budget", s.handleBudget)
 	mux.HandleFunc("/api/v1/assets", s.handleAssets)
@@ -620,20 +621,22 @@ type DispatchMissionMeta struct {
 }
 
 type dispatchRecord struct {
-	Plan               sweflow.DispatchPlan `json:"plan"`
-	Proof              *sweflow.ProofBundle `json:"proof,omitempty"`
-	Mission            *DispatchMissionMeta `json:"mission,omitempty"`
-	AvailableArtifacts []string             `json:"available_artifacts,omitempty"`
+	Plan               sweflow.DispatchPlan        `json:"plan"`
+	Proof              *sweflow.ProofBundle        `json:"proof,omitempty"`
+	Mission            *DispatchMissionMeta        `json:"mission,omitempty"`
+	VisualHealth       *sweflow.VisualHealthReport `json:"visual_health,omitempty"`
+	AvailableArtifacts []string                    `json:"available_artifacts,omitempty"`
 }
 
 var allowedDispatchArtifacts = map[string]string{
-	"changes.patch":     "text/plain; charset=utf-8",
-	"before_proof.png":  "image/png",
-	"after_proof.png":   "image/png",
-	"visual_proof.png":  "image/png",
-	"proof_bundle.json": "application/json",
-	"plan.json":         "application/json",
-	"checkpoint.json":   "application/json",
+	"changes.patch":      "text/plain; charset=utf-8",
+	"before_proof.png":   "image/png",
+	"after_proof.png":    "image/png",
+	"visual_proof.png":   "image/png",
+	"visual_health.json": "application/json",
+	"proof_bundle.json":  "application/json",
+	"plan.json":          "application/json",
+	"checkpoint.json":    "application/json",
 }
 
 var dispatchArtifactOrder = []string{
@@ -641,6 +644,7 @@ var dispatchArtifactOrder = []string{
 	"before_proof.png",
 	"after_proof.png",
 	"visual_proof.png",
+	"visual_health.json",
 	"proof_bundle.json",
 	"plan.json",
 	"checkpoint.json",
@@ -707,6 +711,12 @@ func (s *server) handleGetDispatch(w http.ResponseWriter) {
 			var mission DispatchMissionMeta
 			if json.Unmarshal(bytes.TrimPrefix(rawMission, []byte{0xef, 0xbb, 0xbf}), &mission) == nil {
 				rec.Mission = &mission
+			}
+		}
+		if rawVH, err := os.ReadFile(filepath.Join(dispatchRoot, entry.Name(), "visual_health.json")); err == nil {
+			var vh sweflow.VisualHealthReport
+			if json.Unmarshal(bytes.TrimPrefix(rawVH, []byte{0xef, 0xbb, 0xbf}), &vh) == nil {
+				rec.VisualHealth = &vh
 			}
 		}
 		records = append(records, rec)
@@ -1036,10 +1046,15 @@ func (s *server) handleEvolutionCycles(w http.ResponseWriter, r *http.Request) {
 			fastLoop = obj
 		}
 	}
+	var latestSummary *sweflow.EvolutionHumanSummary
+	if len(cycles) > 0 {
+		latestSummary = cycles[len(cycles)-1].HumanSummary
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"total":     len(cycles),
-		"cycles":    cycles,
-		"fast_loop": fastLoop,
+		"total":                len(cycles),
+		"cycles":               cycles,
+		"latest_human_summary": latestSummary,
+		"fast_loop":            fastLoop,
 	})
 }
 
@@ -1067,9 +1082,47 @@ func (s *server) handleTriggerEvolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":    true,
-		"cycle": res,
+		"ok":            true,
+		"cycle":         res,
+		"human_summary": res.HumanSummary,
 	})
+}
+
+func (s *server) handleBenchmarksLatest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	benchPath := filepath.Join(s.cfg.RunsDir, "benchmarks", "latest.json")
+	raw, err := os.ReadFile(benchPath)
+	if errors.Is(err, os.ErrNotExist) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ready":   false,
+			"status":  "empty",
+			"message": "no benchmark report found yet; run python3 workers/python/benchmark_swe_evolution.py",
+			"path":    "runs/benchmarks/latest.json",
+		})
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &doc); err != nil || doc == nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ready":   false,
+			"status":  "invalid",
+			"message": "benchmark report JSON is unreadable",
+			"path":    "runs/benchmarks/latest.json",
+		})
+		return
+	}
+	doc["ready"] = true
+	if _, ok := doc["status"]; !ok {
+		doc["status"] = "ready"
+	}
+	writeJSON(w, http.StatusOK, doc)
 }
 
 func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -1257,16 +1310,23 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 		writeErr(w, http.StatusBadRequest, "unsafe run_id")
 		return
 	}
+	s.recordDecision(w, r, runID)
+}
 
+func (s *server) recordDecision(w http.ResponseWriter, r *http.Request, pathRunID string) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	defer r.Body.Close()
 
 	var req struct {
-		RequestID      string   `json:"request_id"`
-		Decision       string   `json:"decision"`
-		Reviewer       string   `json:"reviewer"`
-		BlamedAssetIDs []string `json:"blamed_asset_ids"`
-		Notes          string   `json:"notes"`
+		RequestID        string   `json:"request_id"`
+		RunID            string   `json:"run_id"`
+		Decision         string   `json:"decision"`
+		Reviewer         string   `json:"reviewer"`
+		BlamedAssetIDs   []string `json:"blamed_asset_ids"`
+		ApprovedAssetIDs []string `json:"approved_asset_ids"`
+		Notes            string   `json:"notes"`
+		BaseRef          string   `json:"base_ref"`
+		HeadRef          string   `json:"head_ref"`
 	}
 	dec := json.NewDecoder(r.Body)
 	if err := dec.Decode(&req); err != nil {
@@ -1276,6 +1336,19 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 			return
 		}
 		writeErr(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+
+	runID := strings.TrimSpace(pathRunID)
+	bodyRunID := strings.TrimSpace(req.RunID)
+	if runID == "" {
+		runID = bodyRunID
+	} else if bodyRunID != "" && bodyRunID != runID {
+		writeErr(w, http.StatusBadRequest, "body run_id conflicts with URL run_id")
+		return
+	}
+	if !isSafeID(runID) {
+		writeErr(w, http.StatusBadRequest, "valid run_id is required")
 		return
 	}
 
@@ -1344,7 +1417,7 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 		return
 	}
 
-	if len(record.BlamedAssetIDs) > 0 || record.Decision == "approve" || record.Decision == "reject" {
+	if len(record.BlamedAssetIDs) > 0 || record.Decision == "approve" || record.Decision == "reject" || record.Decision == "rollback" {
 		blamedOut := record.BlamedAssetIDs
 		if blamedOut == nil {
 			blamedOut = []string{}
@@ -1360,17 +1433,50 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 			telemetry["notes"] = strings.TrimSpace(record.Notes)
 		}
 		if record.Decision == "approve" {
-			if rawPlan, err := os.ReadFile(filepath.Join(s.cfg.RunsDir, "dispatch", record.RunID, "plan.json")); err == nil {
-				var dp sweflow.DispatchPlan
-				if json.Unmarshal(bytes.TrimPrefix(rawPlan, []byte{0xef, 0xbb, 0xbf}), &dp) == nil && len(dp.InjectedAssetIDs) > 0 {
-					telemetry["approved_asset_ids"] = dp.InjectedAssetIDs
+			approvedIDs := make([]string, 0, len(req.ApprovedAssetIDs))
+			for _, id := range req.ApprovedAssetIDs {
+				if t := strings.TrimSpace(id); t != "" {
+					approvedIDs = append(approvedIDs, t)
 				}
 			}
+			if len(approvedIDs) == 0 {
+				if rawPlan, err := os.ReadFile(filepath.Join(s.cfg.RunsDir, "dispatch", record.RunID, "plan.json")); err == nil {
+					var dp sweflow.DispatchPlan
+					if json.Unmarshal(bytes.TrimPrefix(rawPlan, []byte{0xef, 0xbb, 0xbf}), &dp) == nil && len(dp.InjectedAssetIDs) > 0 {
+						approvedIDs = dp.InjectedAssetIDs
+					}
+				}
+			}
+			if len(approvedIDs) > 0 {
+				telemetry["approved_asset_ids"] = approvedIDs
+				telemetry["utility_weight_delta"] = 0.15
+			}
+		} else if len(blamedOut) > 0 {
+			telemetry["utility_weight_delta"] = -0.50
 		}
 		telemetryPath := filepath.Join(s.cfg.RunsDir, "asset-telemetry.jsonl")
 		if err := appendJSONLine(telemetryPath, telemetry); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+	}
+
+	var fixupDraftRel string
+	if (record.Decision == "reject" || record.Decision == "rollback") &&
+		(strings.TrimSpace(req.BaseRef) != "" && strings.TrimSpace(req.HeadRef) != "" || record.Notes != "") {
+		if fx, fxErr := sweflow.CaptureFixupDiff(r.Context(), sweflow.FixupDiffConfig{
+			RepoRoot:       s.cfg.RepoRoot,
+			RunsDir:        s.cfg.RunsDir,
+			KBDir:          s.cfg.KBDir,
+			RunID:          record.RunID,
+			BaseRef:        strings.TrimSpace(req.BaseRef),
+			HeadRef:        strings.TrimSpace(req.HeadRef),
+			ReviewNotes:    record.Notes,
+			BlamedAssetIDs: record.BlamedAssetIDs,
+			SkipTelemetry:  true,
+			SkipFastLoop:   true,
+		}); fxErr == nil && fx != nil {
+			fixupDraftRel = fx.DraftRelPath
 		}
 	}
 
@@ -1385,30 +1491,37 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 		}
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	respBody := map[string]any{
 		"ok":                true,
 		"idempotent_replay": false,
 		"record":            record,
 		"fast_loop":         fastLoopOut,
-	})
+	}
+	if fixupDraftRel != "" {
+		respBody["fixup_draft_rel_path"] = fixupDraftRel
+	}
+	writeJSON(w, http.StatusOK, respBody)
 }
 
 func (s *server) handleDecisions(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	switch r.Method {
+	case http.MethodGet:
+		s.decisionMu.Lock()
+		records, err := readDecisionRecords(filepath.Join(s.cfg.RunsDir, "decisions.jsonl"))
+		s.decisionMu.Unlock()
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"total":     len(records),
+			"decisions": records,
+		})
+	case http.MethodPost:
+		s.recordDecision(w, r, "")
+	default:
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
 	}
-	s.decisionMu.Lock()
-	records, err := readDecisionRecords(filepath.Join(s.cfg.RunsDir, "decisions.jsonl"))
-	s.decisionMu.Unlock()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"total":     len(records),
-		"decisions": records,
-	})
 }
 
 func readDecisionRecords(path string) ([]DecisionRecord, error) {

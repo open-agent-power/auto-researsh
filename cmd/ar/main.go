@@ -25,6 +25,7 @@ import (
 	"github.com/open-agent-power/auto-research-agentarts/internal/judge"
 	"github.com/open-agent-power/auto-research-agentarts/internal/oks"
 	"github.com/open-agent-power/auto-research-agentarts/internal/recipe"
+	"github.com/open-agent-power/auto-research-agentarts/internal/sweflow"
 )
 
 const version = "0.4.0-main"
@@ -58,6 +59,8 @@ func main() {
 		os.Exit(runEvalPack(os.Args[2:]))
 	case "serve":
 		os.Exit(runServe(os.Args[2:]))
+	case "fixup":
+		os.Exit(runFixup(os.Args[2:]))
 	case "check-boundaries":
 		os.Exit(runCheckBoundaries(os.Args[2:]))
 	case "-h", "--help", "help":
@@ -87,6 +90,8 @@ Usage:
                                       Validate catalog.yaml Group Splits, list tasks, or calibrate UserSimulator
   ar serve [--addr 127.0.0.1:8090] [--runs-dir runs] [--kb kb/oks]
                                       Start HTTP/SSE decision-console backend for trace replay, 4D Pareto & OKS Mode-B
+  ar fixup --run-id <id> [--base <ref> --head <ref>] [--notes <text>] [--blamed <ids>]
+                                      Capture Human Fixup Diff into Mode-B OKS draft, evolution/telemetry ledgers & refresh FastLoop
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -744,5 +749,57 @@ func runServe(args []string) int {
 		fmt.Fprintf(os.Stderr, "serve error: %v\n", err)
 		return 1
 	}
+	return 0
+}
+
+func runFixup(args []string) int {
+	fsFlags := flag.NewFlagSet("fixup", flag.ContinueOnError)
+	repoRoot := fsFlags.String("repo", ".", "repository root")
+	runsDir := fsFlags.String("runs-dir", "", "runs directory (defaults to <repo>/runs)")
+	kbDir := fsFlags.String("kb", "", "OKS knowledge base directory (defaults to <repo>/kb/oks)")
+	runID := fsFlags.String("run-id", "", "associated SWE run ID")
+	taskID := fsFlags.String("task-id", "", "optional task ID override")
+	title := fsFlags.String("title", "", "optional fixup title")
+	baseRef := fsFlags.String("base", "", "agent delivery commit/ref")
+	headRef := fsFlags.String("head", "", "human fixup commit/ref")
+	agentPatch := fsFlags.String("agent-patch", "", "optional path to agent patch file")
+	humanPatch := fsFlags.String("human-patch", "", "optional path to human patch file")
+	notes := fsFlags.String("notes", "", "human review or rejection notes")
+	blamed := fsFlags.String("blamed", "", "comma-separated blamed asset IDs")
+	skipFastLoop := fsFlags.Bool("skip-fast-loop", false, "skip swe_vault refresh/catalog after capture")
+	if err := fsFlags.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*runID) == "" {
+		fmt.Fprintln(os.Stderr, "error: --run-id is required")
+		return 2
+	}
+	var blamedList []string
+	for _, raw := range strings.Split(*blamed, ",") {
+		if t := strings.TrimSpace(raw); t != "" {
+			blamedList = append(blamedList, t)
+		}
+	}
+	res, err := sweflow.CaptureFixupDiff(context.Background(), sweflow.FixupDiffConfig{
+		RepoRoot:       *repoRoot,
+		RunsDir:        *runsDir,
+		KBDir:          *kbDir,
+		RunID:          *runID,
+		TaskID:         *taskID,
+		Title:          *title,
+		BaseRef:        *baseRef,
+		HeadRef:        *headRef,
+		AgentPatchPath: *agentPatch,
+		HumanPatchPath: *humanPatch,
+		ReviewNotes:    *notes,
+		BlamedAssetIDs: blamedList,
+		SkipFastLoop:   *skipFastLoop,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	b, _ := json.MarshalIndent(res, "", "  ")
+	fmt.Println(string(b))
 	return 0
 }

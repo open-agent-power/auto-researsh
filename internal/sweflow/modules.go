@@ -476,6 +476,7 @@ type ProofBundle struct {
 	DeliveryBranch string                  `json:"delivery_branch,omitempty"`
 	TamperChecked  bool                    `json:"tamper_checked,omitempty"`
 	Budget         *BudgetSummary          `json:"budget,omitempty"`
+	VisualHealth   *VisualHealthReport     `json:"visual_health,omitempty"`
 	CreatedAt      string                  `json:"created_at"`
 }
 
@@ -528,6 +529,7 @@ type EvolutionEntry struct {
 	Budget                   *BudgetSummary         `json:"budget,omitempty"`
 	HumanFixupLines          int                    `json:"human_fixup_lines,omitempty"`
 	FixupSummary             string                 `json:"fixup_summary,omitempty"`
+	DraftRelPath             string                 `json:"draft_rel_path,omitempty"`
 	RecordedAt               string                 `json:"recorded_at"`
 }
 

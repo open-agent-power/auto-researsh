@@ -309,3 +309,49 @@ func TestRunOKSLifecycleAndEvalPackCalibrate(t *testing.T) {
 		t.Fatalf("expected calibrate exit 0, got %d", code)
 	}
 }
+
+func TestRunFixupSubcommand(t *testing.T) {
+	tmp := t.TempDir()
+	runCLIGit(t, tmp, "init")
+	runCLIGit(t, tmp, "config", "user.email", "test@example.com")
+	runCLIGit(t, tmp, "config", "user.name", "Tester")
+
+	if err := os.WriteFile(filepath.Join(tmp, "app.go"), []byte("package main\nfunc v() int { return 1 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runCLIGit(t, tmp, "add", ".")
+	runCLIGit(t, tmp, "commit", "-m", "agent commit")
+	baseRef := runCLIGit(t, tmp, "rev-parse", "HEAD")
+
+	if err := os.WriteFile(filepath.Join(tmp, "app.go"), []byte("package main\nfunc v() int { return 2 }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runCLIGit(t, tmp, "add", ".")
+	runCLIGit(t, tmp, "commit", "-m", "human fixup commit")
+	headRef := runCLIGit(t, tmp, "rev-parse", "HEAD")
+
+	runsDir := filepath.Join(tmp, "runs")
+	kbDir := filepath.Join(tmp, "kb", "oks")
+	code := runFixup([]string{
+		"--repo", tmp,
+		"--runs-dir", runsDir,
+		"--kb", kbDir,
+		"--run-id", "cli-fixup-01",
+		"--base", baseRef,
+		"--head", headRef,
+		"--notes", "Adjust return value",
+		"--skip-fast-loop",
+	})
+	if code != 0 {
+		t.Fatalf("expected runFixup exit 0, got %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(kbDir, "drafts", "fixup-cli-fixup-01.json")); err != nil {
+		t.Fatalf("expected Mode-B draft file: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runsDir, "evolution.jsonl")); err != nil {
+		t.Fatalf("expected evolution.jsonl: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runsDir, "asset-telemetry.jsonl")); err != nil {
+		t.Fatalf("expected asset-telemetry.jsonl: %v", err)
+	}
+}
