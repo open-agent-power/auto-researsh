@@ -776,6 +776,15 @@ func TestAPIProbesAndDocAllowlist(t *testing.T) {
 	if probesPayload.TotalCount < 6 || len(probesPayload.Probes) != probesPayload.TotalCount {
 		t.Fatalf("unexpected probes payload: %+v", probesPayload)
 	}
+	hasAgy := false
+	for _, p := range probesPayload.Probes {
+		if p.ID == "agy" {
+			hasAgy = true
+		}
+	}
+	if !hasAgy {
+		t.Fatalf("expected agy probe in /api/v1/probes: %+v", probesPayload.Probes)
+	}
 
 	// 2. Doc reader loads allowlisted assets SQL and runs patch.
 	for _, wantPath := range []string{
@@ -805,6 +814,22 @@ func TestAPIProbesAndDocAllowlist(t *testing.T) {
 		if bRec.Code != http.StatusForbidden {
 			t.Fatalf("GET /api/v1/doc?path=%s expected 403 Forbidden, got %d: %s", badPath, bRec.Code, bRec.Body.String())
 		}
+	}
+
+	// 4. Evolution cycles and global search endpoints work safely.
+	cRec := httptest.NewRecorder()
+	h.ServeHTTP(cRec, httptest.NewRequest(http.MethodGet, "/api/v1/evolution/cycles", nil))
+	if cRec.Code != http.StatusOK || !strings.Contains(cRec.Body.String(), `"cycles":`) {
+		t.Fatalf("GET /api/v1/evolution/cycles unexpected response %d: %s", cRec.Code, cRec.Body.String())
+	}
+
+	if err := os.WriteFile(filepath.Join(patchDir, "plan.json"), []byte(`{"run_id":"swe-real-patch-01","task_id":"T1","title":"Fix sqlite WAL ordering","tier":"L2","current_stage":"DELIVERED","owned_paths":["internal/store/sqlite.go"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sRec := httptest.NewRecorder()
+	h.ServeHTTP(sRec, httptest.NewRequest(http.MethodGet, "/api/v1/search?q=sqlite", nil))
+	if sRec.Code != http.StatusOK || !strings.Contains(sRec.Body.String(), `"swe-real-patch-01"`) {
+		t.Fatalf("GET /api/v1/search?q=sqlite unexpected response %d: %s", sRec.Code, sRec.Body.String())
 	}
 }
 

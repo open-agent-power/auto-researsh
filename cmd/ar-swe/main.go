@@ -66,11 +66,16 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: ar-swe run [--repo .] [--runs-dir runs] [--run-id <id>] [--task-id <id>] [--title <str>] [--stack go|typescript|python] [--source ci_failure|human] [--target-path <rel>] [--harness <path>] [--pricing-catalog <path>] [--max-cost-usd <float>] [--notify-dir <dir>] [--worker-cmd <bin|json-argv>] [--worker-arg <arg> ...] [--use-worktree] [--export-branch] [--worker-timeout 5m]")
+		fmt.Fprintln(os.Stderr, "usage: ar-swe <run|evolve> [flags...]")
 		return 2
 	}
-	if args[0] != "run" {
-		fmt.Fprintf(os.Stderr, "unknown subcommand %q (expected: run)\n", args[0])
+	switch args[0] {
+	case "run":
+		// handled below
+	case "evolve":
+		return runEvolve(args[1:])
+	default:
+		fmt.Fprintf(os.Stderr, "unknown subcommand %q (expected: run, evolve)\n", args[0])
 		return 2
 	}
 
@@ -215,6 +220,7 @@ func run(args []string) int {
 		Guard:    guard,
 		Assets: &sweflow.VaultCLIAssetProvider{
 			RepoRoot: absRepo,
+			RunsDir:  outRuns,
 			TopK:     5,
 		},
 		Worker: worker,
@@ -269,6 +275,39 @@ func run(args []string) int {
 	if !outcome.Proof.Passed {
 		return 1
 	}
+	return 0
+}
+
+func runEvolve(args []string) int {
+	fs := flag.NewFlagSet("evolve", flag.ContinueOnError)
+	repoRoot := fs.String("repo", ".", "repository root")
+	runsDir := fs.String("runs-dir", "", "runs artifact directory (default <repo>/runs)")
+	kbDir := fs.String("kb", "", "OKS knowledge base directory (default <repo>/kb/oks)")
+	generations := fs.Int("generations", 2, "evolution generations")
+	offspring := fs.Int("offspring", 2, "offspring candidates per generation")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	absRepo, err := filepath.Abs(strings.TrimSpace(*repoRoot))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "resolve repo: %v\n", err)
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	res, err := sweflow.RunEvolutionCycle(ctx, sweflow.EvolutionCycleConfig{
+		RepoRoot:        absRepo,
+		RunsDir:         strings.TrimSpace(*runsDir),
+		KBDir:           strings.TrimSpace(*kbDir),
+		Generations:     *generations,
+		OffspringPerGen: *offspring,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ar-swe evolve error: %v\n", err)
+		return 1
+	}
+	b, _ := json.MarshalIndent(res, "", "  ")
+	fmt.Println(string(b))
 	return 0
 }
 

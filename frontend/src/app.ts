@@ -9,7 +9,7 @@ import { relationObjects } from "./knowledge";
 import { mountLocalDemo } from "./local-demo";
 import { mountC01 } from "./c01-app";
 import { mountP02 } from "./p02-app";
-import { mountR3Console } from "./r3-console";
+import { mountAttentionWorkbench } from "./workbench";
 import { mountStandaloneProject } from "./project-view";
 import { mountLocalWorkbench } from "./local-workbench";
 import type { Layout, Project, ResearchObject } from "./types";
@@ -209,7 +209,7 @@ if (document.body.dataset.case === "c01") {
 } else if (document.body.dataset.case === "local-workbench") {
   void mountLocalWorkbench();
 } else if (document.body.dataset.case === "r3-console") {
-  mountR3Console();
+  mountAttentionWorkbench();
 } else {
 $("download-pdf").addEventListener("click",()=>{void download("pdf");}); $("download-zip").addEventListener("click",()=>{void download("reproduction");});
 $("close-inspector").addEventListener("click",()=>closePreview()); $("inspector-backdrop").addEventListener("click",()=>closePreview());

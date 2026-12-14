@@ -494,6 +494,7 @@ def recall_cards(
     include_raw: bool = False,
     include_profiles: bool = False,
     telemetry_file: str | Path | None = None,
+    runs_dir: str | Path | None = None,
     vault_rel: str = "vault",
     reference_date: dt.date | None = None,
 ) -> list[dict[str, Any]]:
@@ -506,6 +507,18 @@ def recall_cards(
     base_preview_chars = per_card_chars if per_card_chars is not None else preview_chars
 
     cards = load_vault(repo_root, vault_rel)
+    blamed_counts: dict[str, int] = {}
+    approved_counts: dict[str, int] = {}
+    effective_runs_path: Path | None = None
+    if runs_dir:
+        rp = Path(runs_dir)
+        effective_runs_path = rp if rp.is_absolute() else (repo_root / rp)
+    elif telemetry_file:
+        tf = Path(telemetry_file)
+        effective_runs_path = (tf if tf.is_absolute() else (repo_root / tf)).parent
+    if effective_runs_path is not None and effective_runs_path.exists():
+        blamed_counts = _load_blamed_asset_counts(effective_runs_path)
+        approved_counts = _load_approved_asset_counts(effective_runs_path)
     query_tokens = tokenize(query)
     stack_norm = stack.strip().lower()
     allowed_verticals = {v.strip().lower() for v in (verticals or []) if v.strip()}
@@ -545,6 +558,9 @@ def recall_cards(
         stale_ttl = bool(ttl_days > 0 and age_days is not None and age_days > ttl_days)
         if (card.status == "stale" or stale_ttl) and not include_stale:
             continue
+        blamed_cnt = blamed_counts.get(card.card_id, 0)
+        if blamed_cnt >= 1 and not include_stale:
+            continue
 
         title_tokens = tokenize(card.title)
         tag_tokens = tokenize(" ".join(card.tags + card.applies_to + [card.vertical, card.asset_type]))
@@ -573,6 +589,9 @@ def recall_cards(
         if score > 0 and card.asset_type == "anti-pattern":
             score *= ANTI_PATTERN_BOOST
             boosted = True
+        approved_cnt = approved_counts.get(card.card_id, 0)
+        approved_boost = round(min(0.6, 0.15 * approved_cnt), 3) if (score > 0 and approved_cnt > 0) else 0.0
+        score += approved_boost
 
         if norm_mode == "signal":
             is_troubleshoot = card.asset_type == "anti-pattern" or bool(set(card.tags) & signal_tags) or bool(anchor_hits)
@@ -592,6 +611,8 @@ def recall_cards(
                     "matched_terms": all_matched[:12],
                     "anchor_hits": anchor_hits,
                     "anti_pattern_boost": boosted,
+                    "approved_boost": approved_boost,
+                    "blamed_count": blamed_cnt,
                     "base_score": round(base_score, 3),
                     "anchor_bonus": anchor_bonus,
                     "age_days": age_days,
@@ -1514,6 +1535,34 @@ def _load_blamed_asset_counts(runs_path: Path) -> dict[str, int]:
     return counts
 
 
+def _load_approved_asset_counts(runs_path: Path) -> dict[str, int]:
+    seen: set[tuple[str, str]] = set()
+    counts: dict[str, int] = {}
+    for fname in ("decisions.jsonl", "asset-telemetry.jsonl"):
+        fpath = runs_path / fname
+        if not fpath.exists():
+            continue
+        for idx, line in enumerate(fpath.read_text(encoding="utf-8", errors="replace").splitlines()):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                rec = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if str(rec.get("decision", "")).strip().lower() != "approve":
+                continue
+            run_key = str(rec.get("run_id") or f"{fname}:{idx}")
+            ids_raw = rec.get("approved_asset_ids") or rec.get("injected_asset_ids")
+            if isinstance(ids_raw, list):
+                for aid in ids_raw:
+                    aid_s = str(aid).strip()
+                    if aid_s and (run_key, aid_s) not in seen:
+                        seen.add((run_key, aid_s))
+                        counts[aid_s] = counts.get(aid_s, 0) + 1
+    return counts
+
+
 def _demote_card_frontmatter_to_stale(card_path: Path) -> bool:
     text = card_path.read_text(encoding="utf-8")
     lines = text.splitlines()
@@ -1670,6 +1719,7 @@ def main(argv: list[str] | None = None) -> int:
     p_recall.add_argument("--ttl-days", type=int, default=DEFAULT_TTL_DAYS)
     p_recall.add_argument("--include-stale", action="store_true", help="Include cards older than --ttl-days")
     p_recall.add_argument("--telemetry-file", default="", help="Optional JSONL file to append recall telemetry")
+    p_recall.add_argument("--runs-dir", default="", help="Optional runs directory for online blamed/approved feedback weighting")
     p_recall.add_argument("--include-raw", action="store_true")
     p_recall.add_argument("--include-profiles", action="store_true")
     p_recall.add_argument("--json", action="store_true")
@@ -1777,6 +1827,7 @@ def main(argv: list[str] | None = None) -> int:
             include_raw=args.include_raw,
             include_profiles=args.include_profiles,
             telemetry_file=args.telemetry_file or None,
+            runs_dir=args.runs_dir or None,
             vault_rel=args.vault,
         )
         if args.json:

@@ -76,6 +76,9 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("/api/v1/dispatch", s.handleDispatch)
 	mux.HandleFunc("/api/v1/dispatch/", s.handleDispatchSubroute)
 	mux.HandleFunc("/api/v1/evolution", s.handleEvolution)
+	mux.HandleFunc("/api/v1/evolution/cycles", s.handleEvolutionCycles)
+	mux.HandleFunc("/api/v1/evolve", s.handleTriggerEvolve)
+	mux.HandleFunc("/api/v1/search", s.handleSearch)
 	mux.HandleFunc("/api/v1/budget", s.handleBudget)
 	mux.HandleFunc("/api/v1/assets", s.handleAssets)
 	mux.HandleFunc("/api/v1/notify", s.handleNotify)
@@ -95,6 +98,7 @@ type server struct {
 	cfg        Config
 	decisionMu sync.Mutex
 	dispatchMu sync.Mutex
+	evolveMu   sync.Mutex
 }
 
 func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -606,9 +610,19 @@ func (s *server) serveAllowlistedAsset(w http.ResponseWriter, name, contentType 
 	_, _ = w.Write(raw)
 }
 
+type DispatchMissionMeta struct {
+	UIPreset           string   `json:"ui_preset,omitempty"`
+	BusinessModules    []string `json:"business_modules,omitempty"`
+	AcceptanceCriteria string   `json:"acceptance_criteria,omitempty"`
+	Prompt             string   `json:"prompt,omitempty"`
+	AgyCommand         string   `json:"agy_command,omitempty"`
+	ArSweCommand       string   `json:"ar_swe_command,omitempty"`
+}
+
 type dispatchRecord struct {
 	Plan               sweflow.DispatchPlan `json:"plan"`
 	Proof              *sweflow.ProofBundle `json:"proof,omitempty"`
+	Mission            *DispatchMissionMeta `json:"mission,omitempty"`
 	AvailableArtifacts []string             `json:"available_artifacts,omitempty"`
 }
 
@@ -683,6 +697,12 @@ func (s *server) handleGetDispatch(w http.ResponseWriter) {
 			var proof sweflow.ProofBundle
 			if json.Unmarshal(bytes.TrimPrefix(rawProof, []byte{0xef, 0xbb, 0xbf}), &proof) == nil {
 				rec.Proof = &proof
+			}
+		}
+		if rawMission, err := os.ReadFile(filepath.Join(dispatchRoot, entry.Name(), "mission.json")); err == nil {
+			var mission DispatchMissionMeta
+			if json.Unmarshal(bytes.TrimPrefix(rawMission, []byte{0xef, 0xbb, 0xbf}), &mission) == nil {
+				rec.Mission = &mission
 			}
 		}
 		records = append(records, rec)
@@ -766,16 +786,19 @@ func (s *server) handleCreateDispatch(w http.ResponseWriter, r *http.Request) {
 	defer r.Body.Close()
 
 	var req struct {
-		RequestID     string   `json:"request_id"`
-		RunID         string   `json:"run_id"`
-		TaskID        string   `json:"task_id"`
-		Title         string   `json:"title"`
-		Prompt        string   `json:"prompt"`
-		Stack         string   `json:"stack"`
-		TargetPaths   []string `json:"target_paths"`
-		OwnedPaths    []string `json:"owned_paths"`
-		Source        string   `json:"source"`
-		RequestedTier string   `json:"requested_tier"`
+		RequestID          string   `json:"request_id"`
+		RunID              string   `json:"run_id"`
+		TaskID             string   `json:"task_id"`
+		Title              string   `json:"title"`
+		Prompt             string   `json:"prompt"`
+		AcceptanceCriteria string   `json:"acceptance_criteria"`
+		Stack              string   `json:"stack"`
+		TargetPaths        []string `json:"target_paths"`
+		OwnedPaths         []string `json:"owned_paths"`
+		Source             string   `json:"source"`
+		RequestedTier      string   `json:"requested_tier"`
+		UIPreset           string   `json:"ui_preset"`
+		BusinessModules    []string `json:"business_modules"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		var maxBytesErr *http.MaxBytesError
@@ -908,6 +931,26 @@ func (s *server) handleCreateDispatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	targetArg := ""
+	if len(triage.NormalizedOwnedPaths) > 0 {
+		targetArg = triage.NormalizedOwnedPaths[0]
+	}
+	agyCmd := fmt.Sprintf("agy.exe --mode accept-edits --print %q", fmt.Sprintf("Task %s (%s): %s. Target: %s. Criteria: %s", taskID, runID, title, targetArg, strings.TrimSpace(req.AcceptanceCriteria)))
+	arSweCmd := fmt.Sprintf("./bin/ar-swe run --run-id %s --task-id %s --title %q --stack %s --source %s", runID, taskID, title, stack, source)
+	if targetArg != "" {
+		arSweCmd += fmt.Sprintf(" --target-path %q", targetArg)
+	}
+	missionMeta := DispatchMissionMeta{
+		UIPreset:           strings.TrimSpace(req.UIPreset),
+		BusinessModules:    req.BusinessModules,
+		AcceptanceCriteria: strings.TrimSpace(req.AcceptanceCriteria),
+		Prompt:             strings.TrimSpace(req.Prompt),
+		AgyCommand:         agyCmd,
+		ArSweCommand:       arSweCmd,
+	}
+	if missionRaw, err := json.MarshalIndent(missionMeta, "", "  "); err == nil {
+		_ = os.WriteFile(filepath.Join(dispatchDir, "mission.json"), append(missionRaw, '\n'), 0o644)
+	}
 	initTrace := map[string]any{
 		"type":       "RUN_STARTED",
 		"ag_ui_type": "RUN_STARTED",
@@ -929,6 +972,7 @@ func (s *server) handleCreateDispatch(w http.ResponseWriter, r *http.Request) {
 		"ok":                true,
 		"idempotent_replay": false,
 		"record":            rec,
+		"mission":           missionMeta,
 	})
 }
 
@@ -969,6 +1013,224 @@ func (s *server) handleEvolution(w http.ResponseWriter, r *http.Request) {
 		"total":   len(entries),
 		"entries": entries,
 	})
+}
+
+func (s *server) handleEvolutionCycles(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	cycles, err := sweflow.ReadEvolutionCycles(s.cfg.RunsDir)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var fastLoop any
+	if rawFast, err := os.ReadFile(filepath.Join(s.cfg.RunsDir, "fast_loop_latest.json")); err == nil {
+		var obj map[string]any
+		if json.Unmarshal(bytes.TrimPrefix(rawFast, []byte{0xef, 0xbb, 0xbf}), &obj) == nil {
+			fastLoop = obj
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"total":     len(cycles),
+		"cycles":    cycles,
+		"fast_loop": fastLoop,
+	})
+}
+
+func (s *server) handleTriggerEvolve(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if !s.cfg.AllowDispatch {
+		writeErr(w, http.StatusForbidden, "evolution trigger is disabled; start ar serve with --enable-dispatch to allow")
+		return
+	}
+	s.evolveMu.Lock()
+	defer s.evolveMu.Unlock()
+
+	res, err := sweflow.RunEvolutionCycle(r.Context(), sweflow.EvolutionCycleConfig{
+		RepoRoot:        s.cfg.RepoRoot,
+		RunsDir:         s.cfg.RunsDir,
+		KBDir:           s.cfg.KBDir,
+		Generations:     2,
+		OffspringPerGen: 2,
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":    true,
+		"cycle": res,
+	})
+}
+
+func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if q == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"query": "", "total": 0, "hits": []any{}})
+		return
+	}
+	type searchHit struct {
+		Kind     string `json:"kind"`
+		ID       string `json:"id"`
+		Title    string `json:"title"`
+		Subtitle string `json:"subtitle,omitempty"`
+		Route    string `json:"route"`
+		DocPath  string `json:"doc_path,omitempty"`
+	}
+	hits := make([]searchHit, 0, 24)
+	addHit := func(h searchHit) {
+		if len(hits) < 30 {
+			hits = append(hits, h)
+		}
+	}
+
+	// 1. Dispatches
+	dispatchRoot := filepath.Join(s.cfg.RunsDir, "dispatch")
+	if entries, err := os.ReadDir(dispatchRoot); err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() || !isSafeID(entry.Name()) {
+				continue
+			}
+			rawPlan, err := os.ReadFile(filepath.Join(dispatchRoot, entry.Name(), "plan.json"))
+			if err != nil {
+				continue
+			}
+			var plan sweflow.DispatchPlan
+			if json.Unmarshal(bytes.TrimPrefix(rawPlan, []byte{0xef, 0xbb, 0xbf}), &plan) != nil {
+				continue
+			}
+			hay := strings.ToLower(plan.RunID + " " + plan.TaskID + " " + plan.Title + " " + strings.Join(plan.OwnedPaths, " "))
+			if strings.Contains(hay, q) {
+				addHit(searchHit{
+					Kind:     "dispatch",
+					ID:       plan.RunID,
+					Title:    plan.Title,
+					Subtitle: string(plan.CurrentStage) + " · " + string(plan.Tier),
+					Route:    "#/inbox?run=" + plan.RunID,
+				})
+			}
+		}
+	}
+
+	// 2. Unified Catalog (UI presets + business modules)
+	catPath := s.resolveCatalogPath()
+	if catPath != "" {
+		if rawCat, err := os.ReadFile(catPath); err == nil {
+			var cat map[string]any
+			if json.Unmarshal(bytes.TrimPrefix(rawCat, []byte{0xef, 0xbb, 0xbf}), &cat) == nil {
+				for _, rawUI := range sliceAny(cat["ui_presets"], cat["ui_references"]) {
+					m, _ := rawUI.(map[string]any)
+					if m == nil {
+						continue
+					}
+					id := strAny(m["id"])
+					title := strAny(m["title"])
+					arch := strAny(m["archetype"])
+					if strings.Contains(strings.ToLower(id+" "+title+" "+arch), q) {
+						addHit(searchHit{
+							Kind:     "ui_preset",
+							ID:       id,
+							Title:    title,
+							Subtitle: arch,
+							Route:    "#/vault?tab=ui",
+						})
+					}
+				}
+				for _, rawMod := range sliceAny(cat["business_modules"], nil) {
+					m, _ := rawMod.(map[string]any)
+					if m == nil {
+						continue
+					}
+					id := strAny(m["module_id"], m["id"])
+					title := strAny(m["title"], m["domain"])
+					pathRel := strings.TrimSuffix(strAny(m["path"]), "/")
+					if strings.Contains(strings.ToLower(id+" "+title+" "+strAny(m["description"])), q) {
+						docPath := ""
+						if pathRel != "" {
+							docPath = pathRel + "/blueprint.md"
+						}
+						addHit(searchHit{
+							Kind:     "business_module",
+							ID:       id,
+							Title:    title,
+							Subtitle: "业务模块包",
+							Route:    "#/vault?tab=modules",
+							DocPath:  docPath,
+						})
+					}
+				}
+			}
+		}
+	}
+
+	// 3. OKS wiki & drafts
+	for _, sub := range []string{"wiki", "drafts"} {
+		dir := filepath.Join(s.cfg.KBDir, sub)
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, ent := range entries {
+			if ent.IsDir() || !strings.HasSuffix(ent.Name(), ".json") {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(dir, ent.Name()))
+			if err != nil {
+				continue
+			}
+			var card map[string]any
+			if json.Unmarshal(raw, &card) != nil {
+				continue
+			}
+			cid := strAny(card["candidate_id"])
+			anti := strAny(card["proposed_anti_pattern"])
+			fail := strAny(card["failure_pattern"])
+			if strings.Contains(strings.ToLower(cid+" "+anti+" "+fail), q) {
+				addHit(searchHit{
+					Kind:     "oks_" + sub,
+					ID:       cid,
+					Title:    anti,
+					Subtitle: "OKS " + sub + " · " + cid,
+					Route:    "#/vault?tab=oks",
+					DocPath:  "kb/oks/" + sub + "/" + ent.Name(),
+				})
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"query": r.URL.Query().Get("q"),
+		"total": len(hits),
+		"hits":  hits,
+	})
+}
+
+func sliceAny(a, b any) []any {
+	if arr, ok := a.([]any); ok {
+		return arr
+	}
+	if arr, ok := b.([]any); ok {
+		return arr
+	}
+	return nil
+}
+
+func strAny(vals ...any) string {
+	for _, v := range vals {
+		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // DecisionRecord captures one human attention-alignment final signoff decision.
@@ -1090,6 +1352,14 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 			"blamed_asset_ids": blamedOut,
 			"recorded_at":      record.RecordedAt,
 		}
+		if record.Decision == "approve" {
+			if rawPlan, err := os.ReadFile(filepath.Join(s.cfg.RunsDir, "dispatch", record.RunID, "plan.json")); err == nil {
+				var dp sweflow.DispatchPlan
+				if json.Unmarshal(bytes.TrimPrefix(rawPlan, []byte{0xef, 0xbb, 0xbf}), &dp) == nil && len(dp.InjectedAssetIDs) > 0 {
+					telemetry["approved_asset_ids"] = dp.InjectedAssetIDs
+				}
+			}
+		}
 		telemetryPath := filepath.Join(s.cfg.RunsDir, "asset-telemetry.jsonl")
 		if err := appendJSONLine(telemetryPath, telemetry); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
@@ -1097,10 +1367,22 @@ func (s *server) handleRunDecision(w http.ResponseWriter, r *http.Request, runID
 		}
 	}
 
+	var fastLoopOut any
+	vaultScript := filepath.Join(s.cfg.RepoRoot, "scripts", "swe_vault.py")
+	vaultDir := filepath.Join(s.cfg.RepoRoot, "vault")
+	if _, err := os.Stat(vaultScript); err == nil {
+		if _, err2 := os.Stat(vaultDir); err2 == nil {
+			if fl, flErr := sweflow.RunFastLoopRefresh(r.Context(), s.cfg.RepoRoot, s.cfg.RunsDir); flErr == nil {
+				fastLoopOut = fl
+			}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,
 		"idempotent_replay": false,
 		"record":            record,
+		"fast_loop":         fastLoopOut,
 	})
 }
 
@@ -1251,6 +1533,7 @@ func (s *server) handleProbes(w http.ResponseWriter, r *http.Request) {
 		{ID: "python3", Name: "Python 评测与演化脚本", Category: "runtime", Binary: "python3", Args: []string{"--version"}},
 		{ID: "node", Name: "Node.js 前端构建工具链", Category: "runtime", Binary: "node", Args: []string{"--version"}},
 		{ID: "git", Name: "Git 隔离工作区", Category: "runtime", Binary: "git", Args: []string{"--version"}},
+		{ID: "agy", Name: "Antigravity CLI (Windows 宿主机)", Category: "agent", Binary: "agy", Args: []string{"--version"}},
 		{ID: "docker", Name: "Docker 无网盲审容器", Category: "sandbox", Binary: "docker", Args: []string{"--version"}},
 		{ID: "codex", Name: "Codex 原厂编程 Agent", Category: "agent", Binary: "codex", Args: []string{"--version"}},
 		{ID: "claude", Name: "Claude Code 原厂编程 Agent", Category: "agent", Binary: "claude", Args: []string{"--version"}},
@@ -1271,6 +1554,13 @@ func (s *server) handleProbes(w http.ResponseWriter, r *http.Request) {
 				Status:   "missing",
 			}
 			binPath, err := exec.LookPath(sp.Binary)
+			if err != nil && sp.Binary == "agy" {
+				if exePath, exeErr := exec.LookPath("agy.exe"); exeErr == nil {
+					binPath = exePath
+					err = nil
+					res.Binary = "agy.exe"
+				}
+			}
 			if err != nil {
 				res.Detail = "未在当前环境 PATH 中找到可执行文件"
 				results[idx] = res
@@ -1441,13 +1731,35 @@ func (s *server) handleDoc(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *server) resolveCatalogPath() string {
+	livePath := filepath.Join(s.cfg.RunsDir, "catalog_live.json")
+	staticPath := filepath.Join(s.cfg.RepoRoot, "assets", "catalog.json")
+	liveInfo, liveErr := os.Stat(livePath)
+	staticInfo, staticErr := os.Stat(staticPath)
+	if liveErr == nil {
+		if staticErr != nil || !liveInfo.ModTime().Before(staticInfo.ModTime()) {
+			return livePath
+		}
+	}
+	if staticErr == nil {
+		return staticPath
+	}
+	return ""
+}
+
 func (s *server) handleAssets(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	catalogPath := filepath.Join(s.cfg.RepoRoot, "assets", "catalog.json")
-	raw, err := os.ReadFile(catalogPath)
+	catalogPath := s.resolveCatalogPath()
+	var raw []byte
+	var err error
+	if catalogPath == "" {
+		err = os.ErrNotExist
+	} else {
+		raw, err = os.ReadFile(catalogPath)
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ready":            false,

@@ -1,28 +1,130 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>Auto Research · 软件工程自治工作台</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light" />
+  <title>Auto Research · 软件工程自进化与注意力工作台</title>
+  <link rel="stylesheet" href="/app.css" />
+  <script src="/app.js" defer></script>
+</head>
 <body>
-<a class="skip-link" href="#main-content">跳到主要内容</a>
-<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
-<div id="workspace" class="workspace">
-<aside id="project-nav" class="project-nav glass" aria-label="项目导航">
-<a class="brand" href="#/overview"><span class="brand-symbol" aria-hidden="true">✳</span><span>Auto Research<small>SWE WORKBENCH</small></span></a>
-<div class="project-identity"><span class="overline">当前研究项目</span><strong id="nav-project-title">正在读取证据</strong><span class="project-local"><i></i> 本地研究工作区</span></div>
-<div class="search-wrap"><label class="search-box"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索来源、试验、判断" aria-label="全局搜索研究对象" autocomplete="off" disabled><kbd>/</kbd></label><div id="search-results" class="search-results" hidden></div></div>
-<nav id="sections" class="sections" aria-label="项目页面">
-<a href="#/overview" data-page="overview" class="nav-item"><span class="nav-icon">◈</span><span>项目总览</span><small>01</small></a>
-<a href="#/research" data-page="research" class="nav-item"><span class="nav-icon">⌁</span><span>研究推进</span><small>02</small></a>
-<a href="#/experiments" data-page="experiments" class="nav-item"><span class="nav-icon">⚗</span><span>实验中心</span><small>03</small></a>
-<a href="#/knowledge" data-page="knowledge" class="nav-item"><span class="nav-icon">▤</span><span>知识空间</span><small>04</small></a>
-<a href="#/outputs" data-page="outputs" class="nav-item"><span class="nav-icon">▧</span><span>成果与复现</span><small>05</small></a>
-</nav><div class="nav-note"><span class="overline">当前状态</span><p>本地证据快照。<br>模型与平台接入暂缓。</p></div>
-<div class="nav-footer"><span class="status-dot"></span><span>冻结证据 · 本地可复现</span><a href="/vendor-licenses.txt" target="_blank" rel="noopener noreferrer" aria-label="界面依赖许可">↗</a></div>
-</aside>
-<div id="app-main" class="app-main">
-<header id="topbar" class="topbar glass"><div class="topbar-text"><span class="overline" id="project-label">本地研究项目</span><div id="project-title" class="topbar-project">正在读取证据</div></div><div class="topbar-status"><span class="status-dot"></span>冻结证据<span class="topbar-status-extra"> · 接入暂缓</span></div><div class="topbar-actions"><button id="download-pdf" class="action-button primary" disabled><span>下载报告</span><b>PDF ↓</b></button><button id="download-zip" class="action-button" disabled>复现附件 ↓</button></div></header>
-<main id="main-content" class="main-content" tabindex="-1"><div id="page-state" class="page-state"><span class="loader" aria-hidden="true"></span><h1 id="state-title">正在读取本地证据</h1><p id="state-message">不会启动模型、训练或新的研究行动。</p><button id="retry" class="action-button" hidden>重新读取</button></div><div id="page-content" hidden></div></main>
-</div>
-<div id="inspector-backdrop" class="inspector-backdrop" hidden></div>
-<aside id="inspector" class="inspector glass" hidden role="dialog" aria-modal="true" aria-labelledby="inspector-title"><div class="inspector-header"><div><span id="inspector-kind" class="overline">研究对象预览</span><h2 id="inspector-title" tabindex="-1"></h2></div><button id="close-inspector" class="icon-button" aria-label="关闭预览，返回原位置">×</button></div><div class="inspector-scroll"><div id="inspector-body" class="inspector-body"></div></div><div class="inspector-footer"><button id="read-object" class="action-button primary">完整记录 ↗</button><span>原始记录与引用保持不变</span></div></aside>
-<div id="toast" class="toast glass" role="status" aria-live="polite" hidden></div>
-</div></body></html>
+  <a class="sr-only" href="#page-content">跳到主要内容</a>
+  <div class="ar-shell" id="ar-shell">
+    <aside class="ar-sidebar" id="ar-sidebar" aria-label="主导航与任务队列">
+      <div class="ar-sidebar-top">
+        <a class="ar-brand" href="#/inbox">
+          <div class="ar-brand-logo" aria-hidden="true">AR</div>
+          <div>
+            <strong class="ar-brand-title">Auto Research</strong>
+            <span class="ar-brand-kicker">SWE EVOLUTION STUDIO</span>
+          </div>
+        </a>
+
+        <div class="ar-search-wrap">
+          <label class="ar-search-box">
+            <span class="ar-search-icon" aria-hidden="true">⌕</span>
+            <input id="ar-global-search" type="search" placeholder="搜索任务 / 模块 / OKS 卡片 (/)" aria-label="全局检索工作区对象" autocomplete="off" />
+            <kbd>/</kbd>
+          </label>
+          <div id="ar-search-results" class="ar-search-results" hidden></div>
+        </div>
+
+        <nav class="ar-nav" id="ar-nav" aria-label="工作台视图">
+          <a href="#/inbox" data-route="inbox" class="ar-nav-link">
+            <span class="ar-nav-dot" aria-hidden="true">01</span>
+            <span>注意力收件箱</span>
+            <span class="ar-nav-badge" id="ar-inbox-count" hidden>0</span>
+          </a>
+          <a href="#/dispatch" data-route="dispatch" class="ar-nav-link">
+            <span class="ar-nav-dot" aria-hidden="true">02</span>
+            <span>需求派单与流水线</span>
+          </a>
+          <a href="#/evolution" data-route="evolution" class="ar-nav-link">
+            <span class="ar-nav-dot" aria-hidden="true">03</span>
+            <span>自进化实证台</span>
+          </a>
+          <a href="#/vault" data-route="vault" class="ar-nav-link">
+            <span class="ar-nav-dot" aria-hidden="true">04</span>
+            <span>资产与模块金库</span>
+          </a>
+        </nav>
+
+        <div class="ar-tree-box">
+          <div class="ar-tree-head">
+            <span>真实任务树</span>
+            <span class="ar-mono" id="ar-tree-count">0</span>
+          </div>
+          <div id="ar-sidebar-tree" class="ar-sidebar-tree"></div>
+        </div>
+      </div>
+
+      <div class="ar-sidebar-foot">
+        <label class="ar-reviewer-box">
+          <span>审定人</span>
+          <input id="ar-reviewer-input" type="text" value="feng" placeholder="签字人" aria-label="审定签字人" />
+        </label>
+        <div class="ar-foot-meta">
+          <span class="ar-live-dot"></span>
+          <span>隔离 Worktree · 本地可审计</span>
+          <a href="/vendor-licenses.txt" target="_blank" rel="noopener noreferrer" title="前端依赖开源许可">↗</a>
+        </div>
+      </div>
+    </aside>
+
+    <div class="ar-main-wrap">
+      <header class="ar-topbar">
+        <div class="ar-topbar-left">
+          <button type="button" class="ar-icon-btn" id="ar-toggle-sidebar" title="展开/收起侧栏" aria-label="展开或收起侧栏">☰</button>
+          <div class="ar-topbar-heading">
+            <h1 id="ar-page-title">注意力收件箱</h1>
+            <p id="ar-page-subtitle">左队列按优先级排序 · 右侧一屏完成意图、Diff 与门禁拍板</p>
+          </div>
+        </div>
+        <div class="ar-topbar-actions">
+          <button type="button" class="ar-capsule" id="ar-probes-capsule" data-testid="ar-probes-capsule" title="点击查看本机与 Windows agy 工具链探针详情">
+            <span class="ar-dot sage"></span>
+            <span id="ar-probes-label">环境探测中…</span>
+          </button>
+          <span class="ar-capsule" id="ar-budget-capsule" data-testid="ar-budget-capsule">
+            <span class="ar-dot sand"></span>
+            <span>预算账本</span>
+          </span>
+          <button type="button" class="ar-btn ar-btn-primary" id="ar-refresh-btn">同步状态</button>
+        </div>
+      </header>
+
+      <div id="ar-toast" class="ar-toast" hidden role="status" aria-live="polite"></div>
+
+      <div id="ar-page-state" class="ar-page-state">
+        <div class="ar-loader" aria-hidden="true"></div>
+        <h2 id="ar-state-title">正在读取工作台真实运行证据</h2>
+        <p id="ar-state-message">正在连接 Go 控制面与本地 OKS 知识库…</p>
+        <button type="button" id="ar-retry-btn" class="ar-btn" hidden>重新连接</button>
+      </div>
+
+      <main class="ar-content" id="page-content" tabindex="-1" hidden></main>
+    </div>
+
+    <div class="ar-doc-backdrop" id="ar-doc-backdrop" aria-hidden="true"></div>
+    <aside class="ar-doc-drawer" id="ar-doc-drawer" role="dialog" aria-modal="true" aria-hidden="true" aria-label="文档与补丁阅读抽屉" data-testid="ar-doc-drawer">
+      <div class="ar-doc-header">
+        <div class="ar-doc-header-copy">
+          <span class="ar-kicker" id="ar-doc-kicker">工作区文档预览</span>
+          <h2 id="ar-doc-title" tabindex="-1">详情阅读</h2>
+          <p id="ar-doc-subtitle" class="ar-muted" hidden></p>
+        </div>
+        <button type="button" class="ar-btn ar-btn-ghost" id="ar-doc-close" aria-label="关闭阅读抽屉">关闭</button>
+      </div>
+      <div class="ar-doc-metabar">
+        <span class="ar-mono ar-doc-path" id="ar-doc-path"></span>
+        <div class="ar-row-gap">
+          <span class="ar-pill" id="ar-doc-size"></span>
+          <button type="button" class="ar-btn ar-btn-ghost ar-btn-sm" id="ar-doc-copy">复制路径</button>
+        </div>
+      </div>
+      <div class="ar-doc-body" id="ar-doc-body"></div>
+    </aside>
+  </div>
+</body>
+</html>

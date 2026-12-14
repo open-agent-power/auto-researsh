@@ -197,6 +197,7 @@ type AssetContextProvider interface {
 // VaultCLIAssetProvider invokes `scripts/swe_vault.py recall --json` deterministically.
 type VaultCLIAssetProvider struct {
 	RepoRoot   string
+	RunsDir    string
 	PythonBin  string
 	ScriptPath string
 	TopK       int
@@ -232,6 +233,9 @@ func (p *VaultCLIAssetProvider) Recall(ctx context.Context, item WorkItem, verti
 	}
 	if len(item.TargetPaths) > 0 {
 		args = append(args, "--path", item.TargetPaths[0])
+	}
+	if strings.TrimSpace(p.RunsDir) != "" {
+		args = append(args, "--runs-dir", strings.TrimSpace(p.RunsDir))
 	}
 
 	cmd := exec.CommandContext(ctx, py, args...)

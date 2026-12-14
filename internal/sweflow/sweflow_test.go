@@ -469,4 +469,11 @@ print("edited pkg/feature.txt")
 	if err := exec.Command("git", "-C", repo, "rev-parse", "--verify", "refs/heads/swe/fail-branch").Run(); err == nil {
 		t.Fatal("expected refs/heads/swe/fail-branch to be deleted after failed run")
 	}
+
+	// Case 3: Standard evolution signals (trace.jsonl, task_trial.json, task_input.json) emitted per run.
+	for _, fname := range []string{"task_input.json", "task_trial.json", "trace.jsonl"} {
+		if _, err := os.Stat(filepath.Join(runsDir, "dispatch", "run-pass-patch", fname)); err != nil {
+			t.Fatalf("expected %s to be emitted in dispatch run dir: %v", fname, err)
+		}
+	}
 }

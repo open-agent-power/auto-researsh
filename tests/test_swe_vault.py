@@ -508,6 +508,68 @@ Legacy timeout card that should be hidden by TTL gate unless include_stale is se
             )
             self.assertEqual([h["id"] for h in hits], ["card-clean"])
 
+    def test_recall_online_feedback_suppresses_blamed_and_boosts_approved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "vault" / "backend-arch").mkdir(parents=True)
+            (root / "runs").mkdir(parents=True)
+
+            def write_card(cid: str, title: str, body: str) -> None:
+                (root / "vault" / "backend-arch" / f"{cid}.md").write_text(
+                    "\n".join(
+                        [
+                            "---",
+                            f"id: {cid}",
+                            f"title: {title}",
+                            "asset_type: backend-arch",
+                            "vertical: swe-backend",
+                            "status: verified",
+                            "applies_to: [go]",
+                            "when_not_to_use: never for non-go",
+                            "code_anchors: [internal/store/sqlite.go]",
+                            "tags: [go, sqlite, wal]",
+                            "updated: 2026-12-14",
+                            "---",
+                            f"# {title}",
+                            body,
+                        ]
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+
+            (root / "internal" / "store").mkdir(parents=True)
+            (root / "internal" / "store" / "sqlite.go").write_text("package store\n", encoding="utf-8")
+
+            write_card("card-alpha", "SQLite WAL pattern A", "Use busy_timeout and WAL safely in Go.")
+            write_card("card-beta", "SQLite WAL pattern B", "Use single writer pool in Go.")
+            write_card("card-bad", "SQLite WAL misleading card", "Misleading timeout shortcut in Go.")
+
+            (root / "runs" / "asset-telemetry.jsonl").write_text(
+                "\n".join(
+                    [
+                        json.dumps({"event": "human_decision", "run_id": "r-fail", "decision": "reject", "blamed_asset_ids": ["card-bad"]}),
+                        json.dumps({"event": "human_decision", "run_id": "r-ok-1", "decision": "approve", "approved_asset_ids": ["card-beta"]}),
+                        json.dumps({"event": "human_decision", "run_id": "r-ok-2", "decision": "approve", "approved_asset_ids": ["card-beta"]}),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            hits = swe_vault.recall_cards(
+                root,
+                query="SQLite WAL Go",
+                stack="go",
+                edit_path="internal/store/sqlite.go",
+                runs_dir=root / "runs",
+                reference_date=dt.date(2026, 12, 14),
+            )
+            ids = [h["id"] for h in hits]
+            self.assertNotIn("card-bad", ids)
+            self.assertEqual(ids[0], "card-beta")
+            self.assertGreater(hits[0]["explain"]["approved_boost"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -128,10 +128,16 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 		return e.finalizeBlocked(runID, item, triage, checkpoints, dispatchDir, evolutionPath, err.Error())
 	}
 
-	// Module 2b: Scoped SWE Craft Asset recall
+	// Module 2b: Scoped SWE Craft Asset recall (with online telemetry weighting from RunsDir)
 	var assets []AssetRef
 	if e.cfg.Assets != nil {
-		recalled, err := e.cfg.Assets.Recall(ctx, item, e.cfg.Guard.MountedVerticals)
+		provider := e.cfg.Assets
+		if vp, ok := provider.(*VaultCLIAssetProvider); ok && strings.TrimSpace(vp.RunsDir) == "" {
+			cp := *vp
+			cp.RunsDir = e.cfg.RunsDir
+			provider = &cp
+		}
+		recalled, err := provider.Recall(ctx, item, e.cfg.Guard.MountedVerticals)
 		if err != nil {
 			return nil, fmt.Errorf("recall SWE assets: %w", err)
 		}
@@ -177,6 +183,33 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 	if err := writeJSONFile(filepath.Join(dispatchDir, "plan.json"), plan); err != nil {
 		return nil, err
 	}
+	_ = writeJSONFile(filepath.Join(dispatchDir, "task_input.json"), map[string]any{
+		"run_id":      runID,
+		"task_id":     item.ID,
+		"title":       item.Title,
+		"stack":       item.Stack,
+		"tier":        triage.Tier,
+		"owned_paths": triage.NormalizedOwnedPaths,
+	})
+
+	traceEvents := make([]map[string]any, 0, 12)
+	appendTrace := func(evType string, payload map[string]any) {
+		traceEvents = append(traceEvents, map[string]any{
+			"seq":       len(traceEvents) + 1,
+			"run_id":    runID,
+			"type":      evType,
+			"timestamp": time.Now().UTC().Format(time.RFC3339),
+			"payload":   payload,
+		})
+	}
+	appendTrace("triage", map[string]any{
+		"tier":        triage.Tier,
+		"fast_lane":   triage.FastLane,
+		"owned_paths": triage.NormalizedOwnedPaths,
+	})
+	appendTrace("asset_recall", map[string]any{
+		"hit_ids": assetIDs,
+	})
 
 	// Load optional pricing catalog before execution so invalid config fails fast.
 	var pricingCatalog PricingCatalog
@@ -305,6 +338,13 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 			continue
 		}
 		lastResult = res
+		for _, mf := range res.ModifiedFiles {
+			appendTrace("aci_apply_edit", map[string]any{
+				"path":             mf,
+				"diagnostic_count": 0,
+				"attempt":          attempt,
+			})
+		}
 		if res.DeliveryBranch != "" {
 			createdBranches = append(createdBranches, res.DeliveryBranch)
 		}
@@ -367,6 +407,16 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 
 		var failedGateMsgs []string
 		for _, g := range gates {
+			exitCode := 0
+			if !g.Passed {
+				exitCode = 1
+			}
+			appendTrace("aci_run_shell", map[string]any{
+				"level":     g.Level,
+				"gate":      g.Name,
+				"exit_code": exitCode,
+				"attempt":   attempt,
+			})
 			if !g.Passed {
 				failedGateMsgs = append(failedGateMsgs, fmt.Sprintf("[%s/%s] %s", g.Level, g.Name, g.Summary))
 			}
@@ -523,6 +573,47 @@ func (e *Engine) Run(ctx context.Context, runID string, item WorkItem) (*RunOutc
 		return nil, err
 	}
 
+	trialStatus := "failed"
+	if allPassed {
+		trialStatus = "passed"
+	}
+	trialCost := 0.0
+	if budgetSummary != nil && budgetSummary.SettledUSD != nil {
+		trialCost = *budgetSummary.SettledUSD
+	}
+	appendTrace("terminal", map[string]any{
+		"status":           trialStatus,
+		"failure_category": failCat,
+		"fallback":         lastResult.FallbackTriggered,
+	})
+	_ = writeJSONLinesFile(filepath.Join(dispatchDir, "trace.jsonl"), traceEvents)
+	_ = writeJSONFile(filepath.Join(dispatchDir, "task_trial.json"), map[string]any{
+		"run_id":                  runID,
+		"task_id":                 item.ID,
+		"recipe_id":               e.cfg.RecipeID,
+		"status":                  trialStatus,
+		"target_tests_passed":     allPassed,
+		"regression_tests_passed": allPassed,
+		"repair_rounds":           maxInt(0, attemptsUsed-1),
+		"cost_usd":                trialCost,
+		"failure_category":        failCat,
+		"fallback_triggered":      lastResult.FallbackTriggered,
+		"attempts":                attemptsUsed,
+		"gates_passed":            gatesPassed,
+		"gates_total":             len(lastGates),
+		"injected_asset_ids":      assetIDs,
+		"recorded_at":             nowISO,
+	})
+	if len(assetIDs) > 0 {
+		_ = appendJSONLineFile(filepath.Join(e.cfg.RunsDir, "asset-telemetry.jsonl"), map[string]any{
+			"event":       "asset_recalled",
+			"run_id":      runID,
+			"hit_ids":     assetIDs,
+			"passed":      allPassed,
+			"recorded_at": nowISO,
+		})
+	}
+
 	if strings.TrimSpace(e.cfg.NotifyDir) != "" {
 		notifyTitle := fmt.Sprintf("[%s] %s (%s)", strings.ToUpper(statusLabel), item.ID, runID)
 		var bodyParts []string
@@ -640,6 +731,46 @@ func (e *Engine) finalizeBlocked(
 	if err := AppendEvolutionEntry(evolutionPath, evo); err != nil {
 		return nil, err
 	}
+	_ = writeJSONFile(filepath.Join(dispatchDir, "task_input.json"), map[string]any{
+		"run_id":      runID,
+		"task_id":     item.ID,
+		"title":       item.Title,
+		"stack":       item.Stack,
+		"tier":        triage.Tier,
+		"owned_paths": triage.NormalizedOwnedPaths,
+	})
+	_ = writeJSONLinesFile(filepath.Join(dispatchDir, "trace.jsonl"), []map[string]any{
+		{
+			"seq":       1,
+			"run_id":    runID,
+			"type":      "stop_gate_blocked",
+			"timestamp": nowISO,
+			"payload":   map[string]any{"gate": "INTAKE_OR_NONGOAL", "reason": reason},
+		},
+		{
+			"seq":       2,
+			"run_id":    runID,
+			"type":      "terminal",
+			"timestamp": nowISO,
+			"payload":   map[string]any{"status": "failed", "failure_category": domain.FailureIntentGap, "fallback": false},
+		},
+	})
+	_ = writeJSONFile(filepath.Join(dispatchDir, "task_trial.json"), map[string]any{
+		"run_id":                  runID,
+		"task_id":                 item.ID,
+		"recipe_id":               e.cfg.RecipeID,
+		"status":                  "failed",
+		"target_tests_passed":     false,
+		"regression_tests_passed": false,
+		"repair_rounds":           0,
+		"cost_usd":                0.0,
+		"failure_category":        domain.FailureIntentGap,
+		"fallback_triggered":      false,
+		"attempts":                0,
+		"gates_passed":            0,
+		"gates_total":             0,
+		"recorded_at":             nowISO,
+	})
 	if strings.TrimSpace(e.cfg.NotifyDir) != "" {
 		notifyTitle := fmt.Sprintf("[BLOCKED] %s (%s)", item.ID, runID)
 		notifyBody := fmt.Sprintf("- Title: %s\n- Status: blocked\n- Reason: %s", item.Title, reason)
@@ -657,6 +788,26 @@ func (e *Engine) finalizeBlocked(
 		Evolution:   evo,
 		DispatchDir: dispatchDir,
 	}, nil
+}
+
+func writeJSONLinesFile(path string, items []map[string]any) error {
+	var buf []byte
+	for _, it := range items {
+		line, err := json.Marshal(it)
+		if err != nil {
+			return err
+		}
+		buf = append(buf, line...)
+		buf = append(buf, '\n')
+	}
+	return os.WriteFile(path, buf, 0o644)
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func writeJSONFile(path string, v any) error {
