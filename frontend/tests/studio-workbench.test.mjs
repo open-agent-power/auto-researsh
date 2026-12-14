@@ -168,7 +168,8 @@ assert.match(css, /\.ar-evo-3col\s*>\s*\*/, "evolution grid children must enforc
 assert.match(css, /\.ar-evo-3col\s+\.ar-pill[\s\S]*overflow-wrap:\s*anywhere/, "long evolution pills must wrap safely");
 assert.match(css, /\.ar-lightbox-bar\s+\.ar-btn/, "lightbox bar buttons must define explicit high-contrast styling");
 assert.match(css, /\.ar-theme-toggle:hover\s*\{[^}]*var\(--ar-surface-hover\)[^}]*var\(--ar-ink\)/, "theme toggle hover must use semantic surface-hover & ink vars");
-assert.match(css, /@media\s*\(max-width:\s*820px\)[\s\S]*is-mobile-nav-open[\s\S]*\.ar-status-ribbon\s*\{[^}]*flex-wrap:\s*wrap/, "mobile breakpoint must collapse sidebar into drawer and wrap status ribbon");
+assert.match(css, /\[data-theme="dark"\]\s+\.ar-seg-btn\.active[\s\S]*var\(--ar-surface-hover\)[\s\S]*var\(--ar-hairline-strong\)/, "dark theme segmented active button must have crisp elevated contrast");
+assert.match(css, /@media\s*\(max-width:\s*820px\)[\s\S]*is-mobile-drawer-open[\s\S]*\.ar-sidebar-backdrop\.open[\s\S]*\.ar-status-ribbon\s*\{[^}]*flex-wrap:\s*wrap/, "mobile breakpoint must collapse sidebar into drawer with backdrop and wrap status ribbon");
 
 // 9. Exact backend contract alignment (VisualHealthReport, EvolutionHumanSummary, benchmark_swe_evolution.py)
 const realVH = helpers.extractVisualHealth({

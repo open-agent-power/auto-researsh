@@ -1908,6 +1908,15 @@ function renderActiveRoute(): void {
   document.title = meta[route].title + " · Auto Research Studio";
 
   updateStudioChrome();
+  const shellNode = document.getElementById("ar-shell");
+  if (shellNode) {
+    shellNode.classList.remove("is-mobile-drawer-open", "is-mobile-nav-open");
+  }
+  const backdropNode = document.getElementById("ar-sidebar-backdrop");
+  if (backdropNode) {
+    backdropNode.classList.remove("open");
+    backdropNode.setAttribute("aria-hidden", "true");
+  }
   const content = $("page-content");
   if (route === "dispatch") renderDispatchPage(content);
   else if (route === "evolution") renderEvolutionPage(content);
@@ -2001,20 +2010,30 @@ export function mountAttentionWorkbench(): void {
 
   const shellEl = $("ar-shell");
   const toggleBtn = $("ar-toggle-sidebar");
+  const sidebarEl = $("ar-sidebar");
+  const backdropEl = $("ar-sidebar-backdrop");
   const mobileMedia = typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 820px)") : null;
   const isMobileViewport = (): boolean => (mobileMedia ? mobileMedia.matches : window.innerWidth <= 820);
-  const closeMobileNav = (): void => {
-    shellEl.classList.remove("is-mobile-nav-open");
+  const setMobileDrawer = (open: boolean): void => {
+    shellEl.classList.toggle("is-mobile-drawer-open", open);
+    shellEl.classList.toggle("is-mobile-nav-open", open);
+    backdropEl.classList.toggle("open", open);
+    backdropEl.setAttribute("aria-hidden", open ? "false" : "true");
     if (isMobileViewport()) {
-      toggleBtn.setAttribute("aria-expanded", "false");
+      shellEl.classList.remove("is-collapsed");
+      toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
     }
+  };
+  const closeMobileNav = (): void => {
+    setMobileDrawer(false);
   };
   const syncSidebarAria = (): void => {
     const expanded = isMobileViewport()
-      ? shellEl.classList.contains("is-mobile-nav-open")
+      ? shellEl.classList.contains("is-mobile-drawer-open")
       : !shellEl.classList.contains("is-collapsed");
     toggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
   };
+  setMobileDrawer(false);
   syncSidebarAria();
 
   $("ar-theme-toggle").addEventListener("click", () => {
@@ -2022,21 +2041,24 @@ export function mountAttentionWorkbench(): void {
   });
   toggleBtn.addEventListener("click", () => {
     if (isMobileViewport()) {
-      shellEl.classList.remove("is-collapsed");
-      shellEl.classList.toggle("is-mobile-nav-open");
+      const nextOpen = !shellEl.classList.contains("is-mobile-drawer-open");
+      setMobileDrawer(nextOpen);
     } else {
-      shellEl.classList.remove("is-mobile-nav-open");
+      setMobileDrawer(false);
       shellEl.classList.toggle("is-collapsed");
     }
     syncSidebarAria();
   });
-  $("ar-sidebar-backdrop").addEventListener("click", closeMobileNav);
-  document.querySelectorAll<HTMLAnchorElement>(".ar-nav-link").forEach((link) => {
-    link.addEventListener("click", closeMobileNav);
+  backdropEl.addEventListener("click", closeMobileNav);
+  sidebarEl.addEventListener("click", (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (target?.closest(".ar-nav-link")) {
+      closeMobileNav();
+    }
   });
   window.addEventListener("resize", () => {
     if (!isMobileViewport()) {
-      shellEl.classList.remove("is-mobile-nav-open");
+      setMobileDrawer(false);
     }
     syncSidebarAria();
   });
@@ -2103,7 +2125,7 @@ export function mountAttentionWorkbench(): void {
       if (!$("ar-lightbox").hidden) closeLightbox();
       else if ($("ar-cmdk-modal").classList.contains("open")) closeCmdK();
       else if ($("ar-doc-drawer").classList.contains("open")) closeDrawer();
-      else if (shellEl.classList.contains("is-mobile-nav-open")) closeMobileNav();
+      else if (shellEl.classList.contains("is-mobile-drawer-open") || shellEl.classList.contains("is-mobile-nav-open")) closeMobileNav();
       return;
     }
 
