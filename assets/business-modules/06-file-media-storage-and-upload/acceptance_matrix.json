@@ -1,0 +1,30 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "06-file-media-storage-and-upload",
+  "cases": [
+    {
+      "case_id": "MEDIA-01",
+      "scenario": "Client declares Content-Type image/png but uploads HTML/JS payload (<script>alert(1)</script>).",
+      "expected_status_or_invariant": "Magic-byte sniffer rejects upload with HTTP 415 Unsupported Media Type before committing media_blobs.",
+      "must_fail_without_guard": "Trusting client Content-Type header allows stored XSS when served inline."
+    },
+    {
+      "case_id": "MEDIA-02",
+      "scenario": "Client sends filename '../../../etc/passwd' in upload metadata.",
+      "expected_status_or_invariant": "Sanitizer strips directory traversal and storage_key uses content-addressed SHA-256 prefix only.",
+      "must_fail_without_guard": "Using user filename in filepath.Join enables arbitrary file overwrite."
+    },
+    {
+      "case_id": "MEDIA-03",
+      "scenario": "Two tenants upload identical PNG bytes concurrently.",
+      "expected_status_or_invariant": "Single media_blobs row exists with ref_count = 2 and two distinct tenant-isolated media_objects rows.",
+      "must_fail_without_guard": "Racy insert without BEGIN IMMEDIATE fails UNIQUE constraint or miscounts ref_count."
+    },
+    {
+      "case_id": "MEDIA-04",
+      "scenario": "Orphan GC runs while one object still references blob_sha256.",
+      "expected_status_or_invariant": "Blobs with ref_count > 0 are never deleted; only ref_count = 0 blobs emit media_gc_ledger swept records.",
+      "must_fail_without_guard": "Sweeping blobs without ref_count guard breaks active media objects."
+    }
+  ]
+}

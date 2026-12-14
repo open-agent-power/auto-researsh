@@ -1,0 +1,30 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "08-observability-feature-flags-and-ab",
+  "cases": [
+    {
+      "case_id": "OBS-01",
+      "scenario": "Feature flag has rollout_percent = 100 and kill_switch = 1.",
+      "expected_status_or_invariant": "Evaluator unconditionally returns enabled=false and baseline variant across all tenants/subjects.",
+      "must_fail_without_guard": "Checking rollout_percent before kill_switch leaves broken feature live during incident."
+    },
+    {
+      "case_id": "OBS-02",
+      "scenario": "Same (flag_key, tenant_id, subject_id) evaluates 100 times across restarts.",
+      "expected_status_or_invariant": "Deterministic SHA-256 bucketing yields the exact same variant and bucket_bps on every call.",
+      "must_fail_without_guard": "Using math/rand causes variant flickering and invalidates paired A/B telemetry."
+    },
+    {
+      "case_id": "OBS-03",
+      "scenario": "Subject triggers exposure log twice under the same experiment_id.",
+      "expected_status_or_invariant": "UNIQUE(experiment_id, tenant_id, subject_hash) deduplicates to 1 exposure row with hashed subject only.",
+      "must_fail_without_guard": "Logging duplicate raw exposures skews A/B denominators and leaks PII."
+    },
+    {
+      "case_id": "OBS-04",
+      "scenario": "Operator rolls back a faulty flag update from version 4 to snapshot version 3.",
+      "expected_status_or_invariant": "flag_config_snapshots restores exact version 3 config_json verified by snapshot_sha256.",
+      "must_fail_without_guard": "Overwriting flags in place without snapshots makes emergency rollback error-prone."
+    }
+  ]
+}

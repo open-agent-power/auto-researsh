@@ -163,6 +163,127 @@
       "pattern": "\\bParseUnverified\\(",
       "message": "Unverified JWT parsing (`ParseUnverified`) detected in production Go code.",
       "fix_hint": "Verify token signatures with an explicit algorithm whitelist (`EdDSA`/`RS256`) and full claims checks."
+    },
+    {
+      "rule_id": "enforcer-no-document-write-frontend",
+      "card_id": "ui-11-frontend-bundle-and-web-vitals-performance",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["frontend/src/**/*.ts", "assets/ui-references/**/*.html", "assets/business-modules/**/*.ts"],
+      "exclude_globs": ["**/*.test.*", "**/tests/**"],
+      "pattern": "\\bdocument\\.write\\(",
+      "message": "Unsafe `document.write(` detected in frontend or UI reference asset.",
+      "fix_hint": "Use structured DOM creation APIs (`createElement` / `textContent`) instead of `document.write`."
+    },
+    {
+      "rule_id": "enforcer-no-innerhtml-xss-sink",
+      "card_id": "ui-14-geometric-svg-icons-and-no-emoji-chrome",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["frontend/src/**/*.ts", "assets/business-modules/**/*.ts"],
+      "exclude_globs": ["**/*.test.*", "**/tests/**"],
+      "pattern": "\\.innerHTML\\s*=|\\bdangerouslySetInnerHTML\\b",
+      "message": "Raw HTML sink (`innerHTML =` or `dangerouslySetInnerHTML`) detected in TypeScript source.",
+      "fix_hint": "Render sanitized DOM nodes via `textContent` and explicit SVG DOM elements."
+    },
+    {
+      "rule_id": "enforcer-no-ts-ignore-or-as-any",
+      "card_id": "ui-06-react-ts-component-composition",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["frontend/src/**/*.ts", "assets/business-modules/**/*.ts"],
+      "exclude_globs": ["**/*.test.*", "**/tests/**"],
+      "pattern": "@ts-ignore|@ts-nocheck|\\bas\\s+any\\b",
+      "message": "TypeScript safety bypass (`@ts-ignore` / `as any`) detected.",
+      "fix_hint": "Define explicit narrow interfaces or `unknown` type guards instead of `as any`."
+    },
+    {
+      "rule_id": "enforcer-no-emoji-in-ui-assets-and-styles",
+      "card_id": "antipattern-10-card-ception-and-emoji-button-clutter",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["assets/ui-references/**/*.html", "assets/ui-references/**/*.css", "frontend/src/styles.css"],
+      "exclude_globs": [],
+      "pattern": "[👍👎↩🚀🔥✨🎉]",
+      "message": "Consumer Emoji detected in professional UI chrome asset or stylesheet.",
+      "fix_hint": "Replace Emoji glyphs with 16px inline geometric SVG icons (`stroke-width=\"1.75\"`)."
+    },
+    {
+      "rule_id": "enforcer-no-nth-child-in-ui-assets",
+      "card_id": "ui-13-anti-card-ception-and-flat-hairlines",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["assets/ui-references/**/*.css", "assets/ui-references/**/*.html", "frontend/src/styles.css"],
+      "exclude_globs": [],
+      "pattern": ":nth-child\\(",
+      "message": "Brittle CSS `:nth-child(` selector detected in UI asset or main stylesheet.",
+      "fix_hint": "Use explicit semantic classes or `data-*` attributes instead of structural `:nth-child(` indexing."
+    },
+    {
+      "rule_id": "enforcer-no-sqlite-deferred-tx-in-scaffolds",
+      "card_id": "backend-12-sqlite-begin-immediate-and-busy-timeout",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["assets/business-modules/**/*.go", "internal/sweflow/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bBEGIN\\s+DEFERRED\\b|\\.Begin\\(\\)",
+      "message": "Deferred SQLite transaction (`BEGIN DEFERRED` or `.Begin()`) detected on write-capable path.",
+      "fix_hint": "Acquire write lock up front with `conn.ExecContext(ctx, \"BEGIN IMMEDIATE\")`."
+    },
+    {
+      "rule_id": "enforcer-no-gofunc-sleep-loop",
+      "card_id": "antipattern-11-sqlite-deferred-tx-and-unbounded-goroutine-leaks",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "cmd/**/*.go", "assets/business-modules/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "go\\s+func\\([^\\)]*\\)\\s*\\{\\s*for\\s*\\{\\s*time\\.Sleep\\(",
+      "message": "Uncancellable goroutine sleep loop detected; risks goroutine leak on shutdown.",
+      "fix_hint": "Use `time.NewTicker` inside `select { case <-ctx.Done(): return }` and wait with `sync.WaitGroup`."
+    },
+    {
+      "rule_id": "enforcer-no-sql-sprintf-in-go",
+      "card_id": "backend-05-schema-migrations-and-query-safety",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "cmd/**/*.go", "assets/business-modules/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "fmt\\.Sprintf\\([^\\n]*(?:SELECT|INSERT|UPDATE|DELETE)\\b",
+      "message": "Dynamic `fmt.Sprintf` SQL construction detected in Go code.",
+      "fix_hint": "Use parameterized `?` SQL placeholders instead of `fmt.Sprintf` interpolation."
+    },
+    {
+      "rule_id": "enforcer-no-pickle-or-unsafe-yaml-python",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["scripts/**/*.py", "workers/**/*.py"],
+      "exclude_globs": ["**/tests/**"],
+      "pattern": "\\byaml\\.load\\([^,\\)]*\\)|\\bpickle\\.loads?\\(",
+      "message": "Unsafe deserialization (`pickle.load` / `yaml.load`) detected in Python script.",
+      "fix_hint": "Use `json.loads` or `yaml.safe_load` for untrusted/artifact inputs."
+    },
+    {
+      "rule_id": "enforcer-no-fake-visual-pass-stub",
+      "card_id": "antipattern-12-missing-idempotency-key-and-fake-visual-proof",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "scripts/**/*.py", "workers/**/*.py"],
+      "exclude_globs": ["**/*_test.go", "**/tests/**"],
+      "pattern": "\"visual_passed\"\\s*:\\s*true|Status:\\s*\"passed_mock_visual\"",
+      "message": "Fabricated visual proof status detected without real browser or static audit.",
+      "fix_hint": "Capture real headless screenshots or emit honest `degraded_static_audit` status."
+    },
+    {
+      "rule_id": "enforcer-no-python-shell-true",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["scripts/**/*.py", "workers/**/*.py"],
+      "exclude_globs": ["**/tests/**"],
+      "pattern": "subprocess\\.(?:run|Popen|call|check_output|check_call)\\([^\\n]*shell\\s*=\\s*True",
+      "message": "Unsafe Python `subprocess(..., shell=True)` detected.",
+      "fix_hint": "Pass explicit argv lists (`[\"cmd\", arg]`) with `shell=False`."
     }
   ]
 }

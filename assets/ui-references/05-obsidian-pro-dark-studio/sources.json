@@ -1,0 +1,22 @@
+{
+  "preset_id": "05-obsidian-pro-dark-studio",
+  "registry_standard": "https://ui.shadcn.com/docs/registry",
+  "design_systems": [
+    {
+      "name": "Linear Design System",
+      "url": "https://linear.app/",
+      "what_to_borrow": "Subtle obsidian elevation tiers, luminous 1px hairline borders, and zero-clutter keyboard triage."
+    },
+    {
+      "name": "Raycast",
+      "url": "https://www.raycast.com/",
+      "what_to_borrow": "Crisp command-palette ergonomics and restrained dark surface contrast without neon bloom."
+    },
+    {
+      "name": "W3C Design Tokens Format",
+      "url": "https://tr.designtokens.org/format/",
+      "what_to_borrow": "Canonical $value/$type structure compiling deterministically to CSS custom properties."
+    }
+  ],
+  "mobbin_links": []
+}

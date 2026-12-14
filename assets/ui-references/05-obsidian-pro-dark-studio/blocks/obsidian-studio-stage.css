@@ -1,0 +1,96 @@
+.obsidian-stage {
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-ui);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--dimension-radius-card);
+  padding: var(--dimension-space-lg);
+  display: grid;
+  gap: var(--dimension-space-md);
+}
+
+.obsidian-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dimension-space-md);
+  padding-bottom: var(--dimension-space-md);
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.obsidian-title-wrap {
+  display: grid;
+  gap: var(--dimension-space-xs);
+}
+
+.obsidian-pill {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-accent-emerald);
+  letter-spacing: 0.02em;
+}
+
+.obsidian-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.obsidian-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--dimension-space-sm);
+}
+
+.obsidian-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dimension-space-sm);
+  padding: var(--dimension-space-sm) var(--dimension-space-md);
+  border-radius: var(--dimension-radius-control);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--color-border-strong);
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+
+.obsidian-btn--ghost {
+  background: var(--color-bg-surface);
+  color: var(--color-text-secondary);
+}
+
+.obsidian-btn--ghost:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
+}
+
+.obsidian-btn--primary {
+  background: var(--color-accent-cobalt);
+  border-color: var(--color-accent-cobalt);
+  color: var(--color-text-primary);
+}
+
+.obsidian-canvas-frame {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dimension-space-md);
+}
+
+.obsidian-compare-slot {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--dimension-radius-control);
+  padding: var(--dimension-space-lg);
+  color: var(--color-text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: 12px;
+}
+
+.obsidian-compare-slot--after {
+  background: var(--color-bg-subtle);
+  border-color: var(--color-border-strong);
+  color: var(--color-text-primary);
+}

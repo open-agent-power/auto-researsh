@@ -22,6 +22,7 @@ import fnmatch
 import json
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -855,6 +856,8 @@ def validate_assets(repo_root: Path, assets_rel: str = "assets") -> dict[str, An
     ui_checked = 0
     bm_checked = 0
     sql_tables_verified = 0
+    scaffolds_verified = 0
+    gofmt_bin = shutil.which("gofmt")
 
     ui_root = assets_dir / "ui-references"
     if not ui_root.exists():
@@ -967,6 +970,14 @@ def validate_assets(repo_root: Path, assets_rel: str = "assets") -> dict[str, An
                         errors.append(f"{rel_dir}/blocks/{css_file.name}: forbidden `#7C3AED` detected")
                     if FORBIDDEN_TRANSITION_ALL_RE.search(css_text):
                         errors.append(f"{rel_dir}/blocks/{css_file.name}: forbidden `transition: all` detected")
+                    if ":nth-child(" in css_text:
+                        errors.append(f"{rel_dir}/blocks/{css_file.name}: forbidden `:nth-child(` selector detected")
+                for html_file in html_files:
+                    html_text = html_file.read_text(encoding="utf-8", errors="replace")
+                    if FORBIDDEN_SLOP_HEX_RE.search(html_text):
+                        errors.append(f"{rel_dir}/blocks/{html_file.name}: forbidden `#7C3AED` detected")
+                    if re.search(r"[👍👎↩🚀🔥✨🎉]", html_text):
+                        errors.append(f"{rel_dir}/blocks/{html_file.name}: forbidden emoji in UI reference block")
 
     bm_root = assets_dir / "business-modules"
     if not bm_root.exists():
@@ -1099,11 +1110,71 @@ def validate_assets(repo_root: Path, assets_rel: str = "assets") -> dict[str, An
                     finally:
                         conn.close()
 
+            # 7. scaffolds/ — reusable Go + TypeScript snippets checked for hygiene & syntax
+            scaffolds_dir = mdir / "scaffolds"
+            if not scaffolds_dir.exists() or not scaffolds_dir.is_dir():
+                errors.append(f"{rel_dir}: missing `scaffolds/` directory")
+            else:
+                go_scaffolds = sorted(scaffolds_dir.glob("*.go"))
+                ts_scaffolds = sorted(scaffolds_dir.glob("*.ts"))
+                if not go_scaffolds:
+                    errors.append(f"{rel_dir}/scaffolds/: missing reusable `.go` scaffold")
+                if not ts_scaffolds:
+                    errors.append(f"{rel_dir}/scaffolds/: missing reusable `.ts` scaffold")
+
+                for go_file in go_scaffolds:
+                    go_src = go_file.read_text(encoding="utf-8", errors="replace")
+                    if not go_src.strip():
+                        errors.append(f"{rel_dir}/scaffolds/{go_file.name}: file is empty")
+                        continue
+                    if not re.search(r"(?m)^\s*package\s+[a-z][a-z0-9_]*\b", go_src):
+                        errors.append(f"{rel_dir}/scaffolds/{go_file.name}: missing Go `package` declaration")
+                    if re.search(r"\bhttp\.(DefaultClient|Get|Post|Head)\b", go_src):
+                        errors.append(f"{rel_dir}/scaffolds/{go_file.name}: forbidden `http.DefaultClient` / `http.Get`")
+                    if re.search(r"\bos\.(Getenv|LookupEnv)\(", go_src):
+                        errors.append(f"{rel_dir}/scaffolds/{go_file.name}: forbidden `os.Getenv` in reusable module scaffold")
+                    if re.search(r"InsecureSkipVerify\s*:\s*true", go_src):
+                        errors.append(f"{rel_dir}/scaffolds/{go_file.name}: forbidden `InsecureSkipVerify: true`")
+                    if re.search(r"\bParseUnverified\(", go_src):
+                        errors.append(f"{rel_dir}/scaffolds/{go_file.name}: forbidden `ParseUnverified(`")
+                    if gofmt_bin:
+                        try:
+                            proc = subprocess.run(
+                                [gofmt_bin, "-e", str(go_file)],
+                                capture_output=True,
+                                text=True,
+                                timeout=5,
+                                check=False,
+                            )
+                            if proc.returncode != 0:
+                                errors.append(
+                                    f"{rel_dir}/scaffolds/{go_file.name}: Go syntax error ({proc.stderr.strip()})"
+                                )
+                        except (OSError, subprocess.SubprocessError) as fmt_err:
+                            warnings.append(f"{rel_dir}/scaffolds/{go_file.name}: gofmt skipped ({fmt_err})")
+                    scaffolds_verified += 1
+
+                for ts_file in ts_scaffolds:
+                    ts_src = ts_file.read_text(encoding="utf-8", errors="replace")
+                    if not ts_src.strip():
+                        errors.append(f"{rel_dir}/scaffolds/{ts_file.name}: file is empty")
+                        continue
+                    if not re.search(r"(?m)^\s*export\s+(?:interface|type|class|function|async\s+function|const|enum)\b", ts_src):
+                        errors.append(f"{rel_dir}/scaffolds/{ts_file.name}: missing TypeScript `export` symbol")
+                    if FORBIDDEN_SLOP_HEX_RE.search(ts_src):
+                        errors.append(f"{rel_dir}/scaffolds/{ts_file.name}: forbidden `#7C3AED`")
+                    if re.search(r"\beval\(|\bnew\s+Function\(|\bdocument\.write\(", ts_src):
+                        errors.append(f"{rel_dir}/scaffolds/{ts_file.name}: forbidden dynamic code execution")
+                    if re.search(r"@ts-ignore|@ts-nocheck|\bas\s+any\b", ts_src):
+                        errors.append(f"{rel_dir}/scaffolds/{ts_file.name}: forbidden `@ts-ignore` / `as any`")
+                    scaffolds_verified += 1
+
     return {
         "ok": len(errors) == 0,
         "ui_presets_checked": ui_checked,
         "business_modules_checked": bm_checked,
         "sql_tables_verified": sql_tables_verified,
+        "scaffolds_verified": scaffolds_verified,
         "errors": errors,
         "warnings": warnings,
     }
@@ -1293,6 +1364,7 @@ def build_asset_catalog(
                     "owned_tables": mdoc.get("owned_tables", []),
                     "public_api": mdoc.get("public_api", []),
                     "public_api_count": len(mdoc.get("public_api", [])),
+                    "scaffolds": sorted([s.name for s in (mdir / "scaffolds").glob("*") if s.is_file()]) if (mdir / "scaffolds").exists() else [],
                     "published_events": mdoc.get("published_events", []),
                     "subscribed_events": mdoc.get("subscribed_events", []),
                     "reference_repos": mdoc.get("reference_repos", []),
@@ -1780,7 +1852,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"PASS: assets validated cleanly ({report['ui_presets_checked']} UI presets, "
                     f"{report['business_modules_checked']} business modules, "
-                    f"{report['sql_tables_verified']} SQLite tables executed & verified)"
+                    f"{report['sql_tables_verified']} SQLite tables executed & verified, "
+                    f"{report.get('scaffolds_verified', 0)} Go/TS scaffolds verified)"
                 )
             else:
                 for e in report["errors"]:

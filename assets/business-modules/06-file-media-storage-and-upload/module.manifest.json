@@ -1,0 +1,46 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "06-file-media-storage-and-upload",
+  "domain": "Content-Addressed SHA-256 Storage, Multipart Upload Sessions, Magic-Byte Validation, Media Transforms & Orphan GC Ledger",
+  "owner": "platform-storage-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "media.UploadService.CreateSession",
+    "media.UploadService.VerifyMagicBytesAndCommit",
+    "media.BlobStore.PutContentAddressed",
+    "media.TransformQueue.EnqueueThumbnail",
+    "media.GCReaper.SweepOrphanBlobs"
+  ],
+  "owned_tables": [
+    "media_blobs",
+    "media_upload_sessions",
+    "media_objects",
+    "media_transform_jobs",
+    "media_gc_ledger"
+  ],
+  "published_events": [
+    "media.upload.committed.v1",
+    "media.transform.completed.v1",
+    "media.blob.garbage_collected.v1"
+  ],
+  "subscribed_events": [
+    "iam.tenant.created.v1",
+    "workflow.run.completed.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "tus-io/tusd",
+      "url": "https://github.com/tus/tusd",
+      "focus": "Resumable chunked upload protocol, offset verification, and bounded upload locks"
+    },
+    {
+      "name": "PocketBase",
+      "url": "https://github.com/pocketbase/pocketbase",
+      "focus": "Safe file path sanitization, MIME sniffing, and lazy thumbnail generation"
+    }
+  ],
+  "code_anchors": [
+    "vault/backend-arch/09-file-upload-streaming-and-content-safety.md"
+  ]
+}

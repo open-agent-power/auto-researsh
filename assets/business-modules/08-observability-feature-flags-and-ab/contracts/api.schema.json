@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:business-module:08-observability-feature-flags-and-ab:v0.1",
+  "title": "Feature Flags, Kill-Switch & SLO Alert Contract",
+  "type": "object",
+  "properties": {
+    "flag_evaluate_request": {
+      "type": "object",
+      "required": ["flag_key", "tenant_id", "subject_id"],
+      "properties": {
+        "flag_key": { "type": "string", "minLength": 1 },
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "subject_id": { "type": "string", "minLength": 1 }
+      },
+      "additionalProperties": false
+    },
+    "flag_snapshot": {
+      "type": "object",
+      "required": ["snapshot_id", "flag_key", "version", "snapshot_sha256", "published_at"],
+      "properties": {
+        "snapshot_id": { "type": "string", "minLength": 1 },
+        "flag_key": { "type": "string", "minLength": 1 },
+        "version": { "type": "integer", "minimum": 1 },
+        "snapshot_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "published_at": { "type": "string", "minLength": 10 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

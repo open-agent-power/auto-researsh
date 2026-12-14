@@ -1,0 +1,92 @@
+.paper-sheet {
+  background: var(--color-bg-surface);
+  color: var(--color-text-primary);
+  font-family: var(--font-family-ui);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--dimension-radius-sheet);
+  padding: var(--dimension-space-xl);
+  display: grid;
+  gap: var(--dimension-space-lg);
+}
+
+.paper-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--dimension-space-md);
+  padding-bottom: var(--dimension-space-md);
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.paper-kicker {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-accent-ochre);
+  margin-bottom: var(--dimension-space-xs);
+}
+
+.paper-title {
+  margin: 0;
+  font-family: var(--font-family-serif);
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.paper-status {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--dimension-space-xs) var(--dimension-space-sm);
+  border-radius: var(--dimension-radius-control);
+  background: var(--color-bg-subtle);
+  color: var(--color-accent-teal);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.paper-prose {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 15px;
+  line-height: 1.65;
+  max-width: 66ch;
+}
+
+.paper-dock {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--dimension-space-sm);
+  padding-top: var(--dimension-space-md);
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.paper-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dimension-space-sm);
+  padding: var(--dimension-space-sm) var(--dimension-space-md);
+  border-radius: var(--dimension-radius-control);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--color-border-strong);
+  transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease;
+}
+
+.paper-btn--secondary {
+  background: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.paper-btn--secondary:hover {
+  background: var(--color-bg-hover);
+}
+
+.paper-btn--primary {
+  background: var(--color-accent-teal);
+  border-color: var(--color-accent-teal);
+  color: var(--color-bg-surface);
+}

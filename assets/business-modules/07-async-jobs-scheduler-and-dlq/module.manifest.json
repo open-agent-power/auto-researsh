@@ -1,0 +1,48 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "07-async-jobs-scheduler-and-dlq",
+  "domain": "SQLite WAL Persistent Job Queue, Lease Heartbeats, Idempotency Keys, Exponential Backoff & DLQ Replay",
+  "owner": "platform-runtime-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "jobs.Queue.EnqueueIdempotent",
+    "jobs.WorkerPool.ClaimNextWithLease",
+    "jobs.WorkerPool.HeartbeatLease",
+    "jobs.WorkerPool.AckOrScheduleRetry",
+    "jobs.DLQ.QuarantineAndReplay"
+  ],
+  "owned_tables": [
+    "job_queues",
+    "async_jobs",
+    "job_lease_heartbeats",
+    "job_dlq_entries",
+    "job_replay_audit"
+  ],
+  "published_events": [
+    "jobs.task.enqueued.v1",
+    "jobs.task.completed.v1",
+    "jobs.task.dead_lettered.v1",
+    "jobs.dlq.replayed.v1"
+  ],
+  "subscribed_events": [
+    "workflow.run.triaged.v1",
+    "media.upload.committed.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "River",
+      "url": "https://github.com/riverqueue/river",
+      "focus": "Transactional job enqueueing, bounded worker concurrency, and explicit snooze/retry backoff"
+    },
+    {
+      "name": "Asynq",
+      "url": "https://github.com/hibiken/asynq",
+      "focus": "Dead-letter archive inspection, lease expiration recovery, and idempotent task uniqueness"
+    }
+  ],
+  "code_anchors": [
+    "internal/scheduler/scheduler.go",
+    "internal/store/sqlite.go"
+  ]
+}

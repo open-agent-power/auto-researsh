@@ -18,7 +18,7 @@ class TestSWEVault(unittest.TestCase):
         errors, _ = swe_vault.lint_vault(REPO_ROOT)
         self.assertEqual(errors, [], f"unexpected vault lint errors: {errors}")
         cards = swe_vault.load_vault(REPO_ROOT)
-        self.assertGreaterEqual(len(cards), 17)
+        self.assertGreaterEqual(len(cards), 65)
 
     def test_recall_path_anchor_and_antipattern_boost(self) -> None:
         hits = swe_vault.recall_cards(
@@ -106,7 +106,7 @@ updated: 2026-12-13
     def test_real_repo_policy_enforcer_passes_and_catches_real_violations(self) -> None:
         rep = swe_vault.enforce_vault_rules(REPO_ROOT)
         self.assertTrue(rep["ok"], f"expected clean repo enforcement, got violations: {rep['violations']}")
-        self.assertGreaterEqual(rep["rules_evaluated"], 10)
+        self.assertGreaterEqual(rep["rules_evaluated"], 35)
 
         # Synthetic repo with 4 distinct violations must all be caught mechanically
         with tempfile.TemporaryDirectory() as tmp:
@@ -136,22 +136,26 @@ updated: 2026-12-13
     def test_validate_assets_passes_real_repo_and_catches_broken_sql_and_missing_owned_tables(self) -> None:
         rep = swe_vault.validate_assets(REPO_ROOT)
         self.assertTrue(rep["ok"], f"expected real repo assets valid, got errors: {rep['errors']}")
-        self.assertGreaterEqual(rep["ui_presets_checked"], 4)
-        self.assertGreaterEqual(rep["business_modules_checked"], 5)
-        self.assertGreaterEqual(rep["sql_tables_verified"], 23)
+        self.assertGreaterEqual(rep["ui_presets_checked"], 6)
+        self.assertGreaterEqual(rep["business_modules_checked"], 8)
+        self.assertGreaterEqual(rep["sql_tables_verified"], 38)
+        self.assertGreaterEqual(rep["scaffolds_verified"], 16)
 
-        # Copy assets into a temp dir and inject broken SQL + missing owned_table + bad CSS
+        # Copy assets into a temp dir and inject broken SQL + missing owned_table + bad CSS + broken scaffold
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copytree(REPO_ROOT / "assets", root / "assets")
-            # Create dummy anchored files for module 03 so only injected errors trigger
+            # Create dummy anchored files for modules so only injected errors trigger
             for rel_anchor in (
                 "internal/sweflow/engine.go",
                 "internal/sweflow/modules.go",
+                "internal/sweflow/evolve.go",
                 "internal/store/sqlite.go",
                 "internal/api/server.go",
+                "internal/scheduler/scheduler.go",
                 "scripts/swe_vault.py",
                 "internal/oks/oks.go",
+                "vault/backend-arch/09-file-upload-streaming-and-content-safety.md",
             ):
                 p = root / rel_anchor
                 p.parent.mkdir(parents=True, exist_ok=True)
@@ -169,18 +173,23 @@ updated: 2026-12-13
             p1_css = root / "assets" / "ui-references" / "01-botanical-mist-workbench" / "blocks" / "proof-workbench-card.css"
             p1_css.write_text(p1_css.read_text(encoding="utf-8") + "\n.bad { transition: all 200ms; }\n", encoding="utf-8")
 
+            # 4) Inject forbidden http.DefaultClient + os.Getenv in module 06 Go scaffold
+            m6_go = root / "assets" / "business-modules" / "06-file-media-storage-and-upload" / "scaffolds" / "media_upload.go"
+            m6_go.write_text("package media\nimport (\n\"net/http\"\n\"os\"\n)\nvar c = http.DefaultClient\nvar s = os.Getenv(\"X\")\n", encoding="utf-8")
+
             bad = swe_vault.validate_assets(root)
             self.assertFalse(bad["ok"])
             joined = "\n".join(bad["errors"])
             self.assertIn("SQLite execution error", joined)
             self.assertIn("declared owned_table `billing_reservations` was not created", joined)
             self.assertIn("forbidden `transition: all`", joined)
+            self.assertIn("forbidden `http.DefaultClient`", joined)
+            self.assertIn("forbidden `os.Getenv`", joined)
 
     def test_enforce_merges_business_module_enforcers(self) -> None:
         rep = swe_vault.enforce_vault_rules(REPO_ROOT)
         self.assertTrue(rep["ok"], f"unexpected repo enforcement violations: {rep['violations']}")
-        # 15 vault rules + 6 business module rules = 21
-        self.assertGreaterEqual(rep["rules_evaluated"], 21)
+        self.assertGreaterEqual(rep["rules_evaluated"], 35)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -363,10 +372,10 @@ Legacy timeout card that should be hidden by TTL gate unless include_stale is se
             cat = swe_vault.build_asset_catalog(REPO_ROOT, out_path=out_file)
             self.assertTrue(out_file.exists())
             self.assertEqual(cat["schema_version"], "auto-research.asset-catalog/v0.1")
-            self.assertGreaterEqual(cat["summary"]["ui_references"], 4)
-            self.assertGreaterEqual(cat["summary"]["business_modules"], 5)
-            self.assertGreaterEqual(cat["summary"]["enforcer_rules"], 21)
-            self.assertGreaterEqual(cat["summary"]["vault_cards"], 40)
+            self.assertGreaterEqual(cat["summary"]["ui_references"], 6)
+            self.assertGreaterEqual(cat["summary"]["business_modules"], 8)
+            self.assertGreaterEqual(cat["summary"]["enforcer_rules"], 35)
+            self.assertGreaterEqual(cat["summary"]["vault_cards"], 65)
 
             # Verify telemetry hit counting in a temp workspace
             troot = Path(tmp) / "repo"
@@ -571,6 +580,59 @@ Legacy timeout card that should be hidden by TTL gate unless include_stale is se
             self.assertNotIn("card-bad", ids)
             self.assertEqual(ids[0], "card-beta")
             self.assertGreater(hits[0]["explain"]["approved_boost"], 0.0)
+
+    def test_new_enforcers_and_studio_presets_and_oks_sync(self) -> None:
+        # 1) Verify real repo kb/oks/drafts is cleanly in sync
+        drift, _ = swe_vault.sync_oks_drafts(REPO_ROOT, kb_rel="kb/oks", check_only=True)
+        self.assertEqual(drift, [], f"unexpected OKS draft drift: {drift}")
+
+        # 2) Verify new UI presets freeze cleanly
+        with tempfile.TemporaryDirectory() as tmp:
+            for pid, expected_bg in (
+                ("05-obsidian-pro-dark-studio", "#0B0C0F"),
+                ("06-editorial-paper-and-craft", "#F8F7F4"),
+            ):
+                out_dir = Path(tmp) / pid
+                res = swe_vault.freeze_ui_preset(REPO_ROOT, pid, out_dir)
+                self.assertTrue(res["ok"])
+                css_text = (out_dir / "design-tokens.css").read_text(encoding="utf-8")
+                self.assertIn(f"--color-bg-canvas: {expected_bg};", css_text)
+
+        # 3) Verify new vault + module enforcers catch violations cleanly
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copytree(REPO_ROOT / "vault" / "enforcers", root / "vault" / "enforcers")
+            shutil.copytree(REPO_ROOT / "assets" / "business-modules", root / "assets" / "business-modules")
+            (root / "frontend" / "src").mkdir(parents=True)
+            (root / "frontend" / "src" / "bad.ts").write_text(
+                "document.write('x');\nconst x = ({} as any);\n",
+                encoding="utf-8",
+            )
+            (root / "assets" / "ui-references" / "05-obsidian-pro-dark-studio" / "blocks").mkdir(parents=True)
+            (root / "assets" / "ui-references" / "05-obsidian-pro-dark-studio" / "blocks" / "bad.html").write_text(
+                "<button>👍 Approve</button>\n",
+                encoding="utf-8",
+            )
+            (root / "internal" / "sweflow").mkdir(parents=True)
+            (root / "internal" / "sweflow" / "bad.go").write_text(
+                'package sweflow\nimport "math/rand"\nvar _ = rand.Int()\nvar MaxAttempts = 0\n',
+                encoding="utf-8",
+            )
+            (root / "scripts").mkdir(parents=True)
+            (root / "scripts" / "bad.py").write_text(
+                "import subprocess\nsubprocess.run('ls', shell=True)\n",
+                encoding="utf-8",
+            )
+
+            rep = swe_vault.enforce_vault_rules(root)
+            self.assertFalse(rep["ok"])
+            hit_rules = {v["rule_id"] for v in rep["violations"]}
+            self.assertIn("enforcer-no-document-write-frontend", hit_rules)
+            self.assertIn("enforcer-no-ts-ignore-or-as-any", hit_rules)
+            self.assertIn("enforcer-no-emoji-in-ui-assets-and-styles", hit_rules)
+            self.assertIn("bm-obs-no-math-rand-bucketing", hit_rules)
+            self.assertIn("bm-jobs-no-unbounded-retries", hit_rules)
+            self.assertIn("enforcer-no-python-shell-true", hit_rules)
 
 
 if __name__ == "__main__":

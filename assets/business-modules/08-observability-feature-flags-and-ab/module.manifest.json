@@ -1,0 +1,47 @@
+{
+  "schema_version": "auto-research.business-module/v0.1",
+  "module_id": "08-observability-feature-flags-and-ab",
+  "domain": "Feature Flags, Instant Kill-Switches, Deterministic A/B Bucketing, Exposure Logs, SLO Error-Budget Alerts & Config Snapshots",
+  "owner": "platform-reliability-team",
+  "ttl_days": 180,
+  "updated": "2026-12-14",
+  "public_api": [
+    "flags.Evaluator.EvaluateDeterministic",
+    "flags.Registry.TripKillSwitch",
+    "flags.SnapshotStore.PublishImmutable",
+    "experiments.ExposureLogger.RecordUnique",
+    "slo.BurnMonitor.EvaluateErrorBudget"
+  ],
+  "owned_tables": [
+    "feature_flags",
+    "flag_config_snapshots",
+    "ab_experiments",
+    "ab_exposure_logs",
+    "slo_budget_alerts"
+  ],
+  "published_events": [
+    "flags.kill_switch.tripped.v1",
+    "flags.snapshot.published.v1",
+    "slo.error_budget.alert_triggered.v1"
+  ],
+  "subscribed_events": [
+    "workflow.run.completed.v1",
+    "workflow.approval.decided.v1"
+  ],
+  "reference_repos": [
+    {
+      "name": "Unleash",
+      "url": "https://github.com/Unleash/unleash",
+      "focus": "Deterministic Murmur/FNV sticky bucketing, kill-switch toggles, and immutable flag snapshots"
+    },
+    {
+      "name": "OpenFeature Go SDK",
+      "url": "https://github.com/open-feature/go-sdk",
+      "focus": "Vendor-neutral evaluation context, typed flag defaults, and safe fallback on provider failure"
+    }
+  ],
+  "code_anchors": [
+    "internal/api/server.go",
+    "internal/sweflow/evolve.go"
+  ]
+}

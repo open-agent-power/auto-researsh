@@ -1,0 +1,28 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "06-file-media-storage-and-upload",
+  "rules": [
+    {
+      "rule_id": "bm-media-no-unbounded-multipart",
+      "card_id": "backend-09-file-upload-streaming-and-content-safety",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "assets/business-modules/06-file-media-storage-and-upload/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "ParseMultipartForm\\(\\s*0\\s*\\)",
+      "message": "Zero/unbounded memory limit passed to ParseMultipartForm(0).",
+      "fix_hint": "Wrap request body with http.MaxBytesReader and pass a strict positive byte cap (e.g. 10<<20)."
+    },
+    {
+      "rule_id": "bm-media-no-path-traversal-servefile",
+      "card_id": "backend-09-file-upload-streaming-and-content-safety",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "assets/business-modules/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "filepath\\.Join\\([^\\n]*r\\.(?:FormValue|URL\\.Query\\(\\)\\.Get)",
+      "message": "Unsanitized user request filename passed directly into filepath.Join.",
+      "fix_hint": "Key stored blobs strictly by verified SHA-256 hex digest and validate filepath.Base separately."
+    }
+  ]
+}

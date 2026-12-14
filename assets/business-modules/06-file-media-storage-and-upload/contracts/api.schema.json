@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:auto-research:business-module:06-file-media-storage-and-upload:v0.1",
+  "title": "Content-Addressed Media Upload & Transform Contract",
+  "type": "object",
+  "properties": {
+    "create_session_request": {
+      "type": "object",
+      "required": ["tenant_id", "idempotency_key", "expected_sha256", "expected_size", "declared_mime", "filename"],
+      "properties": {
+        "tenant_id": { "type": "string", "minLength": 1 },
+        "idempotency_key": { "type": "string", "minLength": 8 },
+        "expected_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "expected_size": { "type": "integer", "minimum": 1, "maximum": 104857600 },
+        "declared_mime": { "type": "string", "enum": ["image/png", "image/jpeg", "image/webp", "application/pdf", "text/plain", "application/json"] },
+        "filename": { "type": "string", "minLength": 1, "maxLength": 180 }
+      },
+      "additionalProperties": false
+    },
+    "upload_commit_response": {
+      "type": "object",
+      "required": ["object_id", "blob_sha256", "byte_size", "sniffed_mime", "deduplicated"],
+      "properties": {
+        "object_id": { "type": "string", "minLength": 1 },
+        "blob_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "byte_size": { "type": "integer", "minimum": 1 },
+        "sniffed_mime": { "type": "string", "minLength": 3 },
+        "deduplicated": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

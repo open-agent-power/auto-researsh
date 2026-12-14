@@ -1,0 +1,22 @@
+{
+  "preset_id": "06-editorial-paper-and-craft",
+  "registry_standard": "https://ui.shadcn.com/docs/registry",
+  "design_systems": [
+    {
+      "name": "Stripe Docs & Press",
+      "url": "https://stripe.com/",
+      "what_to_borrow": "Crisp hairline dividers, restrained ink hierarchy, and calm editorial prose cadence."
+    },
+    {
+      "name": "Craft Docs",
+      "url": "https://www.craft.do/",
+      "what_to_borrow": "Warm ivory paper background paired with uncrowded elevated sheets and subtle shadows."
+    },
+    {
+      "name": "W3C Design Tokens Format",
+      "url": "https://tr.designtokens.org/format/",
+      "what_to_borrow": "Standardized W3C DTCG JSON schema for zero-drift theme compilation."
+    }
+  ],
+  "mobbin_links": []
+}

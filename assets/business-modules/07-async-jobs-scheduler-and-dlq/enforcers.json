@@ -1,0 +1,28 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "07-async-jobs-scheduler-and-dlq",
+  "rules": [
+    {
+      "rule_id": "bm-jobs-no-unbounded-retries",
+      "card_id": "backend-07-job-queues-backpressure-and-graceful-shutdown",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "assets/business-modules/07-async-jobs-scheduler-and-dlq/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bMaxAttempts\\s*[:=]\\s*(?:0|-1)\\b",
+      "message": "Unbounded retry limit (MaxAttempts <= 0) detected; jobs must have finite attempts before DLQ.",
+      "fix_hint": "Set explicit MaxAttempts >= 1 and quarantine exhausted jobs into job_dlq_entries."
+    },
+    {
+      "rule_id": "bm-jobs-no-zero-lease-duration",
+      "card_id": "backend-07-job-queues-backpressure-and-graceful-shutdown",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/**/*.go", "assets/business-modules/07-async-jobs-scheduler-and-dlq/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bLeaseSeconds\\s*[:=]\\s*0\\b",
+      "message": "Zero-second job lease detected; leases must have a bounded positive TTL.",
+      "fix_hint": "Enforce LeaseSeconds >= 5 with explicit heartbeat renewal."
+    }
+  ]
+}

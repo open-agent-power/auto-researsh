@@ -1,0 +1,21 @@
+{
+  "id": "06-editorial-paper-and-craft",
+  "title": "Editorial Paper & Craft Studio",
+  "archetype": "Stripe x Craft warm ivory paper editorial & delivery showcase",
+  "best_for": [
+    "Default warm ivory light studio with generous whitespace and hairline separation",
+    "Long-form knowledge readers, approval signoff docks, and executive outcome showcases",
+    "Eliminating nested card-ception in favor of flat editorial bands and subtle elevation"
+  ],
+  "when_not_to_use": "Avoid when building dark-room telemetry wallboards or ultra-dense multi-chart stock tickers.",
+  "preview_swatches": [
+    "#F8F7F4",
+    "#FFFFFF",
+    "#111827",
+    "#0F766E",
+    "#B45309"
+  ],
+  "owner": "ui-craft-team",
+  "ttl_days": 90,
+  "updated": "2026-12-14"
+}

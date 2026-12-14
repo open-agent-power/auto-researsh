@@ -1,0 +1,28 @@
+{
+  "schema_version": "auto-research.vault-enforcers/v0.1",
+  "module_id": "08-observability-feature-flags-and-ab",
+  "rules": [
+    {
+      "rule_id": "bm-obs-no-math-rand-bucketing",
+      "card_id": "eval-03-paired-ab-eval-and-human-fixup-diff",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["internal/sweflow/**/*.go", "internal/api/**/*.go", "assets/business-modules/08-observability-feature-flags-and-ab/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\"math/rand\"",
+      "message": "Non-deterministic `math/rand` detected; use deterministic SHA-256/FNV hashing for A/B bucketing or crypto/rand for tokens.",
+      "fix_hint": "Hash `(flag_key, tenant_id, subject_id)` with `crypto/sha256` for sticky bucketing."
+    },
+    {
+      "rule_id": "bm-obs-no-pii-exposure-column",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "severity": "error",
+      "kind": "forbid_regex",
+      "globs": ["assets/business-modules/08-observability-feature-flags-and-ab/**/*.sql", "internal/**/*.go"],
+      "exclude_globs": ["**/*_test.go"],
+      "pattern": "\\bexposure_(?:email|phone|password|secret|raw_user_id)\\b",
+      "message": "Raw PII identifier detected in A/B exposure telemetry schema or code.",
+      "fix_hint": "Store only salted SHA-256 `subject_hash` in `ab_exposure_logs`."
+    }
+  ]
+}

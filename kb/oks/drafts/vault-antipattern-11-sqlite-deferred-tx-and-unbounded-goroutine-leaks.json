@@ -1,0 +1,39 @@
+{
+  "applicability_scope": {
+    "applies_to": [
+      "go",
+      "sqlite",
+      "concurrency"
+    ],
+    "code_anchors": [
+      "internal/store/sqlite.go",
+      "assets/business-modules/02-billing-quota-ledger/scaffolds/ledger_service.go",
+      "assets/business-modules/07-async-jobs-scheduler-and-dlq/scaffolds/job_queue.go"
+    ],
+    "domains": [
+      "software-engineering"
+    ],
+    "model_tier": "all",
+    "vertical": "swe-backend",
+    "when_not_to_use": "只读查询或由调用方显式持有单一串行事务锁的场景"
+  },
+  "candidate_id": "vault-antipattern-11-sqlite-deferred-tx-and-unbounded-goroutine-leaks",
+  "draft_path": "drafts/vault-antipattern-11-sqlite-deferred-tx-and-unbounded-goroutine-leaks.json",
+  "evidence_run_ids": [
+    "vault:vault/anti-patterns/11-sqlite-deferred-tx-and-unbounded-goroutine-leaks.md@45a479a"
+  ],
+  "failure_pattern": "反模式 · SQLite 延迟事务写竞态与无上下文超时控制的裸 Goroutine 泄露（来源：vault/anti-patterns/11-sqlite-deferred-tx-and-unbounded-goroutine-leaks.md）",
+  "overfit_check_passed": true,
+  "proposed_anti_pattern": "1. **用 `db.Begin()`（默认 DEFERRED）做先读后写**：在 SQLite WAL 并发下，两个事务同时从读锁升级写锁会直接触发 `SQLITE_BUSY` 失败，完全绕过 `busy_timeout`。 2. **写协程不传入 `ctx` 与取消信号**：使用裸 `go func() { for { time.Sleep(...) } }()` 或向无缓冲通道盲写，一旦超时退出便永久泄露协程并导致 `-race` 测试挂死。 - 写事务通过 `conn.ExecContext(ctx, \"BEGIN IMMEDIATE\")` 起手；后台协程绑定 `ctx.Done()`、`sync.WaitGroup` 或 `errgroup.WithContext`。",
+  "reviewer_signoff": null,
+  "schema_version": "auto-research.oks-candidate/v0.4",
+  "tags": [
+    "anti-pattern",
+    "begin-immediate",
+    "goroutine",
+    "leak",
+    "race",
+    "sqlite",
+    "swe-backend"
+  ]
+}

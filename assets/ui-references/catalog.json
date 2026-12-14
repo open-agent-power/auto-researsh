@@ -67,6 +67,38 @@
       "owner": "ui-craft-team",
       "ttl_days": 90,
       "updated": "2026-12-14"
+    },
+    {
+      "id": "05-obsidian-pro-dark-studio",
+      "path": "assets/ui-references/05-obsidian-pro-dark-studio",
+      "title": "Obsidian Pro Dark Studio",
+      "archetype": "Linear x Raycast precision dark engineering & outcome review studio",
+      "preview_swatches": [
+        "#0B0C0F",
+        "#13151A",
+        "#F4F4F5",
+        "#3B82F6",
+        "#10B981"
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14"
+    },
+    {
+      "id": "06-editorial-paper-and-craft",
+      "path": "assets/ui-references/06-editorial-paper-and-craft",
+      "title": "Editorial Paper & Craft Studio",
+      "archetype": "Stripe x Craft warm ivory paper editorial & delivery showcase",
+      "preview_swatches": [
+        "#F8F7F4",
+        "#FFFFFF",
+        "#111827",
+        "#0F766E",
+        "#B45309"
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14"
     }
   ]
 }

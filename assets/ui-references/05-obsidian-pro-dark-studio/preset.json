@@ -1,0 +1,21 @@
+{
+  "id": "05-obsidian-pro-dark-studio",
+  "title": "Obsidian Pro Dark Studio",
+  "archetype": "Linear x Raycast precision dark engineering & outcome review studio",
+  "best_for": [
+    "High-contrast dark-mode product outcome comparison and visual split-slider inspection",
+    "Keyboard-first command palette (Cmd+K) & triage workflows",
+    "Low-glare evening engineering reviews with crisp 1px hairline separation"
+  ],
+  "when_not_to_use": "Avoid for sunlit outdoor mobile screens or print-style long-form editorial reading.",
+  "preview_swatches": [
+    "#0B0C0F",
+    "#13151A",
+    "#F4F4F5",
+    "#3B82F6",
+    "#10B981"
+  ],
+  "owner": "ui-craft-team",
+  "ttl_days": 90,
+  "updated": "2026-12-14"
+}

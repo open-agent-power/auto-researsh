@@ -1,0 +1,30 @@
+{
+  "schema_version": "auto-research.acceptance-matrix/v0.1",
+  "module_id": "07-async-jobs-scheduler-and-dlq",
+  "cases": [
+    {
+      "case_id": "JOBS-01",
+      "scenario": "Two workers race to claim the single pending job in queue 'default'.",
+      "expected_status_or_invariant": "BEGIN IMMEDIATE serializes claim; exactly one worker receives a unique lease_token and the second receives ErrNoJobAvailable.",
+      "must_fail_without_guard": "Non-transactional SELECT then UPDATE lets both workers execute the same job."
+    },
+    {
+      "case_id": "JOBS-02",
+      "scenario": "Stale worker attempts Ack after its lease expired and another worker reclaimed the job with a new lease_token.",
+      "expected_status_or_invariant": "RowsAffected == 0 on lease_token fence rejects stale Ack without corrupting the active worker's state.",
+      "must_fail_without_guard": "Unfenced UPDATE WHERE job_id = ? marks an in-flight retry as completed."
+    },
+    {
+      "case_id": "JOBS-03",
+      "scenario": "Job fails 5 times reaching max_attempts = 5.",
+      "expected_status_or_invariant": "State transitions to dead_letter and one job_dlq_entries row is created atomically.",
+      "must_fail_without_guard": "Unbounded retry loop starves healthy queue jobs indefinitely."
+    },
+    {
+      "case_id": "JOBS-04",
+      "scenario": "Operator replays a DLQ entry twice with the same idempotency_key.",
+      "expected_status_or_invariant": "First call resets job to pending and logs requeued; second returns skipped_duplicate without double-incrementing replay_count.",
+      "must_fail_without_guard": "Missing UNIQUE(dlq_id, idempotency_key) causes double replay."
+    }
+  ]
+}

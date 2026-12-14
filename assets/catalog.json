@@ -1,32 +1,32 @@
 {
   "schema_version": "auto-research.asset-catalog/v0.1",
-  "generated_at": "2026-12-14T12:42:16Z",
+  "generated_at": "2026-12-14T13:11:02Z",
   "telemetry_source": null,
   "summary": {
-    "ui_references": 4,
-    "business_modules": 5,
-    "enforcer_rules": 23,
-    "vault_cards": 51,
+    "ui_references": 6,
+    "business_modules": 8,
+    "enforcer_rules": 40,
+    "vault_cards": 67,
     "health": {
-      "green": 22,
-      "yellow": 38,
+      "green": 40,
+      "yellow": 41,
       "red": 0
     }
   },
   "vault_summary": {
-    "ui_references": 4,
-    "business_modules": 5,
-    "enforcer_rules": 23,
-    "vault_cards": 51,
+    "ui_references": 6,
+    "business_modules": 8,
+    "enforcer_rules": 40,
+    "vault_cards": 67,
     "health": {
-      "green": 22,
-      "yellow": 38,
+      "green": 40,
+      "yellow": 41,
       "red": 0
     }
   },
   "health_summary": {
-    "green": 22,
-    "yellow": 38,
+    "green": 40,
+    "yellow": 41,
     "red": 0
   },
   "ui_references": [
@@ -226,6 +226,98 @@
       "blocks": [
         "outcome-compare-card.css",
         "outcome-compare-card.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "05-obsidian-pro-dark-studio",
+      "title": "Obsidian Pro Dark Studio",
+      "archetype": "Linear x Raycast precision dark engineering & outcome review studio",
+      "best_for": [
+        "High-contrast dark-mode product outcome comparison and visual split-slider inspection",
+        "Keyboard-first command palette (Cmd+K) & triage workflows",
+        "Low-glare evening engineering reviews with crisp 1px hairline separation"
+      ],
+      "when_not_to_use": "Avoid for sunlit outdoor mobile screens or print-style long-form editorial reading.",
+      "path": "assets/ui-references/05-obsidian-pro-dark-studio",
+      "preview_swatches": [
+        "#0B0C0F",
+        "#13151A",
+        "#F4F4F5",
+        "#3B82F6",
+        "#10B981"
+      ],
+      "design_systems": [
+        {
+          "name": "Linear Design System",
+          "url": "https://linear.app/",
+          "what_to_borrow": "Subtle obsidian elevation tiers, luminous 1px hairline borders, and zero-clutter keyboard triage."
+        },
+        {
+          "name": "Raycast",
+          "url": "https://www.raycast.com/",
+          "what_to_borrow": "Crisp command-palette ergonomics and restrained dark surface contrast without neon bloom."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Canonical $value/$type structure compiling deterministically to CSS custom properties."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "obsidian-studio-stage.css",
+        "obsidian-studio-stage.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "06-editorial-paper-and-craft",
+      "title": "Editorial Paper & Craft Studio",
+      "archetype": "Stripe x Craft warm ivory paper editorial & delivery showcase",
+      "best_for": [
+        "Default warm ivory light studio with generous whitespace and hairline separation",
+        "Long-form knowledge readers, approval signoff docks, and executive outcome showcases",
+        "Eliminating nested card-ception in favor of flat editorial bands and subtle elevation"
+      ],
+      "when_not_to_use": "Avoid when building dark-room telemetry wallboards or ultra-dense multi-chart stock tickers.",
+      "path": "assets/ui-references/06-editorial-paper-and-craft",
+      "preview_swatches": [
+        "#F8F7F4",
+        "#FFFFFF",
+        "#111827",
+        "#0F766E",
+        "#B45309"
+      ],
+      "design_systems": [
+        {
+          "name": "Stripe Docs & Press",
+          "url": "https://stripe.com/",
+          "what_to_borrow": "Crisp hairline dividers, restrained ink hierarchy, and calm editorial prose cadence."
+        },
+        {
+          "name": "Craft Docs",
+          "url": "https://www.craft.do/",
+          "what_to_borrow": "Warm ivory paper background paired with uncrowded elevated sheets and subtle shadows."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Standardized W3C DTCG JSON schema for zero-drift theme compilation."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "editorial-paper-sheet.css",
+        "editorial-paper-sheet.html"
       ],
       "hit_count": 0
     }
@@ -429,6 +521,98 @@
         "outcome-compare-card.html"
       ],
       "hit_count": 0
+    },
+    {
+      "id": "05-obsidian-pro-dark-studio",
+      "title": "Obsidian Pro Dark Studio",
+      "archetype": "Linear x Raycast precision dark engineering & outcome review studio",
+      "best_for": [
+        "High-contrast dark-mode product outcome comparison and visual split-slider inspection",
+        "Keyboard-first command palette (Cmd+K) & triage workflows",
+        "Low-glare evening engineering reviews with crisp 1px hairline separation"
+      ],
+      "when_not_to_use": "Avoid for sunlit outdoor mobile screens or print-style long-form editorial reading.",
+      "path": "assets/ui-references/05-obsidian-pro-dark-studio",
+      "preview_swatches": [
+        "#0B0C0F",
+        "#13151A",
+        "#F4F4F5",
+        "#3B82F6",
+        "#10B981"
+      ],
+      "design_systems": [
+        {
+          "name": "Linear Design System",
+          "url": "https://linear.app/",
+          "what_to_borrow": "Subtle obsidian elevation tiers, luminous 1px hairline borders, and zero-clutter keyboard triage."
+        },
+        {
+          "name": "Raycast",
+          "url": "https://www.raycast.com/",
+          "what_to_borrow": "Crisp command-palette ergonomics and restrained dark surface contrast without neon bloom."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Canonical $value/$type structure compiling deterministically to CSS custom properties."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "obsidian-studio-stage.css",
+        "obsidian-studio-stage.html"
+      ],
+      "hit_count": 0
+    },
+    {
+      "id": "06-editorial-paper-and-craft",
+      "title": "Editorial Paper & Craft Studio",
+      "archetype": "Stripe x Craft warm ivory paper editorial & delivery showcase",
+      "best_for": [
+        "Default warm ivory light studio with generous whitespace and hairline separation",
+        "Long-form knowledge readers, approval signoff docks, and executive outcome showcases",
+        "Eliminating nested card-ception in favor of flat editorial bands and subtle elevation"
+      ],
+      "when_not_to_use": "Avoid when building dark-room telemetry wallboards or ultra-dense multi-chart stock tickers.",
+      "path": "assets/ui-references/06-editorial-paper-and-craft",
+      "preview_swatches": [
+        "#F8F7F4",
+        "#FFFFFF",
+        "#111827",
+        "#0F766E",
+        "#B45309"
+      ],
+      "design_systems": [
+        {
+          "name": "Stripe Docs & Press",
+          "url": "https://stripe.com/",
+          "what_to_borrow": "Crisp hairline dividers, restrained ink hierarchy, and calm editorial prose cadence."
+        },
+        {
+          "name": "Craft Docs",
+          "url": "https://www.craft.do/",
+          "what_to_borrow": "Warm ivory paper background paired with uncrowded elevated sheets and subtle shadows."
+        },
+        {
+          "name": "W3C Design Tokens Format",
+          "url": "https://tr.designtokens.org/format/",
+          "what_to_borrow": "Standardized W3C DTCG JSON schema for zero-drift theme compilation."
+        }
+      ],
+      "owner": "ui-craft-team",
+      "ttl_days": 90,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "blocks": [
+        "editorial-paper-sheet.css",
+        "editorial-paper-sheet.html"
+      ],
+      "hit_count": 0
     }
   ],
   "business_modules": [
@@ -453,6 +637,10 @@
         "iam.APIKeyService.RevokeKey"
       ],
       "public_api_count": 6,
+      "scaffolds": [
+        "iam_client.ts",
+        "iam_guard.go"
+      ],
       "published_events": [
         "iam.tenant.created.v1",
         "iam.membership.role_changed.v1",
@@ -506,6 +694,10 @@
         "billing.LedgerService.GetPoolSummary"
       ],
       "public_api_count": 6,
+      "scaffolds": [
+        "ledger_client.ts",
+        "ledger_service.go"
+      ],
       "published_events": [
         "billing.quota.threshold_reached.v1",
         "billing.reservation.settled.v1",
@@ -558,6 +750,10 @@
         "api.NewHandler"
       ],
       "public_api_count": 8,
+      "scaffolds": [
+        "workflow_client.ts",
+        "workflow_fsm.go"
+      ],
       "published_events": [
         "workflow.run.triaged.v1",
         "workflow.run.checkpointed.v1",
@@ -614,6 +810,10 @@
         "audit.TrailStore.AppendImmutableRecord"
       ],
       "public_api_count": 6,
+      "scaffolds": [
+        "outbox_signer.go",
+        "webhook_client.ts"
+      ],
       "published_events": [
         "notifications.delivery.succeeded.v1",
         "notifications.delivery.dead_lettered.v1",
@@ -671,6 +871,10 @@
         "kb.Audit.DetectMissingCodeAnchors"
       ],
       "public_api_count": 4,
+      "scaffolds": [
+        "fts_retriever.go",
+        "kb_client.ts"
+      ],
       "published_events": [
         "knowledge.cards.recalled.v1",
         "knowledge.card.suppressed.v1",
@@ -702,6 +906,174 @@
         "scripts/swe_vault.py",
         "internal/oks/oks.go",
         "internal/api/server.go"
+      ],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "module_id": "06-file-media-storage-and-upload",
+      "domain": "Content-Addressed SHA-256 Storage, Multipart Upload Sessions, Magic-Byte Validation, Media Transforms & Orphan GC Ledger",
+      "path": "assets/business-modules/06-file-media-storage-and-upload",
+      "owner": "platform-storage-team",
+      "owned_tables": [
+        "media_blobs",
+        "media_upload_sessions",
+        "media_objects",
+        "media_transform_jobs",
+        "media_gc_ledger"
+      ],
+      "public_api": [
+        "media.UploadService.CreateSession",
+        "media.UploadService.VerifyMagicBytesAndCommit",
+        "media.BlobStore.PutContentAddressed",
+        "media.TransformQueue.EnqueueThumbnail",
+        "media.GCReaper.SweepOrphanBlobs"
+      ],
+      "public_api_count": 5,
+      "scaffolds": [
+        "media_client.ts",
+        "media_upload.go"
+      ],
+      "published_events": [
+        "media.upload.committed.v1",
+        "media.transform.completed.v1",
+        "media.blob.garbage_collected.v1"
+      ],
+      "subscribed_events": [
+        "iam.tenant.created.v1",
+        "workflow.run.completed.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "tus-io/tusd",
+          "url": "https://github.com/tus/tusd",
+          "focus": "Resumable chunked upload protocol, offset verification, and bounded upload locks"
+        },
+        {
+          "name": "PocketBase",
+          "url": "https://github.com/pocketbase/pocketbase",
+          "focus": "Safe file path sanitization, MIME sniffing, and lazy thumbnail generation"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [
+        "vault/backend-arch/09-file-upload-streaming-and-content-safety.md"
+      ],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "module_id": "07-async-jobs-scheduler-and-dlq",
+      "domain": "SQLite WAL Persistent Job Queue, Lease Heartbeats, Idempotency Keys, Exponential Backoff & DLQ Replay",
+      "path": "assets/business-modules/07-async-jobs-scheduler-and-dlq",
+      "owner": "platform-runtime-team",
+      "owned_tables": [
+        "job_queues",
+        "async_jobs",
+        "job_lease_heartbeats",
+        "job_dlq_entries",
+        "job_replay_audit"
+      ],
+      "public_api": [
+        "jobs.Queue.EnqueueIdempotent",
+        "jobs.WorkerPool.ClaimNextWithLease",
+        "jobs.WorkerPool.HeartbeatLease",
+        "jobs.WorkerPool.AckOrScheduleRetry",
+        "jobs.DLQ.QuarantineAndReplay"
+      ],
+      "public_api_count": 5,
+      "scaffolds": [
+        "job_queue.go",
+        "jobs_client.ts"
+      ],
+      "published_events": [
+        "jobs.task.enqueued.v1",
+        "jobs.task.completed.v1",
+        "jobs.task.dead_lettered.v1",
+        "jobs.dlq.replayed.v1"
+      ],
+      "subscribed_events": [
+        "workflow.run.triaged.v1",
+        "media.upload.committed.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "River",
+          "url": "https://github.com/riverqueue/river",
+          "focus": "Transactional job enqueueing, bounded worker concurrency, and explicit snooze/retry backoff"
+        },
+        {
+          "name": "Asynq",
+          "url": "https://github.com/hibiken/asynq",
+          "focus": "Dead-letter archive inspection, lease expiration recovery, and idempotent task uniqueness"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [
+        "internal/scheduler/scheduler.go",
+        "internal/store/sqlite.go"
+      ],
+      "ttl_days": 180,
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "module_id": "08-observability-feature-flags-and-ab",
+      "domain": "Feature Flags, Instant Kill-Switches, Deterministic A/B Bucketing, Exposure Logs, SLO Error-Budget Alerts & Config Snapshots",
+      "path": "assets/business-modules/08-observability-feature-flags-and-ab",
+      "owner": "platform-reliability-team",
+      "owned_tables": [
+        "feature_flags",
+        "flag_config_snapshots",
+        "ab_experiments",
+        "ab_exposure_logs",
+        "slo_budget_alerts"
+      ],
+      "public_api": [
+        "flags.Evaluator.EvaluateDeterministic",
+        "flags.Registry.TripKillSwitch",
+        "flags.SnapshotStore.PublishImmutable",
+        "experiments.ExposureLogger.RecordUnique",
+        "slo.BurnMonitor.EvaluateErrorBudget"
+      ],
+      "public_api_count": 5,
+      "scaffolds": [
+        "flags_client.ts",
+        "flags_eval.go"
+      ],
+      "published_events": [
+        "flags.kill_switch.tripped.v1",
+        "flags.snapshot.published.v1",
+        "slo.error_budget.alert_triggered.v1"
+      ],
+      "subscribed_events": [
+        "workflow.run.completed.v1",
+        "workflow.approval.decided.v1"
+      ],
+      "reference_repos": [
+        {
+          "name": "Unleash",
+          "url": "https://github.com/Unleash/unleash",
+          "focus": "Deterministic Murmur/FNV sticky bucketing, kill-switch toggles, and immutable flag snapshots"
+        },
+        {
+          "name": "OpenFeature Go SDK",
+          "url": "https://github.com/open-feature/go-sdk",
+          "focus": "Vendor-neutral evaluation context, typed flag defaults, and safe fallback on provider failure"
+        }
+      ],
+      "sqlite_ok": true,
+      "code_anchors": [
+        "internal/api/server.go",
+        "internal/sweflow/evolve.go"
       ],
       "ttl_days": 180,
       "updated": "2026-12-14",
@@ -817,6 +1189,83 @@
       "source": "vault/enforcers/rules.json"
     },
     {
+      "rule_id": "enforcer-no-document-write-frontend",
+      "card_id": "ui-11-frontend-bundle-and-web-vitals-performance",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-innerhtml-xss-sink",
+      "card_id": "ui-14-geometric-svg-icons-and-no-emoji-chrome",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-ts-ignore-or-as-any",
+      "card_id": "ui-06-react-ts-component-composition",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-emoji-in-ui-assets-and-styles",
+      "card_id": "antipattern-10-card-ception-and-emoji-button-clutter",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-nth-child-in-ui-assets",
+      "card_id": "ui-13-anti-card-ception-and-flat-hairlines",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-sqlite-deferred-tx-in-scaffolds",
+      "card_id": "backend-12-sqlite-begin-immediate-and-busy-timeout",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-gofunc-sleep-loop",
+      "card_id": "antipattern-11-sqlite-deferred-tx-and-unbounded-goroutine-leaks",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-sql-sprintf-in-go",
+      "card_id": "backend-05-schema-migrations-and-query-safety",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-pickle-or-unsafe-yaml-python",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-fake-visual-pass-stub",
+      "card_id": "antipattern-12-missing-idempotency-key-and-fake-visual-proof",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
+      "rule_id": "enforcer-no-python-shell-true",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "vault/enforcers/rules.json"
+    },
+    {
       "rule_id": "bm-iam-no-jwt-none-alg",
       "card_id": "backend-06-auth-jwt-rbac-and-session-hardening",
       "kind": "forbid_regex",
@@ -871,6 +1320,48 @@
       "kind": "forbid_regex",
       "severity": "error",
       "source": "assets/business-modules/05-search-knowledge-and-vector-rag/enforcers.json"
+    },
+    {
+      "rule_id": "bm-media-no-unbounded-multipart",
+      "card_id": "backend-09-file-upload-streaming-and-content-safety",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/06-file-media-storage-and-upload/enforcers.json"
+    },
+    {
+      "rule_id": "bm-media-no-path-traversal-servefile",
+      "card_id": "backend-09-file-upload-streaming-and-content-safety",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/06-file-media-storage-and-upload/enforcers.json"
+    },
+    {
+      "rule_id": "bm-jobs-no-unbounded-retries",
+      "card_id": "backend-07-job-queues-backpressure-and-graceful-shutdown",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/07-async-jobs-scheduler-and-dlq/enforcers.json"
+    },
+    {
+      "rule_id": "bm-jobs-no-zero-lease-duration",
+      "card_id": "backend-07-job-queues-backpressure-and-graceful-shutdown",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/07-async-jobs-scheduler-and-dlq/enforcers.json"
+    },
+    {
+      "rule_id": "bm-obs-no-math-rand-bucketing",
+      "card_id": "eval-03-paired-ab-eval-and-human-fixup-diff",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/08-observability-feature-flags-and-ab/enforcers.json"
+    },
+    {
+      "rule_id": "bm-obs-no-pii-exposure-column",
+      "card_id": "backend-04-security-auth-and-untrusted-input-hardening",
+      "kind": "forbid_regex",
+      "severity": "error",
+      "source": "assets/business-modules/08-observability-feature-flags-and-ab/enforcers.json"
     }
   ],
   "vault_cards": [
@@ -939,7 +1430,7 @@
       "path": "vault/anti-patterns/04-over-abstraction-global-state-and-hardcoded-env.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 6,
+      "drift_commits": 7,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -953,7 +1444,7 @@
       "path": "vault/anti-patterns/05-n-plus-one-and-unbounded-memory-reads.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 5,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -981,7 +1472,7 @@
       "path": "vault/anti-patterns/07-goroutine-promise-and-resource-leaks.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -995,7 +1486,7 @@
       "path": "vault/anti-patterns/08-flaky-time-dependent-and-order-coupled-tests.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 7,
+      "drift_commits": 8,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1007,6 +1498,48 @@
       "vertical": "swe-web",
       "status": "verified",
       "path": "vault/anti-patterns/09-engine-hood-leakage-and-metric-theater.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 2,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-10-card-ception-and-emoji-button-clutter",
+      "title": "反模式 · 卡片套卡片套卡片（Card-ception）与专业按钮 Emoji 堆砌",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/anti-patterns/10-card-ception-and-emoji-button-clutter.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-11-sqlite-deferred-tx-and-unbounded-goroutine-leaks",
+      "title": "反模式 · SQLite 延迟事务写竞态与无上下文超时控制的裸 Goroutine 泄露",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/anti-patterns/11-sqlite-deferred-tx-and-unbounded-goroutine-leaks.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "antipattern-12-missing-idempotency-key-and-fake-visual-proof",
+      "title": "反模式 · 写接口缺失幂等键防重放与无浏览器环境伪造视觉验收通过",
+      "asset_type": "anti-pattern",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/anti-patterns/12-missing-idempotency-key-and-fake-visual-proof.md",
       "updated": "2026-12-14",
       "age_days": 0,
       "drift_commits": 0,
@@ -1065,7 +1598,7 @@
       "path": "vault/backend-arch/04-security-auth-and-untrusted-input-hardening.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 5,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1093,7 +1626,7 @@
       "path": "vault/backend-arch/06-auth-jwt-rbac-and-session-hardening.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1107,7 +1640,7 @@
       "path": "vault/backend-arch/07-job-queues-backpressure-and-graceful-shutdown.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 5,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1135,7 +1668,7 @@
       "path": "vault/backend-arch/09-file-upload-streaming-and-content-safety.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1163,9 +1696,65 @@
       "path": "vault/backend-arch/11-problem-details-and-structured-error-codes.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-12-sqlite-begin-immediate-and-busy-timeout",
+      "title": "SQLite WAL 写路径 BEGIN IMMEDIATE 与 busy_timeout 事务规范",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/12-sqlite-begin-immediate-and-busy-timeout.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-13-bounded-goroutine-lifecycles-and-errgroup",
+      "title": "防 Goroutine 泄露：Context 取消传播、超时边界与 WaitGroup 回收",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/13-bounded-goroutine-lifecycles-and-errgroup.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-14-idempotency-keys-and-replay-ledger",
+      "title": "写接口幂等键（Idempotency-Key）与重放一致性账本规范",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/14-idempotency-keys-and-replay-ledger.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "backend-15-content-addressed-storage-and-orphan-gc",
+      "title": "SHA-256 内容寻址存储、Magic-Byte 校验与孤儿文件 GC 账本",
+      "asset_type": "backend-arch",
+      "vertical": "swe-backend",
+      "status": "verified",
+      "path": "vault/backend-arch/15-content-addressed-storage-and-orphan-gc.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
       "hit_count": 0
     },
     {
@@ -1177,7 +1766,7 @@
       "path": "vault/eval-and-qa/01-behavior-first-tdd-and-anti-brittle-tests.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 5,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1233,7 +1822,7 @@
       "path": "vault/eval-and-qa/05-api-contract-and-schema-fuzzing.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 4,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1267,6 +1856,48 @@
       "hit_count": 0
     },
     {
+      "id": "eval-08-visual-regression-and-dom-health-gates",
+      "title": "视觉回归门禁与诚实降级 DOM 健康审计规范",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/08-visual-regression-and-dom-health-gates.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-09-human-fixup-diff-distillation-loop",
+      "title": "Human Fixup Diff 蒸馏与在线快/慢双闭环自进化规范",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/09-human-fixup-diff-distillation-loop.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "eval-10-paired-mcnemar-and-hard-negative-benchmarks",
+      "title": "配对 McNemar 检验与跨栈难负例防污染基准规范",
+      "asset_type": "eval-and-qa",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/eval-and-qa/10-paired-mcnemar-and-hard-negative-benchmarks.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
       "id": "fullstack-01-additive-contracts-and-sse-streaming",
       "title": "Additive-Only 跨语言契约演进与 SSE 实时事件流",
       "asset_type": "fullstack-recipe",
@@ -1275,7 +1906,7 @@
       "path": "vault/fullstack-recipes/01-additive-contracts-and-sse-streaming.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 8,
+      "drift_commits": 9,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1317,7 +1948,7 @@
       "path": "vault/fullstack-recipes/04-observability-structured-logs-and-triage.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 5,
+      "drift_commits": 6,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1387,7 +2018,7 @@
       "path": "vault/fullstack-recipes/09-realtime-web-cockpit-control-plane.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 9,
+      "drift_commits": 10,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1399,6 +2030,34 @@
       "vertical": "swe-backend",
       "status": "verified",
       "path": "vault/fullstack-recipes/10-transactional-outbox-webhooks-and-audit.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 1,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-11-async-dlq-lease-and-replay-workbench",
+      "title": "异步持久化队列、租约心跳与 DLQ 安全重放全栈配方",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/11-async-dlq-lease-and-replay-workbench.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "fullstack-12-feature-flags-kill-switch-and-slo-burn-guard",
+      "title": "Feature Flags 灰度开关、Kill-Switch 与 SLO 错误预算联动配方",
+      "asset_type": "fullstack-recipe",
+      "vertical": "swe-core",
+      "status": "verified",
+      "path": "vault/fullstack-recipes/12-feature-flags-kill-switch-and-slo-burn-guard.md",
       "updated": "2026-12-14",
       "age_days": 0,
       "drift_commits": 0,
@@ -1415,7 +2074,7 @@
       "path": "vault/project-profiles/auto-research-agentarts.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 11,
+      "drift_commits": 12,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1429,7 +2088,7 @@
       "path": "vault/ui-craft/01-visual-hierarchy-and-anti-slop.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1471,7 +2130,7 @@
       "path": "vault/ui-craft/04-responsive-accessibility-and-interaction-feel.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1513,7 +2172,7 @@
       "path": "vault/ui-craft/07-design-tokens-and-contrast-systems.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1541,7 +2200,7 @@
       "path": "vault/ui-craft/09-high-density-tables-filtering-and-pagination.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 6,
+      "drift_commits": 7,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1555,7 +2214,7 @@
       "path": "vault/ui-craft/10-motion-discipline-and-micro-interactions.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1569,7 +2228,7 @@
       "path": "vault/ui-craft/11-frontend-bundle-and-web-vitals-performance.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1581,6 +2240,62 @@
       "vertical": "swe-web",
       "status": "verified",
       "path": "vault/ui-craft/12-outcome-first-progressive-disclosure.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 3,
+      "missing_anchors": 0,
+      "health": "yellow",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-13-anti-card-ception-and-flat-hairlines",
+      "title": "防卡片嵌套（Anti-Card-Ception）与 1px 发丝线层级纪律",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/13-anti-card-ception-and-flat-hairlines.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-14-geometric-svg-icons-and-no-emoji-chrome",
+      "title": "专业按钮禁用 Emoji 与 16px 线性几何 SVG 图标规范",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/14-geometric-svg-icons-and-no-emoji-chrome.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-15-dual-studio-theme-warm-ivory-and-obsidian",
+      "title": "Warm Ivory 与 Obsidian Pro 双工作室主题 Token 契约",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/15-dual-studio-theme-warm-ivory-and-obsidian.md",
+      "updated": "2026-12-14",
+      "age_days": 0,
+      "drift_commits": 0,
+      "missing_anchors": 0,
+      "health": "green",
+      "hit_count": 0
+    },
+    {
+      "id": "ui-16-interactive-split-slider-and-lightbox",
+      "title": "交互式 Before/After 拉杆对比幕布与灯箱放大规范",
+      "asset_type": "ui-craft",
+      "vertical": "swe-web",
+      "status": "verified",
+      "path": "vault/ui-craft/16-interactive-split-slider-and-lightbox.md",
       "updated": "2026-12-14",
       "age_days": 0,
       "drift_commits": 0,
