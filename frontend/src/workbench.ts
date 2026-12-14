@@ -1,7 +1,21 @@
 import { $, date, el, safeUrl } from "./dom";
+import { svgIcon, type IconName } from "./icons";
+import { renderMarkdownDocument } from "./markdown";
+import {
+  FEEDBACK_TAGS,
+  extractBenchmarksData,
+  extractHumanSummary,
+  extractPresetPalette,
+  extractVisualHealth,
+  formatFeedbackNotes,
+  isSafeColor,
+  normalizeTheme,
+  type StudioTheme,
+} from "./workbench-helpers";
 
 type WorkbenchRoute = "inbox" | "dispatch" | "evolution" | "vault";
 type VaultTab = "ui" | "modules" | "oks";
+type CompareMode = "slider" | "side";
 
 interface GateCheckResult {
   level: string;
@@ -51,6 +65,7 @@ interface ProofBundle {
   delivery_branch?: string;
   tamper_checked?: boolean;
   created_at?: string;
+  visual_health?: unknown;
 }
 
 interface DispatchMissionMeta {
@@ -67,6 +82,7 @@ interface DispatchRecord {
   proof?: ProofBundle;
   mission?: DispatchMissionMeta;
   available_artifacts?: string[];
+  visual_health?: unknown;
 }
 
 interface DecisionRecord {
@@ -99,6 +115,7 @@ interface EvolutionCycleResult {
   best_fitness: number;
   best_candidate_id?: string;
   accepted_novel_candidates?: number;
+  human_summary?: unknown;
   fast_loop?: FastLoopResult;
   cycle_rel_path: string;
   reflection_rel_path: string;
@@ -142,6 +159,7 @@ interface AssetRefLink {
   name?: string;
   url?: string;
   what_to_borrow?: string;
+  focus?: string;
 }
 
 interface UIPresetItem {
@@ -205,6 +223,7 @@ interface ToolchainProbe {
 
 interface ProbesResponse {
   checked_at?: string;
+  repo_root?: string;
   ready_count: number;
   total_count: number;
   probes: ToolchainProbe[];
@@ -245,36 +264,60 @@ interface SearchHit {
 }
 
 interface WorkbenchState {
+  theme: StudioTheme;
   dispatches: DispatchRecord[];
   decisions: DecisionRecord[];
   evolution: EvolutionEntry[];
   cycles: EvolutionCycleResult[];
   fastLoop: FastLoopResult | null;
+  benchmarks: unknown;
   budget: BudgetInfo | null;
   assets: AssetsCatalogResponse;
   probes: ProbesResponse;
   drafts: { total_drafts: number; promotable_count: number; drafts: DraftAuditItem[] };
   wiki: { oks_snapshot_ref: string; total_cards: number; cards: OKSCandidate[] };
   selectedRunID: string;
+  compareMode: CompareMode;
+  splitPercent: number;
+  feedbackOpen: boolean;
+  feedbackTags: Set<string>;
   vaultTab: VaultTab;
+  vaultCategory: string;
   vaultFilter: string;
   lastMissionCreated: { run_id: string; title: string; agy_command: string; ar_swe_command: string } | null;
   reviewer: string;
 }
 
+const THEME_STORAGE_KEY = "ar-studio-theme";
+
+function loadSavedTheme(): StudioTheme {
+  try {
+    return normalizeTheme(window.localStorage.getItem(THEME_STORAGE_KEY));
+  } catch {
+    return "light";
+  }
+}
+
 const state: WorkbenchState = {
+  theme: loadSavedTheme(),
   dispatches: [],
   decisions: [],
   evolution: [],
   cycles: [],
   fastLoop: null,
+  benchmarks: null,
   budget: null,
   assets: { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_cards: [] },
   probes: { ready_count: 0, total_count: 0, probes: [] },
   drafts: { total_drafts: 0, promotable_count: 0, drafts: [] },
   wiki: { oks_snapshot_ref: "", total_cards: 0, cards: [] },
   selectedRunID: "",
+  compareMode: "slider",
+  splitPercent: 50,
+  feedbackOpen: false,
+  feedbackTags: new Set<string>(),
   vaultTab: "ui",
+  vaultCategory: "all",
   vaultFilter: "",
   lastMissionCreated: null,
   reviewer: "feng",
@@ -296,6 +339,24 @@ function showToast(msg: string, isError = false): void {
   toastTimer = window.setTimeout(() => {
     node.hidden = true;
   }, isError ? 6500 : 4200);
+}
+
+function applyTheme(theme: StudioTheme, persist = true): void {
+  state.theme = theme;
+  document.documentElement.dataset.theme = theme;
+  if (persist) {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage failures in restricted frames.
+    }
+  }
+  const iconSlot = document.getElementById("ar-theme-icon");
+  const labelEl = document.getElementById("ar-theme-label");
+  const tagEl = document.getElementById("ar-theme-mode-tag");
+  if (iconSlot) iconSlot.replaceChildren(svgIcon(theme === "dark" ? "moon" : "sun", 15));
+  if (labelEl) labelEl.textContent = theme === "dark" ? "Obsidian Pro" : "Warm Ivory";
+  if (tagEl) tagEl.textContent = theme === "dark" ? "暗色" : "浅色";
 }
 
 async function fetchJSON<T>(url: string, init?: RequestInit): Promise<T> {
@@ -335,10 +396,6 @@ function parseRouteHash(): { route: WorkbenchRoute; params: URLSearchParams } {
   return { route: "inbox", params };
 }
 
-function isSafeColor(raw: string): boolean {
-  return /^#[0-9a-fA-F]{3,8}$/.test(raw.trim());
-}
-
 function copyText(value: string, label: string): void {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     void navigator.clipboard.writeText(value).then(() => showToast("已复制" + label));
@@ -361,6 +418,13 @@ function humanCardTitle(id: string, rec?: DispatchRecord): string {
   const injectedMatch = (rec?.proof?.injected_assets || []).find((a) => a.id === id);
   if (injectedMatch?.title) return injectedMatch.title;
   return id;
+}
+
+function makeIconBtn(icon: IconName, cls: string, label: string, size = 15): HTMLButtonElement {
+  const btn = el("button", cls);
+  btn.type = "button";
+  btn.append(svgIcon(icon, size), el("span", "", label));
+  return btn;
 }
 
 function closeDrawer(): void {
@@ -411,13 +475,18 @@ function openDocDrawer(docPath: string, title: string, subtitle = "", kicker = "
   void fetchJSON<DocReadResponse>("/api/v1/doc?path=" + encodeURIComponent(docPath))
     .then((doc) => {
       if (seq !== drawerSeq) return;
+      const ext = (doc.ext || "").toLowerCase();
       $("ar-doc-size").textContent = (doc.size_bytes / 1024).toFixed(1) + " KB" + (doc.truncated ? " (截断)" : "");
-      if (doc.ext === ".patch" || doc.ext === ".diff") {
+      if (ext === ".patch" || ext === ".diff") {
         $("ar-doc-body").replaceChildren(renderDiffElement(doc.content));
         return;
       }
+      if (ext === ".md") {
+        $("ar-doc-body").replaceChildren(renderMarkdownDocument(doc.content));
+        return;
+      }
       let display = doc.content;
-      if (doc.ext === ".json") {
+      if (ext === ".json") {
         try {
           display = JSON.stringify(JSON.parse(doc.content), null, 2);
         } catch {
@@ -439,7 +508,7 @@ function openProbesDrawer(): void {
   $("ar-doc-kicker").textContent = "本机运行环境检查";
   $("ar-doc-title").textContent = "本机与宿主机 CLI 就绪情况";
   const subEl = $("ar-doc-subtitle");
-  subEl.textContent = "系统会自动检测 Go / Python / Git 及 Windows agy.exe 状态";
+  subEl.textContent = "自动检测 Go / Python / Node / Git 及宿主机 Agent CLI 状态";
   subEl.hidden = false;
   $("ar-doc-path").textContent = "/api/v1/probes";
   $("ar-doc-size").textContent = String(state.probes.ready_count) + "/" + String(state.probes.total_count) + " 就绪";
@@ -469,6 +538,97 @@ function openProbesDrawer(): void {
   document.body.classList.add("has-doc-drawer");
 }
 
+function openLightbox(title: string, items: Array<{ label: string; src: string }>): void {
+  const box = $("ar-lightbox");
+  $("ar-lightbox-title").textContent = title;
+  const controls = $("ar-lightbox-controls");
+  const stage = $("ar-lightbox-stage");
+  controls.replaceChildren();
+
+  const renderImgs = (subset: Array<{ label: string; src: string }>): void => {
+    const imgs = subset.map((it) => {
+      const fig = document.createElement("figure");
+      fig.className = "ar-compare-frame";
+      const cap = el("figcaption", "ar-compare-cap", it.label);
+      const img = document.createElement("img");
+      img.src = it.src;
+      img.alt = it.label;
+      fig.append(cap, img);
+      return fig;
+    });
+    stage.replaceChildren(...imgs);
+  };
+
+  if (items.length > 1) {
+    const allBtn = el("button", "ar-btn ar-btn-sm", "并排对照");
+    allBtn.type = "button";
+    allBtn.addEventListener("click", () => renderImgs(items));
+    controls.append(allBtn);
+    items.forEach((it) => {
+      const b = el("button", "ar-btn ar-btn-ghost ar-btn-sm", it.label);
+      b.type = "button";
+      b.addEventListener("click", () => renderImgs([it]));
+      controls.append(b);
+    });
+  }
+
+  renderImgs(items);
+  box.hidden = false;
+  box.setAttribute("aria-hidden", "false");
+  $("ar-lightbox-close").focus({ preventScroll: true });
+}
+
+function closeLightbox(): void {
+  const box = $("ar-lightbox");
+  if (box.hidden) return;
+  box.hidden = true;
+  box.setAttribute("aria-hidden", "true");
+  $("ar-lightbox-stage").replaceChildren();
+}
+
+function openCmdK(): void {
+  $("ar-cmdk-backdrop").classList.add("open");
+  const modal = $("ar-cmdk-modal");
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+  const input = $<HTMLInputElement>("ar-global-search");
+  input.focus();
+  input.select();
+  if (!input.value.trim()) {
+    renderQuickNavHits();
+  }
+}
+
+function closeCmdK(): void {
+  $("ar-cmdk-backdrop").classList.remove("open");
+  const modal = $("ar-cmdk-modal");
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+}
+
+function renderQuickNavHits(): void {
+  const results = $("ar-search-results");
+  const shortcuts: Array<{ title: string; sub: string; route: string }> = [
+    { title: "成果与体验验收", sub: "进入 Before/After 拉杆验收台", route: "#/inbox" },
+    { title: "提需求与定风格", sub: "选择视觉原型、业务积木并生成任务单", route: "#/dispatch" },
+    { title: "系统成长与实证", sub: "查看自进化周期与 Exp-1/Exp-3 统计实证", route: "#/evolution" },
+    { title: "资产与积木库", sub: "浏览 UI 预设、业务表结构与 OKS 卡片", route: "#/vault" },
+  ];
+  const nodes = shortcuts.map((s) => {
+    const btn = el("button", "ar-search-hit");
+    btn.type = "button";
+    const left = el("div");
+    left.append(el("strong", "", s.title), el("small", "", s.sub));
+    btn.append(left, svgIcon("arrow-right", 14));
+    btn.addEventListener("click", () => {
+      closeCmdK();
+      location.hash = s.route;
+    });
+    return btn;
+  });
+  results.replaceChildren(...nodes);
+}
+
 function decisionMapByRun(): Map<string, DecisionRecord> {
   const m = new Map<string, DecisionRecord>();
   state.decisions.forEach((d) => m.set(d.run_id, d));
@@ -487,63 +647,54 @@ function queuePriority(rec: DispatchRecord, decMap: Map<string, DecisionRecord>)
 function plainStageBadge(rec: DispatchRecord, decMap: Map<string, DecisionRecord>): { cls: string; text: string } {
   const dec = decMap.get(rec.plan.run_id);
   if (dec?.decision === "approve") return { cls: "ar-pill sage", text: "已采用" };
-  if (dec?.decision === "reject") return { cls: "ar-pill sand", text: "已打回修改" };
+  if (dec?.decision === "reject") return { cls: "ar-pill sand", text: "已提意见" };
   if (dec?.decision === "rollback") return { cls: "ar-pill rose", text: "已回退" };
-  if (rec.plan.current_stage === "TRIPPED") return { cls: "ar-pill rose", text: "需要你定夺" };
-  if (rec.plan.current_stage === "DELIVERED") return { cls: "ar-pill sand", text: "待我体验" };
-  if (rec.plan.current_stage === "INTAKE") return { cls: "ar-pill plum", text: "刚立项待执行" };
-  return { cls: "ar-pill", text: "后台处理中" };
+  if (rec.plan.current_stage === "TRIPPED") return { cls: "ar-pill rose", text: "需要定夺" };
+  if (rec.plan.current_stage === "DELIVERED") return { cls: "ar-pill sand", text: "待验收" };
+  if (rec.plan.current_stage === "INTAKE") return { cls: "ar-pill slate", text: "待执行" };
+  return { cls: "ar-pill", text: "施工中" };
 }
 
-function updateChromeCapsules(): void {
-  const probesEl = $("ar-probes-capsule");
+function updateStudioChrome(): void {
   const ready = state.probes.ready_count;
   const total = state.probes.total_count;
   const agy = state.probes.probes.find((p) => p.id === "agy");
   const dotCls = ready > 0 ? (agy?.available ? "ar-dot sage" : "ar-dot sand") : "ar-dot rose";
-  probesEl.replaceChildren(
-    el("span", dotCls),
-    el("span", "", total ? "本机环境 " + String(ready) + "/" + String(total) + (agy?.available ? " · agy 就绪" : "") : "环境待检测")
-  );
+
+  $("ar-probes-dot").className = dotCls;
+  $("ar-probes-label").textContent = total
+    ? "环境 " + String(ready) + "/" + String(total) + (agy?.available ? " · agy" : "")
+    : "环境待检";
 
   const budEl = $("ar-budget-capsule");
   if (!state.budget) {
     budEl.replaceChildren(el("span", "ar-dot sage"), el("span", "", "费用统计就绪"));
   } else {
     const b = state.budget;
-    const cost = typeof b.settled_usd === "number" ? "$" + b.settled_usd.toFixed(2) : "本地零额外 API 费";
+    const cost = typeof b.settled_usd === "number" ? "$" + b.settled_usd.toFixed(2) : "本地零 API 费";
     budEl.replaceChildren(
       el("span", b.status === "tripped" ? "ar-dot rose" : "ar-dot sage"),
-      el("span", "", "今日 " + String(b.runs_today) + " 次 · 花费 " + cost)
+      el("span", "", "今日 " + String(b.runs_today) + " 次 · " + cost)
     );
   }
 
   const decMap = decisionMapByRun();
-  const pendingCount = state.dispatches.filter((d) => !decMap.has(d.plan.run_id) && (d.plan.current_stage === "DELIVERED" || d.plan.current_stage === "TRIPPED")).length;
+  const pendingCount = state.dispatches.filter(
+    (d) => !decMap.has(d.plan.run_id) && (d.plan.current_stage === "DELIVERED" || d.plan.current_stage === "TRIPPED")
+  ).length;
+  const approvedCount = state.dispatches.filter((d) => decMap.get(d.plan.run_id)?.decision === "approve").length;
+  const learnedCount = (state.fastLoop?.blamed_card_ids?.length || 0) + state.cycles.length + state.wiki.total_cards;
+
   const badge = $("ar-inbox-count");
   badge.textContent = String(pendingCount);
   badge.hidden = pendingCount === 0;
 
-  $("ar-tree-count").textContent = String(state.dispatches.length);
-  const tree = $("ar-sidebar-tree");
-  if (!state.dispatches.length) {
-    tree.replaceChildren(el("p", "ar-muted", "暂无成果记录"));
-    return;
-  }
-  const sorted = [...state.dispatches].sort((a, b) => queuePriority(a, decMap) - queuePriority(b, decMap));
-  const items = sorted.map((rec) => {
-    const btn = el("button", "ar-tree-item" + (rec.plan.run_id === state.selectedRunID ? " active" : ""));
-    btn.type = "button";
-    const st = plainStageBadge(rec, decMap);
-    const titleSpan = el("span", "title", rec.plan.title || rec.plan.run_id);
-    btn.append(titleSpan, el("span", st.cls, st.text));
-    btn.addEventListener("click", () => {
-      state.selectedRunID = rec.plan.run_id;
-      location.hash = "#/inbox?run=" + encodeURIComponent(rec.plan.run_id);
-    });
-    return btn;
-  });
-  tree.replaceChildren(...items);
+  $("ar-rib-pending").textContent = String(pendingCount) + " 项";
+  $("ar-rib-approved").textContent = String(approvedCount) + " / " + String(state.dispatches.length);
+  $("ar-rib-learned").textContent = String(learnedCount) + " 条";
+  $("ar-rib-env").textContent = total
+    ? "门禁正常 · 工具链 " + String(ready) + "/" + String(total) + (agy?.available ? " (agy 就绪)" : "")
+    : "等待环境探针";
 }
 
 function ensureInlinePatchLoaded(runID: string, onDone: () => void): void {
@@ -560,18 +711,171 @@ function ensureInlinePatchLoaded(runID: string, onDone: () => void): void {
     });
 }
 
+function buildSplitSliderCurtain(runID: string, beforeName: string, afterName: string, title: string): HTMLElement {
+  const beforeUrl = "/api/v1/dispatch/" + encodeURIComponent(runID) + "/artifact/" + beforeName;
+  const afterUrl = "/api/v1/dispatch/" + encodeURIComponent(runID) + "/artifact/" + afterName;
+
+  const stage = el("div", "ar-visual-stage");
+  const toolbar = el("div", "ar-stage-toolbar");
+
+  const seg = el("div", "ar-segmented");
+  seg.setAttribute("role", "group");
+  seg.setAttribute("aria-label", "对比模式切换");
+
+  const sliderBtn = makeIconBtn("sliders", "ar-seg-btn" + (state.compareMode === "slider" ? " active" : ""), "拉杆对比", 14);
+  const sideBtn = makeIconBtn("columns", "ar-seg-btn" + (state.compareMode === "side" ? " active" : ""), "并排对照", 14);
+  seg.append(sliderBtn, sideBtn);
+
+  const rightTools = el("div", "ar-row-gap");
+  const zoomBtn = makeIconBtn("maximize", "ar-btn ar-btn-ghost ar-btn-sm", "灯箱放大", 14);
+  zoomBtn.addEventListener("click", () => {
+    openLightbox(title + " · Before / After 对比", [
+      { label: "改前 Before", src: beforeUrl },
+      { label: "改后 After", src: afterUrl },
+    ]);
+  });
+  rightTools.append(zoomBtn);
+  toolbar.append(seg, rightTools);
+
+  const viewport = el("div");
+
+  const renderMode = (): void => {
+    sliderBtn.classList.toggle("active", state.compareMode === "slider");
+    sideBtn.classList.toggle("active", state.compareMode === "side");
+
+    if (state.compareMode === "side") {
+      const grid = el("div", "ar-compare-grid");
+      const addSide = (label: string, pillCls: string, url: string): void => {
+        const fig = document.createElement("figure");
+        fig.className = "ar-compare-frame";
+        const cap = document.createElement("figcaption");
+        cap.className = "ar-compare-cap";
+        cap.append(el("span", "", label), el("span", pillCls, url === beforeUrl ? "Before" : "After"));
+        const btn = el("button", "ar-zoom-trigger");
+        btn.type = "button";
+        btn.setAttribute("aria-label", "放大查看" + label);
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = label;
+        img.loading = "lazy";
+        btn.append(img);
+        btn.addEventListener("click", () => {
+          openLightbox(title + " · " + label, [
+            { label: "改前 Before", src: beforeUrl },
+            { label: "改后 After", src: afterUrl },
+          ]);
+        });
+        fig.append(cap, btn);
+        grid.append(fig);
+      };
+      addSide("改前旧界面", "ar-pill", beforeUrl);
+      addSide("改后新成果", "ar-pill sage", afterUrl);
+      viewport.replaceChildren(grid);
+      return;
+    }
+
+    const curtain = el("div", "ar-split-curtain");
+    curtain.style.setProperty("--ar-split-pos", String(state.splitPercent) + "%");
+    curtain.dataset.testid = "ar-split-curtain";
+
+    const afterImg = document.createElement("img");
+    afterImg.className = "ar-split-base";
+    afterImg.src = afterUrl;
+    afterImg.alt = "改后新成果";
+
+    const overlay = el("div", "ar-split-overlay");
+    const beforeImg = document.createElement("img");
+    beforeImg.src = beforeUrl;
+    beforeImg.alt = "改前旧界面";
+    overlay.append(beforeImg);
+
+    const tagLeft = el("span", "ar-split-tag left", "改前 Before");
+    const tagRight = el("span", "ar-split-tag right", "改后 After");
+    const divider = el("div", "ar-split-divider");
+
+    const handle = el("button", "ar-split-handle");
+    handle.type = "button";
+    handle.setAttribute("role", "slider");
+    handle.setAttribute("aria-label", "改造前后对比拉杆");
+    handle.setAttribute("aria-valuemin", "0");
+    handle.setAttribute("aria-valuemax", "100");
+    handle.setAttribute("aria-valuenow", String(Math.round(state.splitPercent)));
+    handle.append(svgIcon("sliders", 14));
+
+    const setSplit = (pct: number): void => {
+      const clamped = Math.max(4, Math.min(96, pct));
+      state.splitPercent = clamped;
+      curtain.style.setProperty("--ar-split-pos", String(clamped) + "%");
+      handle.setAttribute("aria-valuenow", String(Math.round(clamped)));
+    };
+
+    const updateFromClientX = (clientX: number): void => {
+      const rect = curtain.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = ((clientX - rect.left) / rect.width) * 100;
+      setSplit(ratio);
+    };
+
+    let dragging = false;
+    curtain.addEventListener("pointerdown", (ev) => {
+      dragging = true;
+      curtain.setPointerCapture(ev.pointerId);
+      updateFromClientX(ev.clientX);
+    });
+    curtain.addEventListener("pointermove", (ev) => {
+      if (!dragging) return;
+      updateFromClientX(ev.clientX);
+    });
+    curtain.addEventListener("pointerup", (ev) => {
+      if (dragging) {
+        dragging = false;
+        try { curtain.releasePointerCapture(ev.pointerId); } catch { /* ignore */ }
+      }
+    });
+    handle.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        setSplit(state.splitPercent - 5);
+      } else if (ev.key === "ArrowRight") {
+        ev.preventDefault();
+        setSplit(state.splitPercent + 5);
+      }
+    });
+
+    curtain.append(afterImg, overlay, tagLeft, tagRight, divider, handle);
+    viewport.replaceChildren(curtain);
+  };
+
+  sliderBtn.addEventListener("click", () => {
+    state.compareMode = "slider";
+    renderMode();
+  });
+  sideBtn.addEventListener("click", () => {
+    state.compareMode = "side";
+    renderMode();
+  });
+
+  renderMode();
+  stage.append(toolbar, viewport);
+  return stage;
+}
+
+function getSortedInboxDispatches(): DispatchRecord[] {
+  const decMap = decisionMapByRun();
+  return [...state.dispatches].sort((a, b) => queuePriority(a, decMap) - queuePriority(b, decMap));
+}
+
 function renderInboxPage(container: HTMLElement): void {
   const decMap = decisionMapByRun();
-  const sorted = [...state.dispatches].sort((a, b) => queuePriority(a, decMap) - queuePriority(b, decMap));
+  const sorted = getSortedInboxDispatches();
 
   if (!sorted.length) {
-    const empty = el("section", "ar-card ar-stack");
+    const empty = el("section", "ar-surface-panel ar-stack");
     empty.append(
-      el("h2", "", "还没有待体验的新成果"),
-      el("p", "ar-muted", "去「提需求与定风格」告诉系统你想要什么功能或体验改进，后台完成后会直接把成果摆到这里等你体验拍板。")
+      el("h2", "", "暂无待验收的交付成果"),
+      el("p", "ar-muted", "前往「提需求与定风格」选择视觉风格和现成业务积木，生成需求单后，完成的结果会自动汇集到这里。")
     );
-    const goBtn = el("button", "ar-btn ar-btn-primary", "去提一个新需求 →");
-    goBtn.type = "button";
+    const goBtn = makeIconBtn("arrow-right", "ar-btn ar-btn-primary", "去提一个新需求", 15);
     goBtn.style.alignSelf = "flex-start";
     goBtn.addEventListener("click", () => { location.hash = "#/dispatch"; });
     empty.append(goBtn);
@@ -584,22 +888,12 @@ function renderInboxPage(container: HTMLElement): void {
   }
   const active = sorted.find((d) => d.plan.run_id === state.selectedRunID) || sorted[0];
 
-  const needAttention = sorted.filter((d) => !decMap.has(d.plan.run_id) && (d.plan.current_stage === "DELIVERED" || d.plan.current_stage === "TRIPPED")).length;
-  const approvedCount = sorted.filter((d) => decMap.get(d.plan.run_id)?.decision === "approve").length;
-  const learnedCount = (state.fastLoop?.blamed_card_ids?.length || 0) + (state.cycles.length ? 1 : 0);
-
-  const kpis = el("dl", "ar-kpi-grid");
-  const addKpi = (label: string, val: string, note: string): void => {
-    const box = el("div", "ar-kpi-card");
-    box.append(el("dt", "", label), el("dd", "", val), el("small", "", note));
-    kpis.append(box);
-  };
-  addKpi("待我体验确认", String(needAttention) + " 项", "做完的成品与异常阻塞会排在最前面");
-  addKpi("已采用成品", String(approvedCount) + " 项", "共 " + String(sorted.length) + " 次真实需求与修复记录");
-  addKpi("系统已学经验", String(learnedCount) + " 条", "每次反馈都会让后续任务更贴合你的体验偏好");
-
   const split = el("div", "ar-inbox-layout");
   const queuePanel = el("div", "ar-queue-panel");
+  const qHead = el("div", "ar-queue-head");
+  qHead.append(el("span", "", "验收队列 (" + String(sorted.length) + ")"), el("span", "ar-queue-kbd-hint", "J / K 切换"));
+  queuePanel.append(qHead);
+
   sorted.forEach((rec) => {
     const item = el("button", "ar-queue-item" + (rec.plan.run_id === active.plan.run_id ? " is-selected" : ""));
     item.type = "button";
@@ -611,14 +905,15 @@ function renderInboxPage(container: HTMLElement): void {
     item.append(top, title);
     item.addEventListener("click", () => {
       state.selectedRunID = rec.plan.run_id;
-      updateChromeCapsules();
+      state.feedbackOpen = false;
+      state.feedbackTags.clear();
       renderInboxPage(container);
     });
     queuePanel.append(item);
   });
 
-  // Right Pane: Outcome-First Experience Desk (Progressive Disclosure)
-  const desk = el("section", "ar-card ar-focus-desk");
+  const desk = el("section", "ar-focus-desk");
+  const mainBlock = el("div", "ar-focus-main");
   const plan = active.plan;
   const proof = active.proof;
   const avail = new Set(active.available_artifacts || []);
@@ -626,6 +921,7 @@ function renderInboxPage(container: HTMLElement): void {
   const badge = plainStageBadge(active, decMap);
   const gates = plan.gates || proof?.gates || [];
   const gatesPassed = gates.filter((g) => g.passed).length;
+  const visualHealth = extractVisualHealth(active);
 
   const head = el("div", "ar-focus-header");
   const hLeft = el("div");
@@ -634,121 +930,126 @@ function renderInboxPage(container: HTMLElement): void {
     el("h2", "", proof?.problem_solved || plan.title)
   );
   head.append(hLeft, el("span", badge.cls, badge.text));
-  desk.append(head);
+  mainBlock.append(head);
 
-  // 1. Plain-Chinese Health Summary Banner (zero internal gate jargon)
+  // Plain-Chinese Health Summary Strip (with 16px SVG icon, zero emojis)
   if (plan.current_stage === "TRIPPED") {
-    const banner = el("div", "ar-health-banner rose");
-    banner.append(
-      el("span", "", "⚠️ 上线前安全体检未完全通过，需要你决定是打回重写还是回退"),
-      el("span", "ar-pill rose", "拦截风险")
-    );
-    desk.append(banner);
+    const strip = el("div", "ar-health-strip rose");
+    const copy = el("span", "ar-health-strip-copy");
+    copy.append(svgIcon("alert-triangle", 16), el("span", "", "上线前安全体检未完全通过，需要决定打回重写或回退"));
+    strip.append(copy, el("span", "ar-pill rose", "风险拦截"));
+    mainBlock.append(strip);
     if (proof?.trip_reason) {
-      desk.append(el("p", "ar-muted", "情况说明：" + proof.trip_reason));
+      mainBlock.append(el("p", "ar-muted", "情况说明：" + proof.trip_reason));
     }
   } else if (gates.length > 0 && gatesPassed === gates.length) {
-    const banner = el("div", "ar-health-banner sage");
-    banner.append(
-      el("span", "", "✅ 已通过全部 " + String(gates.length) + " 项上线防退化与安全检查，未破坏现有功能"),
-      el("span", "ar-pill sage", proof?.tamper_checked ? "防偷改验证通过" : "体检全绿")
-    );
-    desk.append(banner);
+    const strip = el("div", "ar-health-strip sage");
+    const copy = el("span", "ar-health-strip-copy");
+    copy.append(svgIcon("shield-check", 16), el("span", "", "已通过全部 " + String(gates.length) + " 项上线防退化与安全检查"));
+    strip.append(copy, el("span", "ar-pill sage", proof?.tamper_checked ? "防偷改已验" : "体检全绿"));
+    mainBlock.append(strip);
   } else {
-    const banner = el("div", "ar-health-banner sand");
-    banner.append(
-      el("span", "", "📝 这是一条刚立项的需求，等待交给 AI 在隔离环境中实现"),
-      el("span", "ar-pill sand", "待执行")
-    );
-    desk.append(banner);
+    const strip = el("div", "ar-health-strip sand");
+    const copy = el("span", "ar-health-strip-copy");
+    copy.append(svgIcon("file-text", 16), el("span", "", "待交给隔离工作区执行实现"));
+    strip.append(copy, el("span", "ar-pill sand", "待执行"));
+    mainBlock.append(strip);
   }
 
-  // Acceptance criteria or experience goal in plain Chinese
   if (active.mission?.acceptance_criteria) {
-    desk.append(el("p", "", "当初约定的验收目标：" + active.mission.acceptance_criteria));
+    mainBlock.append(el("p", "ar-muted", "验收目标：" + active.mission.acceptance_criteria));
   }
 
-  // 2. Before / After Visual Comparison (when screenshots exist)
+  // Visual Proof Stage: Split-Slider Curtain + Side-by-Side + Lightbox
   const hasBefore = avail.has("before_proof.png");
   const hasAfter = avail.has("after_proof.png");
   const hasSingleVisual = avail.has("visual_proof.png");
+
   if (hasBefore && hasAfter) {
-    const compareWrap = el("div", "ar-stack");
-    compareWrap.append(el("strong", "", "界面改前 vs 改后直观对比（点击图片可放大查看）"));
-    const grid = el("div", "ar-compare-grid");
-    const addCompare = (label: string, pillCls: string, artName: string): void => {
-      const fig = document.createElement("figure");
-      fig.className = "ar-compare-card";
-      const cap = document.createElement("figcaption");
-      cap.append(el("span", "", label), el("span", pillCls, artName === "before_proof.png" ? "改造前" : "本次新成果"));
-      const imgUrl = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/" + artName;
-      const a = document.createElement("a");
-      a.href = imgUrl;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      const img = document.createElement("img");
-      img.src = imgUrl;
-      img.alt = label;
-      img.loading = "lazy";
-      a.append(img);
-      fig.append(cap, a);
-      grid.append(fig);
-    };
-    addCompare("改前旧界面", "ar-pill", "before_proof.png");
-    addCompare("改后新界面", "ar-pill sage", "after_proof.png");
-    compareWrap.append(grid);
-    desk.append(compareWrap);
-  } else if (hasSingleVisual) {
-    const imgUrl = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/visual_proof.png";
-    const fig = document.createElement("figure");
-    fig.className = "ar-compare-card";
-    const cap = document.createElement("figcaption");
-    cap.append(el("span", "", "改后界面实拍预览"), el("span", "ar-pill sage", "可点击查看大图"));
-    const a = document.createElement("a");
-    a.href = imgUrl;
-    a.target = "_blank";
-    a.rel = "noopener noreferrer";
+    mainBlock.append(buildSplitSliderCurtain(plan.run_id, "before_proof.png", "after_proof.png", proof?.problem_solved || plan.title));
+  } else if (hasSingleVisual || hasAfter || hasBefore) {
+    const artName = hasSingleVisual ? "visual_proof.png" : (hasAfter ? "after_proof.png" : "before_proof.png");
+    const imgUrl = "/api/v1/dispatch/" + encodeURIComponent(plan.run_id) + "/artifact/" + artName;
+    const label = artName === "before_proof.png" ? "改前界面截图" : "改后界面实拍预览";
+    const stage = el("div", "ar-visual-stage");
+    const bar = el("div", "ar-stage-toolbar");
+    bar.append(el("span", "ar-pill sage", label));
+    const zoomBtn = makeIconBtn("maximize", "ar-btn ar-btn-ghost ar-btn-sm", "灯箱放大", 14);
+    zoomBtn.addEventListener("click", () => openLightbox(plan.title, [{ label, src: imgUrl }]));
+    bar.append(zoomBtn);
+
+    const trigger = el("button", "ar-zoom-trigger");
+    trigger.type = "button";
+    trigger.setAttribute("aria-label", "点击放大查看" + label);
     const img = document.createElement("img");
     img.src = imgUrl;
-    img.alt = "改后界面实拍预览";
-    a.append(img);
-    fig.append(cap, a);
-    desk.append(fig);
+    img.alt = label;
+    trigger.append(img);
+    trigger.addEventListener("click", () => openLightbox(plan.title, [{ label, src: imgUrl }]));
+    stage.append(bar, trigger);
+    mainBlock.append(stage);
+  } else if (visualHealth && visualHealth.status !== "skipped_non_ui") {
+    const vhRow = el("div", "ar-row-gap");
+    const isDegraded = visualHealth.status === "degraded_static_audit";
+    vhRow.append(
+      el("span", isDegraded ? "ar-pill sand" : "ar-pill sage", isDegraded ? "无浏览器环境 · 静态健康自检" : "视觉健康检查：" + visualHealth.status)
+    );
+    visualHealth.metrics.forEach((m) => vhRow.append(el("span", "ar-pill", m.label + "：" + m.value)));
+    if (visualHealth.summary) vhRow.append(el("span", "ar-muted", visualHealth.summary));
+    mainBlock.append(vhRow);
   } else if (active.mission?.agy_command) {
     const cmdWrap = el("div", "ar-stack");
-    cmdWrap.append(el("strong", "", "复制下方指令交给你的 AI 助手即可开始执行"));
+    cmdWrap.append(el("strong", "", "复制执行指令交给代理开始施工"));
     cmdWrap.append(el("div", "ar-cmd-box", active.mission.agy_command));
-    const cpBtn = el("button", "ar-btn ar-btn-sm", "一键复制执行指令");
-    cpBtn.type = "button";
+    const cpBtn = makeIconBtn("copy", "ar-btn ar-btn-sm", "复制执行指令", 14);
     cpBtn.style.alignSelf = "flex-start";
     cpBtn.addEventListener("click", () => copyText(active.mission?.agy_command || "", "执行指令"));
     cmdWrap.append(cpBtn);
-    desk.append(cmdWrap);
+    mainBlock.append(cmdWrap);
   } else {
-    desk.append(el("p", "ar-muted", "本次修改主要发生在后台逻辑层（无界面截图），全部上线防退化检查已在上方确认；如需查看具体改了哪几行代码，可展开下方技术细节。"));
+    mainBlock.append(el("p", "ar-muted", "本次修改位于后端或脚本层（无界面截图），全部防退化门禁已在上方核验；可展开下方技术细节查看源码 Diff。"));
   }
 
-  // 3. Minimal Human Feedback Controls (no mandatory asset ID picking!)
-  const signoff = el("div", "ar-signoff-bar");
-  const rejectPanel = el("div", "ar-blame-panel");
-  rejectPanel.hidden = true;
-  const blamedSet = new Set<string>();
+  // Bottom Minimalist Signoff Dock (A adopt, R feedback, J/K switch)
+  const dock = el("div", "ar-signoff-dock");
+  const feedbackDrawer = el("div", "ar-feedback-drawer");
+  feedbackDrawer.hidden = !state.feedbackOpen;
+  feedbackDrawer.dataset.testid = "ar-feedback-drawer";
+
+  feedbackDrawer.append(el("strong", "", "选择体验问题标签或补充一句说明（系统会自动记住并调优）"));
+  const tagRow = el("div", "ar-row-gap");
+  const tagButtons: HTMLButtonElement[] = [];
+  FEEDBACK_TAGS.forEach((tag) => {
+    const tBtn = el("button", "ar-tag-toggle" + (state.feedbackTags.has(tag) ? " selected" : ""), tag);
+    tBtn.type = "button";
+    tBtn.addEventListener("click", () => {
+      if (state.feedbackTags.has(tag)) state.feedbackTags.delete(tag);
+      else state.feedbackTags.add(tag);
+      tBtn.classList.toggle("selected", state.feedbackTags.has(tag));
+    });
+    tagButtons.push(tBtn);
+    tagRow.append(tBtn);
+  });
+  feedbackDrawer.append(tagRow);
+
   const noteInput = document.createElement("input");
   noteInput.type = "text";
   noteInput.className = "ar-input";
-  noteInput.placeholder = "用大白话写一句哪里不好用或不符合预期（系统会自动记住并改进）";
-  rejectPanel.append(el("strong", "", "告诉系统这次哪里不满意"), noteInput);
+  noteInput.id = "ar-feedback-note-input";
+  noteInput.placeholder = "补充具体意见（例如：间距太挤、某按钮反馈不明显…）";
+  feedbackDrawer.append(noteInput);
 
+  const blamedSet = new Set<string>();
   const assetIDs = plan.injected_asset_ids || [];
   if (assetIDs.length) {
     const advFold = document.createElement("details");
-    advFold.className = "ar-tech-fold ar-tech-mini";
+    advFold.className = "ar-tech-fold";
     const advSum = document.createElement("summary");
-    advSum.textContent = "高级选项：指认本次参考错的经验卡（不选也可以，点提交即可）▸";
+    advSum.append(svgIcon("chevron-right", 14), el("span", "", "可选归因：标记本次误导的经验卡（可不选）"));
     advFold.append(advSum);
     const chips = el("div", "ar-row-gap");
     assetIDs.forEach((aid) => {
-      const lbl = el("label", "ar-blame-chip");
+      const lbl = el("label", "ar-tag-toggle");
       const cb = document.createElement("input");
       cb.type = "checkbox";
       cb.addEventListener("change", () => {
@@ -759,28 +1060,41 @@ function renderInboxPage(container: HTMLElement): void {
       chips.append(lbl);
     });
     advFold.append(chips);
-    rejectPanel.append(advFold);
+    feedbackDrawer.append(advFold);
   }
 
-  const confirmRow = el("div", "ar-row-gap");
-  const confirmReject = el("button", "ar-btn ar-btn-sand", "确认打回，让系统记住这次问题");
-  confirmReject.type = "button";
-  const cancelReject = el("button", "ar-btn ar-btn-ghost", "先不打回");
+  const fbActions = el("div", "ar-row-gap");
+  const confirmReject = makeIconBtn("check", "ar-btn ar-btn-sand ar-btn-sm", "提交意见并让系统改进", 14);
+  const cancelReject = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "取消");
   cancelReject.type = "button";
-  cancelReject.addEventListener("click", () => { rejectPanel.hidden = true; });
-  confirmRow.append(confirmReject, cancelReject);
-  rejectPanel.append(confirmRow);
+  cancelReject.addEventListener("click", () => {
+    state.feedbackOpen = false;
+    feedbackDrawer.hidden = true;
+  });
+  fbActions.append(confirmReject, cancelReject);
+  feedbackDrawer.append(fbActions);
 
   const btnBar = el("div", "ar-row-between");
   const leftBtns = el("div", "ar-row-gap");
-  const approveBtn = el("button", "ar-btn ar-btn-primary", "👍 体验满意，采用这一版");
+
+  const approveBtn = el("button", "ar-btn ar-btn-primary");
   approveBtn.type = "button";
-  const rejectBtn = el("button", "ar-btn ar-btn-sand", "👎 体验不行，提修改意见");
+  approveBtn.dataset.action = "approve";
+  approveBtn.append(svgIcon("check", 15), el("span", "", "采用这一版"), el("kbd", "ar-kbd-key", "A"));
+
+  const rejectBtn = el("button", "ar-btn ar-btn-sand");
   rejectBtn.type = "button";
-  const rollbackBtn = el("button", "ar-btn ar-btn-rose", "↩ 回退上一版");
-  rollbackBtn.type = "button";
+  rejectBtn.dataset.action = "reject";
+  rejectBtn.append(svgIcon("message-square", 15), el("span", "", "提意见"), el("kbd", "ar-kbd-key", "R"));
+
+  const rollbackBtn = makeIconBtn("rotate-ccw", "ar-btn ar-btn-rose ar-btn-ghost", "回退上一版", 15);
+  rollbackBtn.dataset.action = "rollback";
+
   leftBtns.append(approveBtn, rejectBtn, rollbackBtn);
-  btnBar.append(leftBtns, el("span", "ar-muted", dec ? "你的上次决定：" + (dec.decision === "approve" ? "已采用" : dec.decision === "reject" ? "已打回" : "已回退") : "点完系统会自动记住你的偏好"));
+  const statusHint = dec
+    ? "上次决定：" + (dec.decision === "approve" ? "已采用" : dec.decision === "reject" ? "已提意见" : "已回退")
+    : "快捷键：A 采用 · R 提意见 · J/K 切卡片";
+  btnBar.append(leftBtns, el("span", "ar-muted", statusHint));
 
   const postDecision = (decision: "approve" | "reject" | "rollback", blamed: string[], notes: string): void => {
     approveBtn.disabled = true;
@@ -800,10 +1114,14 @@ function renderInboxPage(container: HTMLElement): void {
       }),
     })
       .then((res) => {
+        state.feedbackOpen = false;
+        state.feedbackTags.clear();
         const suppressed = res.fast_loop?.blamed_card_ids?.length || 0;
         const msg = decision === "approve"
-          ? "已采用这一版，系统已强化本次表现好的经验"
-          : (decision === "reject" ? "已记录你的意见；后台已屏蔽 " + String(suppressed) + " 项误导做法" : "已登记回退上一版");
+          ? "已采用这一版，正反馈已写入资产效用账本"
+          : (decision === "reject"
+            ? "已记录意见" + (suppressed ? "，并自动抑制 " + String(suppressed) + " 项误导经验" : "")
+            : "已登记回退上一版");
         showToast(msg);
         return reloadAll();
       })
@@ -817,25 +1135,34 @@ function renderInboxPage(container: HTMLElement): void {
   };
 
   approveBtn.addEventListener("click", () => postDecision("approve", [], ""));
-  rejectBtn.addEventListener("click", () => { rejectPanel.hidden = !rejectPanel.hidden; });
-  confirmReject.addEventListener("click", () => postDecision("reject", Array.from(blamedSet), noteInput.value.trim()));
-  rollbackBtn.addEventListener("click", () => postDecision("rollback", [], "requested rollback from outcome inbox"));
+  rejectBtn.addEventListener("click", () => {
+    state.feedbackOpen = !state.feedbackOpen;
+    feedbackDrawer.hidden = !state.feedbackOpen;
+    if (state.feedbackOpen) noteInput.focus();
+  });
+  confirmReject.addEventListener("click", () => {
+    const formatted = formatFeedbackNotes(Array.from(state.feedbackTags), noteInput.value);
+    postDecision("reject", Array.from(blamedSet), formatted || "体验待优化");
+  });
+  rollbackBtn.addEventListener("click", () => postDecision("rollback", [], "requested rollback from studio inbox"));
 
-  signoff.append(btnBar, rejectPanel);
-  desk.append(signoff);
+  dock.append(btnBar, feedbackDrawer);
 
-  // 4. Default-Collapsed Engineering Details (<details>) — hidden under the hood!
+  // Default-Collapsed Technical Details (<details>)
   const techFold = document.createElement("details");
   techFold.className = "ar-tech-fold";
   techFold.dataset.testid = "ar-tech-details";
   const techSum = document.createElement("summary");
-  techSum.textContent = "查看底层技术细节：代码改动 Diff、门禁明细与运行编号 (" + plan.run_id + ") ▸";
+  techSum.append(
+    svgIcon("code", 14),
+    el("span", "", "查看底层技术细节：Diff、门禁明细与 RunID (" + plan.run_id + ")")
+  );
   techFold.append(techSum);
 
   const techBody = el("div", "ar-tech-body");
   const metaRow = el("div", "ar-row-gap");
   metaRow.append(el("span", "ar-pill ar-mono", "run_id: " + plan.run_id), el("span", "ar-pill ar-mono", plan.tier));
-  if (proof?.delivery_branch) metaRow.append(el("span", "ar-pill plum ar-mono", "分支: " + proof.delivery_branch));
+  if (proof?.delivery_branch) metaRow.append(el("span", "ar-pill slate ar-mono", "分支: " + proof.delivery_branch));
   (plan.owned_paths || []).forEach((p) => metaRow.append(el("span", "ar-pill ar-mono", p)));
   techBody.append(metaRow);
 
@@ -853,28 +1180,30 @@ function renderInboxPage(container: HTMLElement): void {
 
   if (assetIDs.length) {
     const assetRow = el("div", "ar-row-gap");
-    assetRow.append(el("span", "ar-muted", "本次自动参考的手艺卡："));
+    assetRow.append(el("span", "ar-muted", "注入经验卡："));
     assetIDs.forEach((id) => assetRow.append(el("span", "ar-pill", humanCardTitle(id, active))));
     techBody.append(assetRow);
   }
 
+  const drawerBtns = el("div", "ar-row-gap");
   if (avail.has("changes.patch")) {
-    const diffHead = el("div", "ar-row-between");
-    diffHead.append(el("strong", "", "源码改动明细 (changes.patch)"));
-    const btns = el("div", "ar-row-gap");
-    const drawerBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "在抽屉放大 Diff ↗");
-    drawerBtn.type = "button";
+    const drawerBtn = makeIconBtn("external-link", "ar-btn ar-btn-ghost ar-btn-sm", "在抽屉放大 Diff", 13);
     drawerBtn.addEventListener("click", () => openDocDrawer("runs/dispatch/" + plan.run_id + "/changes.patch", "代码 Diff · " + plan.run_id, plan.title));
-    btns.append(drawerBtn);
-    if (avail.has("proof_bundle.json")) {
-      const proofBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "查看证据包 JSON");
-      proofBtn.type = "button";
-      proofBtn.addEventListener("click", () => openDocDrawer("runs/dispatch/" + plan.run_id + "/proof_bundle.json", "证据包 · " + plan.run_id, plan.title));
-      btns.append(proofBtn);
-    }
-    diffHead.append(btns);
-    techBody.append(diffHead);
+    drawerBtns.append(drawerBtn);
+  }
+  if (avail.has("proof_bundle.json")) {
+    const proofBtn = makeIconBtn("file-text", "ar-btn ar-btn-ghost ar-btn-sm", "证据包 JSON", 13);
+    proofBtn.addEventListener("click", () => openDocDrawer("runs/dispatch/" + plan.run_id + "/proof_bundle.json", "证据包 · " + plan.run_id, plan.title));
+    drawerBtns.append(proofBtn);
+  }
+  if (avail.has("visual_health.json")) {
+    const vhBtn = makeIconBtn("shield-check", "ar-btn ar-btn-ghost ar-btn-sm", "visual_health.json", 13);
+    vhBtn.addEventListener("click", () => openDocDrawer("runs/dispatch/" + plan.run_id + "/visual_health.json", "视觉健康报告 · " + plan.run_id, plan.title));
+    drawerBtns.append(vhBtn);
+  }
+  if (drawerBtns.childElementCount > 0) techBody.append(drawerBtns);
 
+  if (avail.has("changes.patch")) {
     ensureInlinePatchLoaded(plan.run_id, () => {
       if (state.selectedRunID === plan.run_id && parseRouteHash().route === "inbox") {
         renderInboxPage(container);
@@ -891,89 +1220,180 @@ function renderInboxPage(container: HTMLElement): void {
   }
 
   techFold.append(techBody);
-  desk.append(techFold);
+  desk.append(mainBlock, dock, techFold);
 
   split.append(queuePanel, desk);
-  container.replaceChildren(kpis, split);
+  container.replaceChildren(split);
+}
+
+function buildMiniSkeleton(swatches: string[] | undefined): HTMLElement {
+  const pal = extractPresetPalette(swatches);
+  const skel = el("div", "ar-mini-skeleton");
+  skel.style.backgroundColor = pal.canvas;
+
+  const rail = el("div", "ar-mini-rail");
+  rail.style.backgroundColor = pal.subtle;
+  const bar1 = el("div", "ar-mini-bar");
+  bar1.style.backgroundColor = pal.accent;
+  bar1.style.width = "70%";
+  const bar2 = el("div", "ar-mini-bar");
+  bar2.style.backgroundColor = pal.ink;
+  bar2.style.width = "88%";
+  const bar3 = el("div", "ar-mini-bar");
+  bar3.style.backgroundColor = pal.ink;
+  bar3.style.width = "60%";
+  rail.append(bar1, bar2, bar3);
+
+  const main = el("div", "ar-mini-main");
+  main.style.backgroundColor = pal.surface;
+  const topDots = el("div", "ar-mini-dots");
+  [pal.accent, pal.accentSoft, pal.ink].forEach((c) => {
+    const d = el("span", "ar-mini-dot");
+    d.style.backgroundColor = c;
+    topDots.append(d);
+  });
+  const blocks = el("div", "ar-mini-blocks");
+  const b1 = el("div", "ar-mini-block");
+  b1.style.backgroundColor = pal.subtle;
+  const b2 = el("div", "ar-mini-block");
+  b2.style.backgroundColor = pal.accent;
+  b2.style.opacity = "0.22";
+  blocks.append(b1, b2);
+
+  main.append(topDots, blocks);
+  skel.append(rail, main);
+  return skel;
 }
 
 function renderDispatchPage(container: HTMLElement): void {
-  const wrap = el("div", "ar-dispatch-grid");
+  const wrap = el("div", "ar-dispatch-layout");
 
-  const formCard = el("section", "ar-card ar-stack");
-  formCard.append(el("h2", "", "+ 提一个新需求或体验问题"), el("p", "ar-muted", "先定视觉风格和想复用的现成模块，再生成执行单交给 AI 去做。"));
+  const formCol = el("section", "ar-surface-panel ar-stack");
+  const formHead = el("div", "ar-stack");
+  formHead.style.gap = "4px";
+  formHead.append(
+    el("span", "ar-kicker", "New Mission · Aesthetic & Blocks"),
+    el("h2", "", "提需求与定风格"),
+    el("p", "ar-muted", "先选择视觉审美预设与可复用业务积木，再生成隔离环境执行单。")
+  );
 
   const titleInput = document.createElement("input");
   titleInput.className = "ar-input";
-  titleInput.placeholder = "你想做什么新功能，或者觉得哪里不好用？";
+  titleInput.placeholder = "想实现什么功能，或优化哪块体验？";
 
   const criteriaArea = document.createElement("textarea");
   criteriaArea.className = "ar-textarea";
-  criteriaArea.placeholder = "做到什么程度你才满意？（1–2 句大白话，例如：点保存后立刻生效并给提示）";
+  criteriaArea.placeholder = "验收标准（1–2 句话，例如：支持亮暗主题切换，首屏加载无报错）";
 
+  const rowInputs = el("div", "ar-row-gap");
   const targetInput = document.createElement("input");
   targetInput.className = "ar-input";
-  targetInput.placeholder = "主要涉及页面或文件（不懂可留空，由系统自动判断）";
+  targetInput.style.flex = "1";
+  targetInput.placeholder = "目标路径（可留空，由系统分诊）";
 
   const stackSelect = document.createElement("select");
   stackSelect.className = "ar-select";
-  [["go", "后端接口与数据"], ["typescript", "前端界面与交互"], ["python", "自动化与评测脚本"]].forEach(([v, lbl]) => {
+  stackSelect.style.width = "180px";
+  [["typescript", "前端界面与交互"], ["go", "后端接口与数据"], ["python", "自动化与评测"]].forEach(([v, lbl]) => {
     const opt = document.createElement("option");
     opt.value = v;
     opt.textContent = lbl;
     stackSelect.append(opt);
   });
+  rowInputs.append(targetInput, stackSelect);
 
   let selectedPreset = state.assets.ui_presets[0]?.id || "";
   const presetBox = el("div", "ar-stack");
-  presetBox.style.gap = "6px";
-  presetBox.append(el("strong", "", "1. 挑一套界面视觉风格"));
-  const presetButtons: HTMLButtonElement[] = [];
+  presetBox.style.gap = "8px";
+  presetBox.append(el("strong", "", "1. 选择界面审美预设（实时色板 + 页面骨架预览）"));
+  const presetGrid = el("div", "ar-preset-grid");
+  const presetCards: HTMLButtonElement[] = [];
+
   state.assets.ui_presets.forEach((p) => {
     const pid = p.id || "";
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "ar-preset-chip" + (pid === selectedPreset ? " active" : "");
-    const dots = el("span", "ar-swatch-dots");
-    (p.preview_swatches || []).filter(isSafeColor).slice(0, 4).forEach((hex) => {
-      const d = el("span", "ar-swatch-dot");
-      d.style.backgroundColor = hex;
-      dots.append(d);
+    const card = document.createElement("button");
+    card.type = "button";
+    card.className = "ar-preset-card" + (pid === selectedPreset ? " active" : "");
+
+    const skel = buildMiniSkeleton(p.preview_swatches);
+    const titleRow = el("div", "ar-row-between");
+    titleRow.append(el("strong", "", p.title || pid));
+    const swatchStrip = el("div", "ar-swatch-strip");
+    (p.preview_swatches || []).filter(isSafeColor).slice(0, 5).forEach((hex) => {
+      const dot = el("span", "ar-swatch-dot");
+      dot.style.backgroundColor = hex;
+      dot.title = hex;
+      swatchStrip.append(dot);
     });
-    btn.append(el("span", "", p.title || pid), dots);
-    btn.addEventListener("click", () => {
+    titleRow.append(swatchStrip);
+
+    const arch = el("small", "ar-muted", p.archetype || "");
+    card.append(skel, titleRow, arch);
+    card.addEventListener("click", () => {
       selectedPreset = pid;
-      presetButtons.forEach((b, i) => b.classList.toggle("active", (state.assets.ui_presets[i]?.id || "") === pid));
+      presetCards.forEach((b, idx) => b.classList.toggle("active", (state.assets.ui_presets[idx]?.id || "") === pid));
     });
-    presetButtons.push(btn);
-    presetBox.append(btn);
+    presetCards.push(card);
+    presetGrid.append(card);
   });
+  presetBox.append(presetGrid);
 
   const selectedMods = new Set<string>();
   const modBox = el("div", "ar-stack");
-  modBox.style.gap = "6px";
-  modBox.append(el("strong", "", "2. 直接复用哪些现成业务模块"));
-  const modChips = el("div", "ar-row-gap");
+  modBox.style.gap = "8px";
+  modBox.append(el("strong", "", "2. 勾选直接复用的业务积木模块"));
+  const modGrid = el("div", "ar-module-grid");
+
   state.assets.business_modules.forEach((m) => {
     const mid = m.module_id || m.id || "";
-    const lbl = el("label", "ar-blame-chip");
+    const card = el("label", "ar-module-card");
+    const top = el("div", "ar-module-top");
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.addEventListener("change", () => {
       if (cb.checked) selectedMods.add(mid);
       else selectedMods.delete(mid);
+      card.classList.toggle("selected", cb.checked);
     });
-    lbl.append(cb, el("span", "", m.title || m.domain || mid));
-    modChips.append(lbl);
-  });
-  modBox.append(modChips);
+    top.append(cb, el("strong", "", m.title || m.domain || mid));
+    card.append(top);
 
-  const submitBtn = el("button", "ar-btn ar-btn-primary", "提交需求并生成执行单");
-  submitBtn.type = "button";
+    const meta = el("div", "ar-module-meta");
+    (m.owned_tables || []).slice(0, 3).forEach((t) => meta.append(el("span", "ar-pill ar-mono", t)));
+    const apis = Array.isArray(m.public_api) ? m.public_api : (m.public_api ? [m.public_api] : []);
+    apis.slice(0, 2).forEach((a) => meta.append(el("span", "ar-pill slate ar-mono", a)));
+    if (meta.childElementCount > 0) card.append(meta);
+
+    if (m.path) {
+      const clean = m.path.replace(/\/+$/, "");
+      const links = el("div", "ar-row-gap");
+      const sqlBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "表结构 SQL");
+      sqlBtn.type = "button";
+      sqlBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openDocDrawer(clean + "/schema.sql", mid + " · schema.sql", m.domain || "");
+      });
+      const bpBtn = el("button", "ar-btn ar-btn-ghost ar-btn-sm", "接口蓝图");
+      bpBtn.type = "button";
+      bpBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openDocDrawer(clean + "/blueprint.md", mid + " · blueprint.md", m.domain || "");
+      });
+      links.append(sqlBtn, bpBtn);
+      card.append(links);
+    }
+    modGrid.append(card);
+  });
+  modBox.append(modGrid);
+
+  const submitBtn = makeIconBtn("sparkles", "ar-btn ar-btn-primary", "发起任务并生成执行单", 15);
   submitBtn.addEventListener("click", () => {
     const t = titleInput.value.trim();
     if (!t) {
-      showToast("请先写一句话描述你想做什么", true);
+      showToast("请先填写需求描述", true);
+      titleInput.focus();
       return;
     }
     submitBtn.disabled = true;
@@ -1001,7 +1421,7 @@ function renderDispatchPage(container: HTMLElement): void {
           ar_swe_command: res.mission?.ar_swe_command || "",
         };
         state.selectedRunID = res.record.run_id;
-        showToast("已为你建立需求单");
+        showToast("已为你建立需求单：" + res.record.run_id);
         return reloadAll();
       })
       .catch((err: unknown) => {
@@ -1010,31 +1430,35 @@ function renderDispatchPage(container: HTMLElement): void {
       });
   });
 
-  formCard.append(titleInput, criteriaArea, targetInput, stackSelect, presetBox, modBox, submitBtn);
+  formCol.append(formHead, titleInput, criteriaArea, rowInputs, presetBox, modBox, submitBtn);
 
   if (state.lastMissionCreated) {
-    const box = el("div", "ar-stack");
+    const box = el("div", "ar-section-block ar-stack");
     box.style.gap = "8px";
     box.append(el("strong", "", "已生成可执行指令：" + state.lastMissionCreated.title));
     box.append(el("div", "ar-cmd-box", state.lastMissionCreated.agy_command));
     const row = el("div", "ar-row-gap");
-    const cp1 = el("button", "ar-btn ar-btn-sm", "复制给 Antigravity 执行");
-    cp1.type = "button";
+    const cp1 = makeIconBtn("copy", "ar-btn ar-btn-sm", "复制给 Antigravity", 13);
     cp1.addEventListener("click", () => copyText(state.lastMissionCreated?.agy_command || "", "执行指令"));
-    const cp2 = el("button", "ar-btn ar-btn-sm", "复制命令行隔离执行");
-    cp2.type = "button";
+    const cp2 = makeIconBtn("terminal", "ar-btn ar-btn-sm", "复制命令行", 13);
     cp2.addEventListener("click", () => copyText(state.lastMissionCreated?.ar_swe_command || "", "隔离命令行"));
     row.append(cp1, cp2);
     box.append(row);
-    formCard.append(box);
+    formCol.append(box);
   }
+
+  const rightCol = el("section", "ar-surface-panel ar-stack");
+  rightCol.append(
+    el("span", "ar-kicker", "Delivery Pipeline"),
+    el("h2", "", "任务流转看板")
+  );
 
   const decMap = decisionMapByRun();
   const cols: Array<{ title: string; items: DispatchRecord[] }> = [
     { title: "刚提的需求", items: [] },
     { title: "AI 施工中", items: [] },
     { title: "做完了等你验", items: [] },
-    { title: "已采用或打回", items: [] },
+    { title: "已采用或已评", items: [] },
   ];
   state.dispatches.forEach((rec) => {
     const dec = decMap.has(rec.plan.run_id);
@@ -1070,105 +1494,143 @@ function renderDispatchPage(container: HTMLElement): void {
     }
     board.append(colEl);
   });
+  rightCol.append(board);
 
-  wrap.append(formCard, board);
+  wrap.append(formCol, rightCol);
   container.replaceChildren(wrap);
 }
 
 function renderEvolutionPage(container: HTMLElement): void {
-  const hero = el("section", "ar-card ar-row-between");
-  hero.style.marginBottom = "18px";
+  const stack = el("div", "ar-stack");
+
+  const hero = el("section", "ar-surface-panel ar-row-between");
   const hCopy = el("div");
   hCopy.append(
-    el("h2", "", "系统越来越懂你的真实成长账单"),
-    el("p", "ar-muted", "你每一次点「满意」或「体验不行」，后台都会自动记住哪些做法好用、哪些做法坑人，并从历史成功经验里提炼更好用的交付流程。")
+    el("span", "ar-kicker", "Self-Evolution & Empirical Proof"),
+    el("h2", "", "系统成长与实证账单"),
+    el("p", "ar-muted", "追踪本轮学会了什么、绕开了哪些坑、周期收益如何，以及可复现基准测试的配对统计结果。")
   );
-  const runBtn = el("button", "ar-btn ar-btn-primary", "▶ 立即复盘并进化一次");
-  runBtn.type = "button";
+  const runBtn = makeIconBtn("play", "ar-btn ar-btn-primary", "触发真实自进化周期", 14);
   runBtn.addEventListener("click", () => {
     runBtn.disabled = true;
-    runBtn.textContent = "正在复盘历史记录…";
     void fetchJSON<{ ok: boolean; cycle: EvolutionCycleResult }>("/api/v1/evolve", { method: "POST" })
       .then((res) => {
-        showToast("复盘完成：总结了 " + String(res.cycle.runs_analyzed) + " 次任务，产出了 " + String(res.cycle.evolved_candidates) + " 套优化方案");
+        showToast("自进化完成：复盘 " + String(res.cycle.runs_analyzed) + " 次任务，产出 " + String(res.cycle.evolved_candidates) + " 套优化候选");
         return reloadAll();
       })
       .catch((err: unknown) => {
         runBtn.disabled = false;
-        runBtn.textContent = "▶ 立即复盘并进化一次";
-        showToast(err instanceof Error ? err.message : "复盘失败", true);
+        showToast(err instanceof Error ? err.message : "触发失败", true);
       });
   });
   hero.append(hCopy, runBtn);
 
-  const loops = el("div", "ar-loop-grid");
-  // Fast loop card (100% plain human language!)
-  const fastCard = el("section", "ar-card ar-stack");
-  fastCard.append(el("span", "ar-kicker", "即时记忆 · 避坑学习"), el("h3", "", "系统记住了你否决的做法"));
-  const suppressed = state.fastLoop?.blamed_card_ids || [];
-  if (suppressed.length) {
-    fastCard.append(el("p", "", "以下经验因在你上次验收时产生了误导，已被系统自动标记屏蔽——下次遇到同类需求会自动绕开："));
-    const sRow = el("div", "ar-stack");
-    sRow.style.gap = "6px";
-    suppressed.forEach((id) => {
-      const box = el("div", "ar-pill rose");
-      box.style.whiteSpace = "normal";
-      box.textContent = "已自动绕开：" + humanCardTitle(id);
-      sRow.append(box);
-    });
-    fastCard.append(sRow);
-  } else {
-    fastCard.append(el("p", "ar-muted", "目前全库共积累 " + String(state.assets.vault_cards?.length || state.fastLoop?.total_cards || 0) + " 条工程避坑与手艺经验；你打回问题后，这里会立刻列出已学会绕开的坑点。"));
+  const latestCycle = state.cycles.length ? state.cycles[state.cycles.length - 1] : null;
+  const humanSummary = extractHumanSummary(latestCycle);
+
+  // 3-Column Synthesis: Learned / Pitfalls Avoided / Cycle Gains
+  const threeCol = el("div", "ar-evo-3col");
+
+  const learnedPanel = el("section", "ar-surface-panel ar-stack");
+  learnedPanel.append(el("span", "ar-kicker", "01 · What Was Learned"), el("h3", "", "本轮学会了什么"));
+  learnedPanel.append(el("p", "", humanSummary.headline));
+  if (humanSummary.learned.length) {
+    humanSummary.learned.forEach((item) => learnedPanel.append(el("span", "ar-pill sage", item)));
+  } else if (state.wiki.cards.length) {
+    learnedPanel.append(el("p", "ar-muted", "已正式启用 " + String(state.wiki.total_cards) + " 条长期工程准则与避坑规范。"));
   }
 
-  // Slow loop card (plain summary upfront, decimals tucked inside <details>!)
-  const slowCard = el("section", "ar-card ar-stack");
-  slowCard.append(el("span", "ar-kicker", "定期复盘 · 流程提炼"), el("h3", "", "最近一次自动复盘收获"));
-  const latestCycle = state.cycles.length ? state.cycles[state.cycles.length - 1] : null;
-  if (latestCycle) {
-    slowCard.append(
-      el("p", "", "已自动复盘 " + String(latestCycle.runs_analyzed) + " 次真实任务的执行记录，提炼出 " + String(latestCycle.evolved_candidates) + " 个候选工作流改进版本，正等待下一轮真实任务实测胜出。"),
-      el("p", "ar-muted", "最近复盘时间：" + date(latestCycle.recorded_at) + (latestCycle.drafts_emitted > 0 ? " · 同时产出 " + String(latestCycle.drafts_emitted) + " 条新规则草稿" : ""))
-    );
+  const avoidPanel = el("section", "ar-surface-panel ar-stack");
+  avoidPanel.append(el("span", "ar-kicker", "02 · Pitfalls Avoided"), el("h3", "", "避免了什么坑"));
+  const suppressed = state.fastLoop?.blamed_card_ids || [];
+  if (humanSummary.avoided.length) {
+    humanSummary.avoided.forEach((item) => avoidPanel.append(el("span", "ar-pill rose", item)));
+  } else if (suppressed.length) {
+    avoidPanel.append(el("p", "ar-muted", "以下经验卡因历史打回已被自动降权屏蔽："));
+    suppressed.forEach((id) => {
+      const tag = el("span", "ar-pill rose", "已绕开：" + humanCardTitle(id));
+      tag.style.whiteSpace = "normal";
+      avoidPanel.append(tag);
+    });
+  } else {
+    avoidPanel.append(el("p", "ar-muted", "全库共 " + String(state.assets.vault_cards?.length || state.fastLoop?.total_cards || 0) + " 张避坑卡护航；当你在验收台打回方案时，误导卡片会自动在此降权。"));
+  }
 
+  const gainsPanel = el("section", "ar-surface-panel ar-stack");
+  gainsPanel.append(el("span", "ar-kicker", "03 · Cycle Gains"), el("h3", "", "自进化周期收益"));
+  if (latestCycle) {
+    gainsPanel.append(
+      el("p", "", humanSummary.gains || ("最近周期复盘 " + String(latestCycle.runs_analyzed) + " 条记录，生成 " + String(latestCycle.evolved_candidates) + " 个候选配方。")),
+      el("p", "ar-muted", "记录时间：" + date(latestCycle.recorded_at) + (latestCycle.drafts_emitted > 0 ? " · 新规则草稿 " + String(latestCycle.drafts_emitted) + " 条" : ""))
+    );
     const techFold = document.createElement("details");
     techFold.className = "ar-tech-fold";
     techFold.dataset.testid = "ar-evo-tech-details";
-    const techSum = document.createElement("summary");
-    techSum.textContent = "查看演化引擎底层报告与适应度数据 ▸";
-    techFold.append(techSum);
-
-    const techBody = el("div", "ar-tech-body");
-    techBody.append(
-      el("p", "ar-mono ar-muted", "周期: " + latestCycle.cycle_id + " · 基线先验分 " + latestCycle.base_fitness.toFixed(4) + " → 候选 " + (latestCycle.best_candidate_id || "-") + " (" + latestCycle.best_fitness.toFixed(4) + ")")
+    const sum = document.createElement("summary");
+    sum.append(svgIcon("code", 14), el("span", "", "展开演化报告与适应度明细"));
+    techFold.append(sum);
+    const body = el("div", "ar-tech-body");
+    body.append(
+      el("p", "ar-mono ar-muted", "cycle=" + latestCycle.cycle_id + " · base=" + latestCycle.base_fitness.toFixed(4) + " → best=" + (latestCycle.best_candidate_id || "-") + " (" + latestCycle.best_fitness.toFixed(4) + ")")
     );
     const btnRow = el("div", "ar-row-gap");
-    const refBtn = el("button", "ar-btn ar-btn-sm", "查看反思报告 reflection.json");
-    refBtn.type = "button";
+    const refBtn = makeIconBtn("file-text", "ar-btn ar-btn-ghost ar-btn-sm", "reflection.json", 13);
     refBtn.addEventListener("click", () => openDocDrawer("runs/" + latestCycle.reflection_rel_path, "轨迹反思与 OKS 提炼", latestCycle.cycle_id));
-    const evoBtn = el("button", "ar-btn ar-btn-sm", "查看配方演化 evolve_summary.json");
-    evoBtn.type = "button";
+    const evoBtn = makeIconBtn("file-text", "ar-btn ar-btn-ghost ar-btn-sm", "evolve_summary.json", 13);
     evoBtn.addEventListener("click", () => openDocDrawer("runs/" + latestCycle.evolve_summary_rel_path, "配方演化统计", latestCycle.cycle_id));
     btnRow.append(refBtn, evoBtn);
     if (state.fastLoop) {
-      const catBtn = el("button", "ar-btn ar-btn-sm", "查看实时目录 catalog_live.json");
-      catBtn.type = "button";
-      catBtn.addEventListener("click", () => openDocDrawer("runs/catalog_live.json", "实时资产健康目录", "包含点击命中与坑卡标记"));
+      const catBtn = makeIconBtn("file-text", "ar-btn ar-btn-ghost ar-btn-sm", "catalog_live.json", 13);
+      catBtn.addEventListener("click", () => openDocDrawer("runs/catalog_live.json", "实时资产健康目录", "含命中与降权状态"));
       btnRow.append(catBtn);
     }
-    techBody.append(btnRow);
-    techFold.append(techBody);
-    slowCard.append(techFold);
+    body.append(btnRow);
+    techFold.append(body);
+    gainsPanel.append(techFold);
   } else {
-    slowCard.append(el("p", "ar-muted", "点击右上角「立即复盘并进化一次」，系统会自动分析历史成败并提炼改进方案。"));
+    gainsPanel.append(el("p", "ar-muted", "点击右上角「触发真实自进化周期」后，将自动汇总收益并生成候选策略。"));
   }
-  loops.append(fastCard, slowCard);
 
-  // Plain-Chinese timeline
-  const tlCard = el("section", "ar-card ar-stack");
-  tlCard.append(el("h3", "", "历史交付与经验积累记录 (" + String(state.evolution.length) + ")"));
+  threeCol.append(learnedPanel, avoidPanel, gainsPanel);
+
+  // Empirical Benchmarks Panel (GET /api/v1/benchmarks/latest)
+  const benchPanel = el("section", "ar-surface-panel ar-stack");
+  const benchHead = el("div", "ar-row-between");
+  const benchLeft = el("div");
+  benchLeft.append(
+    el("span", "ar-kicker", "Empirical Benchmarks · /api/v1/benchmarks/latest"),
+    el("h3", "", "Exp-1 / Exp-3 真实统计实证")
+  );
+  const benchData = extractBenchmarksData(state.benchmarks);
+  benchHead.append(
+    benchLeft,
+    el("span", benchData.ready ? "ar-pill sage" : "ar-pill", benchData.ready ? "实证就绪 · " + (benchData.generatedAt ? date(benchData.generatedAt) : "已记录") : "等待基准运行")
+  );
+  benchPanel.append(benchHead);
+
+  if (!benchData.ready) {
+    benchPanel.append(el("p", "ar-muted", "当前尚未检测到 runs/benchmarks/latest.json（绝不展示虚构统计数字）。运行 benchmark_swe_evolution.py 后，这里会展示 Exp-1 配对拦截 p 值与 Exp-3 跨栈误召回率。"));
+  } else {
+    const bGrid = el("div", "ar-bench-grid");
+    [benchData.exp1, benchData.exp3].forEach((exp) => {
+      if (!exp) return;
+      const box = el("div", "ar-section-block ar-stack");
+      box.style.borderBottom = "0";
+      box.style.padding = "8px 0";
+      box.append(el("span", "ar-kicker", exp.label), el("strong", "", exp.title));
+      const statRow = el("div", "ar-row-gap");
+      statRow.append(el("span", "ar-stat-big", exp.primaryMetric), el("span", "ar-pill sage", exp.baselineMetric));
+      box.append(statRow, el("span", "ar-mono ar-muted", exp.statsText), el("p", "ar-muted", exp.detail));
+      bGrid.append(box);
+    });
+    benchPanel.append(bGrid);
+  }
+
+  // Historical Delivery Timeline
+  const tlPanel = el("section", "ar-surface-panel ar-stack");
+  tlPanel.append(el("h3", "", "历史交付与经验沉淀流水 (" + String(state.evolution.length) + ")"));
   if (!state.evolution.length) {
-    tlCard.append(el("p", "ar-muted", "暂无历史记录。"));
+    tlPanel.append(el("p", "ar-muted", "暂无历史交付流水。"));
   } else {
     const ol = el("ol", "ar-timeline");
     [...state.evolution].reverse().forEach((ev) => {
@@ -1177,32 +1639,36 @@ function renderEvolutionPage(container: HTMLElement): void {
       const left = el("div", "ar-row-gap");
       const ok = ev.status === "delivered" && ev.gates_passed === ev.gates_total;
       left.append(
-        el("span", ok ? "ar-pill sage" : "ar-pill rose", ok ? "上线体检全过" : "风险拦截"),
+        el("span", ok ? "ar-pill sage" : "ar-pill rose", ok ? "体检全过" : "风险拦截"),
         el("strong", "", ev.title || ev.run_id)
       );
       top.append(left, el("span", "ar-muted", date(ev.recorded_at)));
       li.append(top);
-      const assetLine = el("div", "ar-row-gap");
-      assetLine.append(el("span", "ar-muted", "本次参考的手艺经验："));
-      (ev.injected_asset_ids || []).forEach((id) => assetLine.append(el("span", "ar-pill", humanCardTitle(id))));
-      li.append(assetLine);
+      if (ev.injected_asset_ids?.length) {
+        const assetLine = el("div", "ar-row-gap");
+        assetLine.append(el("span", "ar-muted", "参考手艺："));
+        ev.injected_asset_ids.forEach((id) => assetLine.append(el("span", "ar-pill", humanCardTitle(id))));
+        li.append(assetLine);
+      }
       ol.append(li);
     });
-    tlCard.append(ol);
+    tlPanel.append(ol);
   }
 
-  container.replaceChildren(hero, loops, tlCard);
+  stack.append(hero, threeCol, benchPanel, tlPanel);
+  container.replaceChildren(stack);
 }
 
 function renderVaultPage(container: HTMLElement): void {
   const vaultCards = state.assets.vault_cards || [];
-  const bar = el("div", "ar-card ar-row-between");
-  bar.style.marginBottom = "16px";
+  const stack = el("div", "ar-stack");
+
+  const bar = el("div", "ar-surface-panel ar-row-between");
   const tabs = el("div", "ar-tabs");
   const tabDefs: Array<[VaultTab, string]> = [
-    ["ui", "视觉风格模板 (" + String(state.assets.ui_presets.length) + ")"],
-    ["modules", "现成业务模块 (" + String(state.assets.business_modules.length) + ")"],
-    ["oks", "避坑手艺卡与审批 (" + String(vaultCards.length) + " 卡 · " + String(state.drafts.total_drafts) + " 待审)"],
+    ["ui", "UI 审美预设 (" + String(state.assets.ui_presets.length) + ")"],
+    ["modules", "业务积木模块 (" + String(state.assets.business_modules.length) + ")"],
+    ["oks", "工程手艺与避坑卡 (" + String(vaultCards.length) + " · " + String(state.drafts.total_drafts) + " 待审)"],
   ];
   tabDefs.forEach(([k, lbl]) => {
     const btn = el("button", "ar-tab-btn" + (state.vaultTab === k ? " active" : ""), lbl);
@@ -1219,7 +1685,7 @@ function renderVaultPage(container: HTMLElement): void {
   filterInput.className = "ar-input";
   filterInput.style.maxWidth = "260px";
   filterInput.value = state.vaultFilter;
-  filterInput.placeholder = "搜索模板、业务模块或避坑经验…";
+  filterInput.placeholder = "筛选名称、表结构或规则…";
   filterInput.addEventListener("input", () => {
     state.vaultFilter = filterInput.value.trim().toLowerCase();
     renderVaultPage(container);
@@ -1227,16 +1693,17 @@ function renderVaultPage(container: HTMLElement): void {
   bar.append(tabs, filterInput);
 
   const q = state.vaultFilter;
-  const body = el("div");
+  const body = el("div", "ar-stack");
 
   if (state.vaultTab === "ui") {
     const grid = el("div", "ar-vault-grid");
     state.assets.ui_presets
       .filter((p) => !q || JSON.stringify(p).toLowerCase().includes(q))
       .forEach((p) => {
-        const card = el("article", "ar-card ar-stack");
+        const card = el("article", "ar-surface-panel ar-stack");
+        card.append(buildMiniSkeleton(p.preview_swatches));
         card.append(el("span", "ar-kicker", p.archetype || "UI 风格"), el("h3", "", p.title || p.id || ""));
-        const dots = el("div", "ar-swatch-dots");
+        const dots = el("div", "ar-swatch-strip");
         (p.preview_swatches || []).filter(isSafeColor).forEach((hex) => {
           const d = el("span", "ar-swatch-dot");
           d.style.backgroundColor = hex;
@@ -1249,28 +1716,35 @@ function renderVaultPage(container: HTMLElement): void {
           card.append(el("p", "ar-muted", bf));
         }
         const links = el("div", "ar-row-gap");
-        (p.design_systems || []).forEach((ds) => {
+        if (p.path) {
+          const clean = p.path.replace(/\/+$/, "");
+          const tokBtn = makeIconBtn("code", "ar-btn ar-btn-ghost ar-btn-sm", "tokens.json", 13);
+          tokBtn.addEventListener("click", () => openDocDrawer(clean + "/tokens.json", (p.title || p.id || "Preset") + " · Tokens", p.archetype || ""));
+          links.append(tokBtn);
+        }
+        (p.design_systems || []).slice(0, 2).forEach((ds) => {
           const u = safeUrl(ds.url);
           if (!u) return;
-          const a = el("a", "ar-btn ar-btn-ghost ar-btn-sm", ds.name || "参考设计系统");
+          const a = el("a", "ar-btn ar-btn-ghost ar-btn-sm");
           a.href = u;
           a.target = "_blank";
           a.rel = "noopener noreferrer";
+          a.append(svgIcon("external-link", 13), el("span", "", ds.name || "参考系统"));
           links.append(a);
         });
         card.append(links);
         grid.append(card);
       });
-    body.replaceChildren(grid);
+    body.append(grid);
   } else if (state.vaultTab === "modules") {
     const grid = el("div", "ar-vault-grid");
     state.assets.business_modules
       .filter((m) => !q || JSON.stringify(m).toLowerCase().includes(q))
       .forEach((m) => {
         const mid = m.module_id || m.id || "module";
-        const card = el("article", "ar-card ar-stack");
+        const card = el("article", "ar-surface-panel ar-stack");
         const top = el("div", "ar-row-between");
-        top.append(el("strong", "ar-mono", mid), el("span", m.sqlite_ok === false ? "ar-pill rose" : "ar-pill sage", "建表与规范已验"));
+        top.append(el("strong", "ar-mono", mid), el("span", m.sqlite_ok === false ? "ar-pill rose" : "ar-pill sage", "WAL 规范已验"));
         card.append(top, el("h3", "", m.title || m.domain || mid));
         if (m.description) card.append(el("p", "ar-muted", m.description));
         if (m.owned_tables?.length) {
@@ -1281,37 +1755,45 @@ function renderVaultPage(container: HTMLElement): void {
         const btns = el("div", "ar-row-gap");
         if (m.path) {
           const clean = m.path.replace(/\/+$/, "");
-          const sqlBtn = el("button", "ar-btn ar-btn-sm", "查看建表 SQL");
-          sqlBtn.type = "button";
-          sqlBtn.addEventListener("click", () => openDocDrawer(clean + "/schema.sql", mid + " · 建表 SQL", m.domain || ""));
-          const bpBtn = el("button", "ar-btn ar-btn-sm", "查看模块蓝图");
-          bpBtn.type = "button";
-          bpBtn.addEventListener("click", () => openDocDrawer(clean + "/blueprint.md", mid + " · 设计蓝图", m.domain || ""));
+          const sqlBtn = makeIconBtn("code", "ar-btn ar-btn-sm", "建表 SQL", 13);
+          sqlBtn.addEventListener("click", () => openDocDrawer(clean + "/schema.sql", mid + " · schema.sql", m.domain || ""));
+          const bpBtn = makeIconBtn("file-text", "ar-btn ar-btn-sm", "设计蓝图", 13);
+          bpBtn.addEventListener("click", () => openDocDrawer(clean + "/blueprint.md", mid + " · blueprint.md", m.domain || ""));
           btns.append(sqlBtn, bpBtn);
         }
         card.append(btns);
         grid.append(card);
       });
-    body.replaceChildren(grid);
+    body.append(grid);
   } else {
-    const stack = el("div", "ar-stack");
     if (vaultCards.length) {
-      const craftSec = el("section", "ar-card ar-stack");
-      craftSec.append(
-        el("h3", "", "软件工程手艺与避坑资产卡 (" + String(vaultCards.length) + " 张)"),
-        el("p", "ar-muted", "覆盖 UI 体验、后端架构、全栈闭环、评测回归与高频反模式；AI 施工时按需精确注入，点击任意卡片即可阅读完整正反例。")
-      );
+      const types = Array.from(new Set(vaultCards.map((c) => c.asset_type).filter(Boolean))).sort();
+      const filterBar = el("div", "ar-filter-pills");
+      const allBtn = el("button", "ar-filter-pill" + (state.vaultCategory === "all" ? " active" : ""), "全部 (" + String(vaultCards.length) + ")");
+      allBtn.type = "button";
+      allBtn.addEventListener("click", () => { state.vaultCategory = "all"; renderVaultPage(container); });
+      filterBar.append(allBtn);
+
+      types.forEach((t) => {
+        const cnt = vaultCards.filter((c) => c.asset_type === t).length;
+        const b = el("button", "ar-filter-pill" + (state.vaultCategory === t ? " active" : ""), t + " (" + String(cnt) + ")");
+        b.type = "button";
+        b.addEventListener("click", () => { state.vaultCategory = t; renderVaultPage(container); });
+        filterBar.append(b);
+      });
+      body.append(filterBar);
+
       const grid = el("div", "ar-vault-grid");
       vaultCards
+        .filter((c) => (state.vaultCategory === "all" || c.asset_type === state.vaultCategory))
         .filter((c) => !q || JSON.stringify(c).toLowerCase().includes(q))
         .forEach((c) => {
-          const card = el("article", "ar-timeline-item");
+          const card = el("article", "ar-surface-panel ar-stack");
           const top = el("div", "ar-row-between");
-          const typePill = c.asset_type === "anti-pattern" ? "ar-pill rose" : (c.asset_type === "ui-craft" ? "ar-pill plum" : "ar-pill sage");
+          const typePill = c.asset_type === "anti-pattern" ? "ar-pill rose" : (c.asset_type === "ui-craft" ? "ar-pill slate" : "ar-pill sage");
           top.append(el("span", typePill, c.asset_type), el("span", "ar-muted", c.vertical));
           card.append(top, el("strong", "", c.title));
-          const readBtn = el("button", "ar-btn ar-btn-sm ar-btn-ghost", "阅读正反例详情");
-          readBtn.type = "button";
+          const readBtn = makeIconBtn("file-text", "ar-btn ar-btn-ghost ar-btn-sm", "在抽屉阅读 Markdown", 13);
           readBtn.style.alignSelf = "flex-start";
           readBtn.addEventListener("click", () => {
             if (c.path) openDocDrawer(c.path, c.title, c.vertical + " · " + c.asset_type);
@@ -1319,22 +1801,20 @@ function renderVaultPage(container: HTMLElement): void {
           card.append(readBtn);
           grid.append(card);
         });
-      craftSec.append(grid);
-      stack.append(craftSec);
+      body.append(grid);
     }
 
-    const cols = el("div", "ar-loop-grid");
-    const dCard = el("section", "ar-card ar-stack");
-    dCard.append(el("h3", "", "待确认纳入的经验草稿 (" + String(state.drafts.total_drafts) + ")"));
+    const cols = el("div", "ar-bench-grid");
+    const dCard = el("section", "ar-surface-panel ar-stack");
+    dCard.append(el("h3", "", "待审经验草稿 (" + String(state.drafts.total_drafts) + ")"));
     state.drafts.drafts
       .filter((d) => !q || d.candidate_id.toLowerCase().includes(q))
       .forEach((d) => {
         const row = el("div", "ar-timeline-item");
         const top = el("div", "ar-row-between");
-        top.append(el("strong", "", humanCardTitle(d.candidate_id)), el("span", d.promotable ? "ar-pill sage" : "ar-pill sand", d.promotable ? "已达标可启用" : "待积累更多证据"));
-        row.append(top, el("small", "ar-muted", "实测证据 " + String(d.evidence_count) + " 条" + (d.blockers?.length ? " · " + d.blockers.join("; ") : "")));
-        const pBtn = el("button", "ar-btn ar-btn-sm ar-btn-primary", "确认启用这条经验");
-        pBtn.type = "button";
+        top.append(el("strong", "", humanCardTitle(d.candidate_id)), el("span", d.promotable ? "ar-pill sage" : "ar-pill sand", d.promotable ? "可启用" : "待积累"));
+        row.append(top, el("small", "ar-muted", "证据 " + String(d.evidence_count) + " 条" + (d.blockers?.length ? " · " + d.blockers.join("; ") : "")));
+        const pBtn = makeIconBtn("check", "ar-btn ar-btn-sm ar-btn-primary", "确认启用", 13);
         pBtn.disabled = !d.promotable;
         pBtn.addEventListener("click", () => {
           pBtn.disabled = true;
@@ -1356,24 +1836,23 @@ function renderVaultPage(container: HTMLElement): void {
         dCard.append(row);
       });
 
-    const wCard = el("section", "ar-card ar-stack");
-    wCard.append(el("h3", "", "已启用的长期原则 (" + String(state.wiki.total_cards) + ")"));
+    const wCard = el("section", "ar-surface-panel ar-stack");
+    wCard.append(el("h3", "", "已启用长期原则 (" + String(state.wiki.total_cards) + ")"));
     state.wiki.cards
       .filter((c) => !q || JSON.stringify(c).toLowerCase().includes(q))
       .forEach((c) => {
         const row = el("div", "ar-timeline-item");
         row.append(el("strong", "", c.proposed_anti_pattern), el("small", "ar-muted", c.failure_pattern));
-        const depBtn = el("button", "ar-btn ar-btn-sm", "停用并归档");
-        depBtn.type = "button";
+        const depBtn = makeIconBtn("rotate-ccw", "ar-btn ar-btn-sm ar-btn-ghost", "停用归档", 13);
         depBtn.addEventListener("click", () => {
           depBtn.disabled = true;
           void fetchJSON<{ deprecated_path: string }>("/api/v1/oks/deprecate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ candidate_id: c.candidate_id, reason: "retired in outcome workbench", signoff: state.reviewer || "feng" }),
+            body: JSON.stringify({ candidate_id: c.candidate_id, reason: "retired in studio workbench", signoff: state.reviewer || "feng" }),
           })
             .then(() => {
-              showToast("已停用并归档 " + c.candidate_id);
+              showToast("已归档 " + c.candidate_id);
               return reloadAll();
             })
             .catch((err: unknown) => {
@@ -1386,11 +1865,11 @@ function renderVaultPage(container: HTMLElement): void {
       });
 
     cols.append(dCard, wCard);
-    stack.append(cols);
-    body.replaceChildren(stack);
+    body.append(cols);
   }
 
-  container.replaceChildren(bar, body);
+  stack.append(bar, body);
+  container.replaceChildren(stack);
 }
 
 function renderActiveRoute(): void {
@@ -1408,16 +1887,16 @@ function renderActiveRoute(): void {
   });
 
   const meta: Record<WorkbenchRoute, { title: string; sub: string }> = {
-    inbox: { title: "成果与体验验收", sub: "只看做完了什么、前后截图对比与体验好坏 · 底层代码与门禁默认折叠" },
-    dispatch: { title: "提需求与定风格", sub: "选界面风格与现成业务模块，生成可执行任务单" },
-    evolution: { title: "系统成长账单", sub: "人话追踪系统记住了什么偏好、绕开了哪些坑、新总结了什么改进" },
-    vault: { title: "资产与积木库", sub: "视觉风格模板、现成业务模块（带建表 SQL）与工程避坑经验" },
+    inbox: { title: "成果与体验验收", sub: "聚焦交互式 Before/After 画面对比 · 底层技术细节默认折叠" },
+    dispatch: { title: "提需求与定风格", sub: "实时预览审美骨架与业务表结构，生成执行单" },
+    evolution: { title: "系统成长与实证", sub: "学会了什么、避免了什么坑，以及 Exp-1 / Exp-3 真实统计实证" },
+    vault: { title: "资产与积木库", sub: "UI 审美预设、业务积木模块与工程手艺 Markdown 抽屉" },
   };
   $("ar-page-title").textContent = meta[route].title;
   $("ar-page-subtitle").textContent = meta[route].sub;
-  document.title = meta[route].title + " · Auto Research";
+  document.title = meta[route].title + " · Auto Research Studio";
 
-  updateChromeCapsules();
+  updateStudioChrome();
   const content = $("page-content");
   if (route === "dispatch") renderDispatchPage(content);
   else if (route === "evolution") renderEvolutionPage(content);
@@ -1432,6 +1911,7 @@ async function reloadAll(): Promise<void> {
       decisionsRes,
       evolutionRes,
       cyclesRes,
+      benchmarksRes,
       budgetRes,
       assetsRes,
       probesRes,
@@ -1442,6 +1922,7 @@ async function reloadAll(): Promise<void> {
       fetchSafe<{ decisions: DecisionRecord[] }>("/api/v1/decisions", { decisions: [] }),
       fetchSafe<{ entries: EvolutionEntry[] }>("/api/v1/evolution", { entries: [] }),
       fetchSafe<{ cycles: EvolutionCycleResult[]; fast_loop: FastLoopResult | null }>("/api/v1/evolution/cycles", { cycles: [], fast_loop: null }),
+      fetchSafe<unknown>("/api/v1/benchmarks/latest", null),
       fetchSafe<BudgetInfo | null>("/api/v1/budget", null),
       fetchSafe<AssetsCatalogResponse>("/api/v1/assets", { ready: false, ui_presets: [], business_modules: [], enforcers: [], vault_cards: [] }),
       fetchSafe<ProbesResponse>("/api/v1/probes", { ready_count: 0, total_count: 0, probes: [] }),
@@ -1454,6 +1935,7 @@ async function reloadAll(): Promise<void> {
     state.evolution = evolutionRes.entries || [];
     state.cycles = cyclesRes.cycles || [];
     state.fastLoop = cyclesRes.fast_loop || null;
+    state.benchmarks = benchmarksRes;
     state.budget = budgetRes;
     state.assets = assetsRes;
     state.probes = probesRes;
@@ -1472,10 +1954,43 @@ async function reloadAll(): Promise<void> {
   }
 }
 
+function hydrateShellIcons(): void {
+  $("ar-brand-icon").replaceChildren(svgIcon("brand", 16));
+  $("ar-cmdk-search-icon").replaceChildren(svgIcon("search", 14));
+  $("ar-cmdk-modal-icon").replaceChildren(svgIcon("search", 16));
+  $("ar-toggle-sidebar").replaceChildren(svgIcon("sidebar", 16));
+  $("ar-refresh-icon").replaceChildren(svgIcon("refresh", 14));
+  $("ar-doc-close").replaceChildren(svgIcon("x", 16));
+  $("ar-license-link").replaceChildren(svgIcon("external-link", 13));
+
+  document.querySelectorAll<HTMLElement>("[data-nav-icon]").forEach((slot) => {
+    const name = slot.dataset.navIcon as IconName | undefined;
+    if (name) slot.replaceChildren(svgIcon(name, 16));
+  });
+}
+
+function moveInboxSelection(delta: number): void {
+  const sorted = getSortedInboxDispatches();
+  if (!sorted.length) return;
+  const idx = sorted.findIndex((d) => d.plan.run_id === state.selectedRunID);
+  const nextIdx = idx === -1 ? 0 : Math.max(0, Math.min(sorted.length - 1, idx + delta));
+  if (sorted[nextIdx].plan.run_id === state.selectedRunID) return;
+  state.selectedRunID = sorted[nextIdx].plan.run_id;
+  state.feedbackOpen = false;
+  state.feedbackTags.clear();
+  renderInboxPage($("page-content"));
+}
+
 export function mountAttentionWorkbench(): void {
   if (!location.hash) {
     history.replaceState(null, "", "#/inbox");
   }
+  hydrateShellIcons();
+  applyTheme(state.theme, false);
+
+  $("ar-theme-toggle").addEventListener("click", () => {
+    applyTheme(state.theme === "dark" ? "light" : "dark", true);
+  });
   $("ar-toggle-sidebar").addEventListener("click", () => {
     $("ar-shell").classList.toggle("is-collapsed");
   });
@@ -1488,6 +2003,10 @@ export function mountAttentionWorkbench(): void {
   $("ar-doc-close").addEventListener("click", closeDrawer);
   $("ar-doc-backdrop").addEventListener("click", closeDrawer);
   $("ar-doc-copy").addEventListener("click", () => copyText(drawerPathCurrent, "路径"));
+  $("ar-lightbox-close").addEventListener("click", closeLightbox);
+  $("ar-cmdk-trigger").addEventListener("click", openCmdK);
+  $("ar-cmdk-backdrop").addEventListener("click", closeCmdK);
+  $("ar-cmdk-close").addEventListener("click", closeCmdK);
 
   const revInput = $<HTMLInputElement>("ar-reviewer-input");
   revInput.addEventListener("input", () => { state.reviewer = revInput.value.trim() || "feng"; });
@@ -1498,7 +2017,7 @@ export function mountAttentionWorkbench(): void {
     window.clearTimeout(searchTimer);
     const val = searchInput.value.trim();
     if (!val) {
-      searchResults.hidden = true;
+      renderQuickNavHits();
       return;
     }
     searchTimer = window.setTimeout(() => {
@@ -1507,42 +2026,72 @@ export function mountAttentionWorkbench(): void {
         if (seq !== searchSeq) return;
         if (!res.hits.length) {
           searchResults.replaceChildren(el("div", "ar-muted", "未找到匹配项"));
-          searchResults.hidden = false;
           return;
         }
         const nodes = res.hits.map((h) => {
           const btn = el("button", "ar-search-hit");
           btn.type = "button";
-          btn.append(el("strong", "", h.title), el("small", "", h.kind + " · " + (h.subtitle || h.id)));
+          const left = el("div");
+          left.append(el("strong", "", h.title), el("small", "", h.kind + " · " + (h.subtitle || h.id)));
+          btn.append(left, svgIcon("arrow-right", 14));
           btn.addEventListener("click", () => {
-            searchResults.hidden = true;
+            closeCmdK();
             location.hash = h.route;
             if (h.doc_path) openDocDrawer(h.doc_path, h.title, h.id);
           });
           return btn;
         });
         searchResults.replaceChildren(...nodes);
-        searchResults.hidden = false;
       });
-    }, 180);
+    }, 150);
   });
 
-  document.addEventListener("click", (ev) => {
-    if (ev.target instanceof Node && !document.querySelector(".ar-search-wrap")?.contains(ev.target)) {
-      searchResults.hidden = true;
-    }
-  });
   window.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") {
-      if ($("ar-doc-drawer").classList.contains("open")) closeDrawer();
-      searchResults.hidden = true;
-    }
-    const tag = (ev.target as HTMLElement)?.tagName || "";
-    if (ev.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(tag)) {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
       ev.preventDefault();
-      searchInput.focus();
+      if ($("ar-cmdk-modal").classList.contains("open")) closeCmdK();
+      else openCmdK();
+      return;
+    }
+    if (ev.key === "Escape") {
+      if (!$("ar-lightbox").hidden) closeLightbox();
+      else if ($("ar-cmdk-modal").classList.contains("open")) closeCmdK();
+      else if ($("ar-doc-drawer").classList.contains("open")) closeDrawer();
+      return;
+    }
+
+    const target = ev.target as HTMLElement | null;
+    const tag = target?.tagName || "";
+    if (["INPUT", "TEXTAREA", "SELECT"].includes(tag) || target?.isContentEditable) return;
+    if ($("ar-cmdk-modal").classList.contains("open") || $("ar-doc-drawer").classList.contains("open") || !$("ar-lightbox").hidden) {
+      return;
+    }
+
+    if (ev.key === "/") {
+      ev.preventDefault();
+      openCmdK();
+      return;
+    }
+
+    if (parseRouteHash().route !== "inbox") return;
+    const key = ev.key.toLowerCase();
+    if (key === "j") {
+      ev.preventDefault();
+      moveInboxSelection(1);
+    } else if (key === "k") {
+      ev.preventDefault();
+      moveInboxSelection(-1);
+    } else if (key === "a") {
+      ev.preventDefault();
+      const approveBtn = document.querySelector<HTMLButtonElement>('[data-action="approve"]');
+      approveBtn?.click();
+    } else if (key === "r") {
+      ev.preventDefault();
+      const rejectBtn = document.querySelector<HTMLButtonElement>('[data-action="reject"]');
+      rejectBtn?.click();
     }
   });
+
   window.addEventListener("hashchange", renderActiveRoute);
   void reloadAll();
 }

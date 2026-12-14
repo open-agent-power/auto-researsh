@@ -3,71 +3,73 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light" />
-  <title>Auto Research · 软件工程自进化与注意力工作台</title>
+  <meta name="color-scheme" content="light dark" />
+  <title>Auto Research · Studio Workbench</title>
   <link rel="stylesheet" href="/app.css" />
   <script src="/app.js" defer></script>
 </head>
 <body>
   <a class="sr-only" href="#page-content">跳到主要内容</a>
   <div class="ar-shell" id="ar-shell">
-    <aside class="ar-sidebar" id="ar-sidebar" aria-label="主导航与任务队列">
+    <aside class="ar-sidebar" id="ar-sidebar" aria-label="Studio 导航栏">
       <div class="ar-sidebar-top">
         <a class="ar-brand" href="#/inbox">
-          <div class="ar-brand-logo" aria-hidden="true">AR</div>
-          <div>
+          <span class="ar-brand-logo" id="ar-brand-icon" aria-hidden="true"></span>
+          <span class="ar-brand-copy">
             <strong class="ar-brand-title">Auto Research</strong>
-            <span class="ar-brand-kicker">成果优先 · 后台自进化</span>
-          </div>
+            <span class="ar-brand-kicker">Studio · Outcome First</span>
+          </span>
         </a>
 
-        <div class="ar-search-wrap">
-          <label class="ar-search-box">
-            <span class="ar-search-icon" aria-hidden="true">⌕</span>
-            <input id="ar-global-search" type="search" placeholder="搜索任务 / 模块 / OKS 卡片 (/)" aria-label="全局检索工作区对象" autocomplete="off" />
-            <kbd>/</kbd>
-          </label>
-          <div id="ar-search-results" class="ar-search-results" hidden></div>
-        </div>
+        <button type="button" class="ar-cmdk-trigger" id="ar-cmdk-trigger" aria-label="打开全局检索面板">
+          <span class="ar-cmdk-left">
+            <span class="ar-icon-slot" id="ar-cmdk-search-icon" aria-hidden="true"></span>
+            <span>快速检索…</span>
+          </span>
+          <kbd>⌘K</kbd>
+        </button>
 
         <nav class="ar-nav" id="ar-nav" aria-label="工作台视图">
           <a href="#/inbox" data-route="inbox" class="ar-nav-link">
-            <span class="ar-nav-dot" aria-hidden="true">01</span>
-            <span>成果与体验验收</span>
+            <span class="ar-nav-icon" data-nav-icon="inbox" aria-hidden="true"></span>
+            <span class="ar-nav-label">成果与体验验收</span>
             <span class="ar-nav-badge" id="ar-inbox-count" hidden>0</span>
           </a>
           <a href="#/dispatch" data-route="dispatch" class="ar-nav-link">
-            <span class="ar-nav-dot" aria-hidden="true">02</span>
-            <span>提需求与定风格</span>
+            <span class="ar-nav-icon" data-nav-icon="sparkles" aria-hidden="true"></span>
+            <span class="ar-nav-label">提需求与定风格</span>
           </a>
           <a href="#/evolution" data-route="evolution" class="ar-nav-link">
-            <span class="ar-nav-dot" aria-hidden="true">03</span>
-            <span>系统成长账单</span>
+            <span class="ar-nav-icon" data-nav-icon="trending-up" aria-hidden="true"></span>
+            <span class="ar-nav-label">系统成长与实证</span>
           </a>
           <a href="#/vault" data-route="vault" class="ar-nav-link">
-            <span class="ar-nav-dot" aria-hidden="true">04</span>
-            <span>资产与积木库</span>
+            <span class="ar-nav-icon" data-nav-icon="layers" aria-hidden="true"></span>
+            <span class="ar-nav-label">资产与积木库</span>
           </a>
         </nav>
-
-        <div class="ar-tree-box">
-          <div class="ar-tree-head">
-            <span>最近成果与任务</span>
-            <span class="ar-mono" id="ar-tree-count">0</span>
-          </div>
-          <div id="ar-sidebar-tree" class="ar-sidebar-tree"></div>
-        </div>
       </div>
 
       <div class="ar-sidebar-foot">
+        <button type="button" class="ar-theme-toggle" id="ar-theme-toggle" aria-label="切换工作室亮暗主题">
+          <span class="ar-theme-toggle-left">
+            <span class="ar-icon-slot" id="ar-theme-icon" aria-hidden="true"></span>
+            <span id="ar-theme-label">Warm Ivory</span>
+          </span>
+          <span class="ar-theme-pill" id="ar-theme-mode-tag">浅色</span>
+        </button>
+
         <label class="ar-reviewer-box">
           <span>审定人</span>
           <input id="ar-reviewer-input" type="text" value="feng" placeholder="签字人" aria-label="审定签字人" />
         </label>
+
         <div class="ar-foot-meta">
-          <span class="ar-live-dot"></span>
-          <span>隔离 Worktree · 本地可审计</span>
-          <a href="/vendor-licenses.txt" target="_blank" rel="noopener noreferrer" title="前端依赖开源许可">↗</a>
+          <button type="button" class="ar-env-dot-btn" id="ar-probes-capsule" data-testid="ar-probes-capsule" title="查看本机与宿主机工具链探针详情">
+            <span class="ar-dot sage" id="ar-probes-dot"></span>
+            <span id="ar-probes-label">环境检测中</span>
+          </button>
+          <a href="/vendor-licenses.txt" target="_blank" rel="noopener noreferrer" class="ar-license-link" id="ar-license-link" title="前端依赖开源许可" aria-label="前端依赖开源许可"></a>
         </div>
       </div>
     </aside>
@@ -75,35 +77,75 @@
     <div class="ar-main-wrap">
       <header class="ar-topbar">
         <div class="ar-topbar-left">
-          <button type="button" class="ar-icon-btn" id="ar-toggle-sidebar" title="展开/收起侧栏" aria-label="展开或收起侧栏">☰</button>
+          <button type="button" class="ar-icon-btn" id="ar-toggle-sidebar" title="展开/收起侧栏" aria-label="展开或收起侧栏"></button>
           <div class="ar-topbar-heading">
             <h1 id="ar-page-title">成果与体验验收</h1>
-            <p id="ar-page-subtitle">只看做完了什么、体验顺不顺手 · 底层代码与门禁默认折叠</p>
+            <p id="ar-page-subtitle">专注成果画面与交互体验 · 底层技术细节默认折叠</p>
           </div>
         </div>
         <div class="ar-topbar-actions">
-          <button type="button" class="ar-capsule" id="ar-probes-capsule" data-testid="ar-probes-capsule" title="点击查看本机与 Windows agy 工具链探针详情">
-            <span class="ar-dot sage"></span>
-            <span id="ar-probes-label">环境探测中…</span>
-          </button>
           <span class="ar-capsule" id="ar-budget-capsule" data-testid="ar-budget-capsule">
-            <span class="ar-dot sand"></span>
+            <span class="ar-dot sage"></span>
             <span>预算账本</span>
           </span>
-          <button type="button" class="ar-btn ar-btn-primary" id="ar-refresh-btn">同步状态</button>
+          <button type="button" class="ar-btn ar-btn-primary ar-btn-sm" id="ar-refresh-btn">
+            <span class="ar-icon-slot" id="ar-refresh-icon" aria-hidden="true"></span>
+            <span>同步</span>
+          </button>
         </div>
       </header>
+
+      <div class="ar-status-ribbon" id="ar-status-ribbon" role="status" aria-label="工作台实时状态带">
+        <div class="ar-ribbon-item">
+          <span class="ar-ribbon-label">待验收</span>
+          <strong class="ar-ribbon-val" id="ar-rib-pending">0</strong>
+        </div>
+        <span class="ar-ribbon-sep" aria-hidden="true"></span>
+        <div class="ar-ribbon-item">
+          <span class="ar-ribbon-label">已采用</span>
+          <strong class="ar-ribbon-val" id="ar-rib-approved">0</strong>
+        </div>
+        <span class="ar-ribbon-sep" aria-hidden="true"></span>
+        <div class="ar-ribbon-item">
+          <span class="ar-ribbon-label">已学经验</span>
+          <strong class="ar-ribbon-val" id="ar-rib-learned">0</strong>
+        </div>
+        <span class="ar-ribbon-sep" aria-hidden="true"></span>
+        <div class="ar-ribbon-item ar-ribbon-env">
+          <span class="ar-ribbon-label">门禁与环境</span>
+          <strong class="ar-ribbon-val" id="ar-rib-env">探测中</strong>
+        </div>
+      </div>
 
       <div id="ar-toast" class="ar-toast" hidden role="status" aria-live="polite"></div>
 
       <div id="ar-page-state" class="ar-page-state">
         <div class="ar-loader" aria-hidden="true"></div>
-        <h2 id="ar-state-title">正在读取工作台真实运行证据</h2>
-        <p id="ar-state-message">正在连接 Go 控制面与本地 OKS 知识库…</p>
+        <h2 id="ar-state-title">正在连接 Studio 工作台</h2>
+        <p id="ar-state-message">读取调度成果、演化账单与资产库…</p>
         <button type="button" id="ar-retry-btn" class="ar-btn" hidden>重新连接</button>
       </div>
 
       <main class="ar-content" id="page-content" tabindex="-1" hidden></main>
+    </div>
+
+    <div class="ar-cmdk-backdrop" id="ar-cmdk-backdrop" aria-hidden="true"></div>
+    <section class="ar-cmdk-modal" id="ar-cmdk-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-label="全局命令与检索面板">
+      <div class="ar-cmdk-input-row">
+        <span class="ar-icon-slot" id="ar-cmdk-modal-icon" aria-hidden="true"></span>
+        <input id="ar-global-search" type="search" placeholder="搜索成果记录、UI 预设、业务积木或避坑卡…" aria-label="全局检索工作区对象" autocomplete="off" />
+        <button type="button" class="ar-cmdk-esc" id="ar-cmdk-close">ESC</button>
+      </div>
+      <div class="ar-cmdk-body" id="ar-search-results"></div>
+    </section>
+
+    <div class="ar-lightbox" id="ar-lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-label="截图灯箱放大预览" hidden>
+      <div class="ar-lightbox-bar">
+        <span class="ar-lightbox-title" id="ar-lightbox-title">截图预览</span>
+        <div class="ar-row-gap" id="ar-lightbox-controls"></div>
+        <button type="button" class="ar-btn ar-btn-ghost ar-btn-sm" id="ar-lightbox-close" aria-label="关闭灯箱">关闭</button>
+      </div>
+      <div class="ar-lightbox-stage" id="ar-lightbox-stage"></div>
     </div>
 
     <div class="ar-doc-backdrop" id="ar-doc-backdrop" aria-hidden="true"></div>
@@ -114,7 +156,7 @@
           <h2 id="ar-doc-title" tabindex="-1">详情阅读</h2>
           <p id="ar-doc-subtitle" class="ar-muted" hidden></p>
         </div>
-        <button type="button" class="ar-btn ar-btn-ghost" id="ar-doc-close" aria-label="关闭阅读抽屉">关闭</button>
+        <button type="button" class="ar-icon-btn" id="ar-doc-close" aria-label="关闭阅读抽屉"></button>
       </div>
       <div class="ar-doc-metabar">
         <span class="ar-mono ar-doc-path" id="ar-doc-path"></span>
