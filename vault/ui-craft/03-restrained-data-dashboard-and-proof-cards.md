@@ -9,7 +9,7 @@ when_not_to_use: 非数据/评测展示型纯表单或营销落地页
 tags: [dashboard, proof-card, before-after, metrics, ux, honesty]
 code_anchors: [frontend/src/r3-console.ts, DESIGN.md]
 last_verified_commit: e332ce1
-provenance: DESIGN.md + media-autoresearch 九宫格验片与工作台实践
+provenance: DESIGN.md + Auto Research 工作台证据卡实践
 references: [https://www.edwardtufte.com/tufte/books_vdqi, https://playwright.dev/docs/screenshots, https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents]
 verified_runs: 1
 updated: 2026-12-13
@@ -29,7 +29,7 @@ updated: 2026-12-13
 1. **三句人话摘要**：解决了什么痛点、改了哪个体验、明确没碰什么；
 2. **四盏状态灯（带中文标签）**：`L1 物理与边界 ✓` · `L2 回归全绿 42/42 ✓` · `L3 体验场景 ✓` · `回滚点 abc1234`；
 3. **改造前后实拍对比区**：
-   - 前端页面：并排展示 **改造前 vs 改造后关键帧截图 / 九宫格拼图**（标注分辨率 1440×900 与 390×844）；
+   - 前端页面（仅 UI 改动）：并排展示 **改造前 vs 改造后关键状态截图**（标注分辨率 1440×900 与 390×844）；
    - 后端/CLI：并排展示真实输入与改造前后黑盒输出 diff；
 4. **双视角折叠开关**：默认折叠代码 diff、工具调用流与底层日志，技术人一键展开详查。
 

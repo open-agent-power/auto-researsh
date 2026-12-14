@@ -730,12 +730,13 @@ func runServe(args []string) int {
 	runsDir := fsFlags.String("runs-dir", "runs", "path to runs artifact directory")
 	kbDir := fsFlags.String("kb", filepath.Join("kb", "oks"), "path to OKS knowledge base root")
 	webDir := fsFlags.String("web-dir", filepath.Join("src", "autoresearch", "web"), "path to packaged web assets directory")
+	enableDispatch := fsFlags.Bool("enable-dispatch", false, "enable POST /api/v1/dispatch write queue endpoint (read-only by default)")
 	if err := fsFlags.Parse(args); err != nil {
 		return 2
 	}
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           api.NewHandler(api.Config{RunsDir: *runsDir, KBDir: *kbDir, WebDir: *webDir}),
+		Handler:           api.NewHandler(api.Config{RunsDir: *runsDir, KBDir: *kbDir, WebDir: *webDir, AllowDispatch: *enableDispatch}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	fmt.Fprintf(os.Stderr, "ar serve listening on http://%s (runs=%s kb=%s web=%s)\n", *addr, *runsDir, *kbDir, *webDir)

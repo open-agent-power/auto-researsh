@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -718,5 +719,125 @@ func TestAPIDispatchArtifactsAllowlistAndSecurity(t *testing.T) {
 	resp.Body.Close()
 	if len(dispList.Dispatches) != 1 || len(dispList.Dispatches[0].AvailableArtifacts) != 3 {
 		t.Fatalf("expected 3 available artifacts (changes.patch, visual_proof.png, plan.json), got %+v", dispList)
+	}
+}
+
+func TestDispatchPostOptInIdempotencyValidationAndAGUIEvents(t *testing.T) {
+	tmp := t.TempDir()
+	runsDir := filepath.Join(tmp, "runs")
+	kbDir := filepath.Join(tmp, "kb")
+
+	// 1. Safe default: AllowDispatch=false returns 403 Forbidden.
+	readOnlySrv := httptest.NewServer(NewHandler(Config{RunsDir: runsDir, KBDir: kbDir, RepoRoot: tmp}))
+	defer readOnlySrv.Close()
+	client := readOnlySrv.Client()
+	resp, err := client.Post(readOnlySrv.URL+"/api/v1/dispatch", "application/json", strings.NewReader(`{"request_id":"q-1","title":"Add auth test"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 when AllowDispatch=false, got %d", resp.StatusCode)
+	}
+
+	// 2. Opt-in enabled: POST /api/v1/dispatch queues work item, supports idempotent replay, rejects conflicts & path traversal.
+	srv := httptest.NewServer(NewHandler(Config{RunsDir: runsDir, KBDir: kbDir, RepoRoot: tmp, AllowDispatch: true}))
+	defer srv.Close()
+	client = srv.Client()
+
+	badResp, err := client.Post(srv.URL+"/api/v1/dispatch", "application/json", strings.NewReader(`{"request_id":"q-bad","title":"Bad path","target_paths":["../etc/passwd"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	badResp.Body.Close()
+	if badResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unsafe target_path, got %d", badResp.StatusCode)
+	}
+
+	reqBody := `{"request_id":"q-100","task_id":"SWE-42","title":"Harden store PRAGMAs","stack":"go","target_paths":["internal/store/sqlite.go"]}`
+	resp, err = client.Post(srv.URL+"/api/v1/dispatch", "application/json", strings.NewReader(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct {
+		OK               bool                `json:"ok"`
+		IdempotentReplay bool                `json:"idempotent_replay"`
+		Record           DispatchQueueRecord `json:"record"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted || !created.OK || created.IdempotentReplay || created.Record.AGUIType != "RUN_STARTED" {
+		t.Fatalf("unexpected 202 dispatch response (%d): %+v", resp.StatusCode, created)
+	}
+
+	// Identical replay -> 200 idempotent_replay=true.
+	repResp, err := client.Post(srv.URL+"/api/v1/dispatch", "application/json", strings.NewReader(reqBody))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replayed struct {
+		OK               bool                `json:"ok"`
+		IdempotentReplay bool                `json:"idempotent_replay"`
+		Record           DispatchQueueRecord `json:"record"`
+	}
+	_ = json.NewDecoder(repResp.Body).Decode(&replayed)
+	repResp.Body.Close()
+	if repResp.StatusCode != http.StatusOK || !replayed.IdempotentReplay || replayed.Record.RunID != created.Record.RunID {
+		t.Fatalf("expected idempotent 200 replay, got %d %+v", repResp.StatusCode, replayed)
+	}
+
+	// Conflicting title with same request_id -> 409.
+	confResp, err := client.Post(srv.URL+"/api/v1/dispatch", "application/json", strings.NewReader(`{"request_id":"q-100","task_id":"SWE-42","title":"Different task","stack":"go"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	confResp.Body.Close()
+	if confResp.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict on mismatched replay, got %d", confResp.StatusCode)
+	}
+
+	// Verify AG-UI event mapping & SSE enrichment.
+	if got := MapAGUIEventType(json.RawMessage(`{"stage":"EXECUTING"}`)); got != "STEP_STARTED" {
+		t.Fatalf("expected STEP_STARTED, got %s", got)
+	}
+	if got := MapAGUIEventType(json.RawMessage(`{"type":"tool_call"}`)); got != "TOOL_CALL_START" {
+		t.Fatalf("expected TOOL_CALL_START, got %s", got)
+	}
+	if got := MapAGUIEventType(json.RawMessage(`{"stage":"TRIPPED"}`)); got != "RUN_ERROR" {
+		t.Fatalf("expected RUN_ERROR, got %s", got)
+	}
+
+	runDir := filepath.Join(runsDir, "run-sse-agui")
+	if err := os.MkdirAll(runDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "task_input.json"), []byte(`{"run_id":"run-sse-agui","task_id":"T1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(runDir, "trace.jsonl"), []byte("{\"stage\":\"INTAKE\"}\n{\"stage\":\"EXECUTING\"}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sseResp, err := client.Get(srv.URL + "/api/v1/runs/run-sse-agui/events?stream=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawSSE, _ := io.ReadAll(sseResp.Body)
+	sseResp.Body.Close()
+	sseText := string(rawSSE)
+	if !strings.Contains(sseText, `"ag_ui_type":"RUN_STARTED"`) || !strings.Contains(sseText, `"ag_ui_type":"STEP_STARTED"`) || !strings.Contains(sseText, `"ag_ui_type":"RUN_FINISHED"`) {
+		t.Fatalf("expected enriched ag_ui_type events in SSE output, got:\n%s", sseText)
+	}
+
+	// Verify newly queued dispatch run also streams initial AG-UI event cleanly.
+	qSSE, err := client.Get(srv.URL + "/api/v1/runs/" + created.Record.RunID + "/events?stream=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawQSSE, _ := io.ReadAll(qSSE.Body)
+	qSSE.Body.Close()
+	if qSSE.StatusCode != http.StatusOK || !strings.Contains(string(rawQSSE), `"ag_ui_type":"RUN_STARTED"`) {
+		t.Fatalf("expected queued dispatch SSE to emit RUN_STARTED, status=%d body=\n%s", qSSE.StatusCode, string(rawQSSE))
 	}
 }

@@ -50,10 +50,15 @@ func OpenSQLiteStore(dbPath string, limitUSD float64) (*SQLiteStore, error) {
 	// Single writer pool + busy_timeout avoids SQLITE_BUSY under concurrent goroutines.
 	db.SetMaxOpenConns(1)
 
+	// busy_timeout must precede journal_mode=WAL so concurrent openers wait cleanly before switching modes.
 	pragmas := []string{
+		"PRAGMA busy_timeout = 10000;",
 		"PRAGMA journal_mode = WAL;",
+		"PRAGMA journal_size_limit = 200000000;",
 		"PRAGMA synchronous = FULL;",
-		"PRAGMA busy_timeout = 5000;",
+		"PRAGMA foreign_keys = ON;",
+		"PRAGMA temp_store = MEMORY;",
+		"PRAGMA cache_size = -32000;",
 	}
 	for _, p := range pragmas {
 		if _, err := db.Exec(p); err != nil {
@@ -133,6 +138,17 @@ func (s *SQLiteStore) JournalMode() (string, error) {
 		return "", err
 	}
 	return strings.ToLower(strings.TrimSpace(mode)), nil
+}
+
+// ForeignKeysEnabled reports whether SQLite PRAGMA foreign_keys enforcement is active.
+func (s *SQLiteStore) ForeignKeysEnabled() (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var enabled int
+	if err := s.db.QueryRow(`PRAGMA foreign_keys;`).Scan(&enabled); err != nil {
+		return false, err
+	}
+	return enabled == 1, nil
 }
 
 func (s *SQLiteStore) AppendEvent(runID, eventType string, payload map[string]any) (Event, error) {

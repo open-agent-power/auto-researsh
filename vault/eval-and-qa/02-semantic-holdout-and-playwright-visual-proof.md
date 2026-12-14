@@ -9,7 +9,7 @@ when_not_to_use: 无外部交互或无用户界面的纯内部算法库（仅跑
 tags: [holdout, playwright, visual-proof, e2e, satisfaction, ux-eval]
 code_anchors: [DESIGN.md, docker/node-playwright.Dockerfile]
 last_verified_commit: e332ce1
-provenance: StrongDM Holdout Scenarios & Satisfaction + Playwright CI Visual Proof-of-Work + media-autoresearch 九宫格验片
+provenance: StrongDM Holdout Scenarios & Satisfaction + Playwright CI Visual Proof-of-Work
 references: [https://playwright.dev/docs/locators, https://playwright.dev/docs/screenshots, https://factory.strongdm.ai/]
 verified_runs: 1
 updated: 2026-12-13
@@ -30,7 +30,7 @@ updated: 2026-12-13
 - 对任何面向用户的 Web 改动，CI/验证脚本自动在 `1440×900`（桌面）与 `390×844`（手机）双视口走完主流程，捕获：
   1. 空态、加载态、正常态、报错态关键节点截图；
   2. 控制台 `console.error` / 未捕获异常计数（必须为 `0`）与水平溢出检测（`scrollWidth <= clientWidth`）；
-  3. 合成**改造前 vs 改造后对比图 / 九宫格拼图**直接呈现给人类终审，让用户 60 秒凭肉眼看清 UI 审美与真实体验。
+  3. 仅在涉及前端/UI 变更时合成**改造前 vs 改造后关键页面视觉对比图**呈现给人类终审，让用户 60 秒凭肉眼看清 UI 审美与真实体验；纯后端变动不截图，只交付确定性测试与指标结果。
 
 ## 验收检查
 - 零 `console.error`、双断点零溢出、前后对比截图清晰可读且核心主路径端到端通过。

@@ -21,6 +21,10 @@ func TestSQLiteStoreConservativeBudgetAndDurableReopen(t *testing.T) {
 	if err != nil || mode != "wal" {
 		t.Fatalf("expected WAL journal_mode, got %q (err=%v)", mode, err)
 	}
+	fkEnabled, err := st.ForeignKeysEnabled()
+	if err != nil || !fkEnabled {
+		t.Fatalf("expected foreign_keys pragma ON, got %v (err=%v)", fkEnabled, err)
+	}
 
 	// Reserve req-1 ($0.40), block duplicate replay, settle at $0.15.
 	if _, err := st.ReserveBudget("run-1", "req-1", 0.40); err != nil {

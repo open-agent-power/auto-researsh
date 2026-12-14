@@ -37,7 +37,7 @@ VALID_ASSET_TYPES = {
     "eval-and-qa",
     "anti-pattern",
 }
-VALID_STATUSES = {"raw", "candidate", "verified", "deprecated"}
+VALID_STATUSES = {"raw", "candidate", "verified", "stale", "deprecated"}
 REQUIRED_FIELDS = (
     "id",
     "title",
@@ -543,7 +543,7 @@ def recall_cards(
 
         age_days = compute_age_days(card.updated, reference_date=reference_date)
         stale_ttl = bool(ttl_days > 0 and age_days is not None and age_days > ttl_days)
-        if stale_ttl and not include_stale:
+        if (card.status == "stale" or stale_ttl) and not include_stale:
             continue
 
         title_tokens = tokenize(card.title)
@@ -1174,7 +1174,7 @@ def compute_health(
     reference_date: dt.date | None = None,
 ) -> tuple[str, int | None]:
     age_days = compute_age_days(updated, reference_date=reference_date)
-    if missing_anchors > 0 or (age_days is not None and ttl_days > 0 and age_days > ttl_days):
+    if status == "stale" or missing_anchors > 0 or (age_days is not None and ttl_days > 0 and age_days > ttl_days):
         return "red", age_days
     if drift_commits > 0 or status == "raw" or (age_days is not None and ttl_days > 0 and age_days > int(ttl_days * 0.75)):
         return "yellow", age_days
@@ -1491,6 +1491,151 @@ def capture_human_fixup(
     }
 
 
+def _load_blamed_asset_counts(runs_path: Path) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for fname in ("decisions.jsonl", "asset-telemetry.jsonl"):
+        fpath = runs_path / fname
+        if not fpath.exists():
+            continue
+        for line in fpath.read_text(encoding="utf-8", errors="replace").splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            try:
+                rec = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            blamed = rec.get("blamed_asset_ids")
+            if isinstance(blamed, list):
+                for aid in blamed:
+                    aid_s = str(aid).strip()
+                    if aid_s:
+                        counts[aid_s] = counts.get(aid_s, 0) + 1
+    return counts
+
+
+def _demote_card_frontmatter_to_stale(card_path: Path) -> bool:
+    text = card_path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    if len(lines) < 3 or lines[0].strip() != "---":
+        return False
+    end_idx = -1
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            end_idx = i
+            break
+    if end_idx == -1:
+        return False
+    changed = False
+    for i in range(1, end_idx):
+        if re.match(r"^\s*status\s*:\s*verified\s*$", lines[i]):
+            lines[i] = re.sub(r"verified\s*$", "stale", lines[i])
+            changed = True
+            break
+    if not changed:
+        return False
+    trailing = "\n" if text.endswith("\n") else ""
+    card_path.write_text("\n".join(lines) + trailing, encoding="utf-8")
+    return True
+
+
+def refresh_vault(
+    repo_root: Path,
+    *,
+    vault_rel: str = "vault",
+    runs_rel: str = "runs",
+    ttl_days: int = DEFAULT_TTL_DAYS,
+    apply_stale: bool = False,
+    reference_date: dt.date | None = None,
+) -> dict[str, Any]:
+    """Selective Compound-Engineering-style refresh check across vault cards."""
+    cards = load_vault(repo_root, vault_rel)
+    runs_path = Path(runs_rel)
+    if not runs_path.is_absolute():
+        runs_path = (repo_root / runs_path).resolve()
+
+    telemetry_path = runs_path / "asset-telemetry.jsonl"
+    hit_counts, telemetry_present = load_telemetry_hit_counts(repo_root, str(telemetry_path))
+    blamed_counts = _load_blamed_asset_counts(runs_path)
+
+    keep: list[dict[str, Any]] = []
+    needs_review: list[dict[str, Any]] = []
+    demote_stale: list[dict[str, Any]] = []
+    missing_anchor: list[dict[str, Any]] = []
+    demoted_ids: list[str] = []
+
+    for card in cards:
+        missing = [a for a in card.code_anchors if not (repo_root / a).exists()]
+        drift_commits = 0
+        if card.last_verified_commit:
+            for anchor in card.code_anchors:
+                changed = git_anchor_changed_count(repo_root, card.last_verified_commit, anchor)
+                if changed is not None and changed > 0:
+                    drift_commits += changed
+        age_days = compute_age_days(card.updated, reference_date=reference_date)
+        ttl_expired = bool(ttl_days > 0 and age_days is not None and age_days > ttl_days)
+        blamed = blamed_counts.get(card.card_id, 0)
+        hits = hit_counts.get(card.card_id, 0)
+        cold = telemetry_present and hits == 0
+
+        reasons: list[str] = []
+        if missing:
+            reasons.append(f"missing_anchors:{','.join(missing)}")
+        if ttl_expired:
+            reasons.append(f"ttl_expired:{age_days}d>{ttl_days}d")
+        if blamed >= 1:
+            reasons.append(f"human_blamed:{blamed}")
+        if drift_commits > 0:
+            reasons.append(f"git_drift:{drift_commits}")
+        if cold:
+            reasons.append("cold_zero_hits")
+
+        item = {
+            "id": card.card_id,
+            "path": card.rel_path,
+            "status": card.status,
+            "age_days": age_days,
+            "drift_commits": drift_commits,
+            "missing_anchors": missing,
+            "blamed_count": blamed,
+            "hit_count": hits,
+            "reasons": reasons,
+        }
+
+        if missing:
+            missing_anchor.append(item)
+        if (missing or ttl_expired or blamed >= 1) and card.status != "deprecated":
+            if apply_stale and card.status == "verified":
+                if _demote_card_frontmatter_to_stale(repo_root / card.rel_path):
+                    item["status"] = "stale"
+                    item["applied_stale"] = True
+                    demoted_ids.append(card.card_id)
+            demote_stale.append(item)
+        elif drift_commits > 0 or cold or card.status in {"raw", "stale"}:
+            needs_review.append(item)
+        else:
+            keep.append(item)
+
+    return {
+        "ok": True,
+        "apply_stale": apply_stale,
+        "ttl_days": ttl_days,
+        "telemetry_present": telemetry_present,
+        "total_cards": len(cards),
+        "counts": {
+            "keep": len(keep),
+            "needs_review": len(needs_review),
+            "demote_stale": len(demote_stale),
+            "missing_anchor": len(missing_anchor),
+        },
+        "keep": keep,
+        "needs_review": needs_review,
+        "demote_stale": demote_stale,
+        "missing_anchor": missing_anchor,
+        "demoted_ids": demoted_ids,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Manage and query the SWE Craft Asset Library (`vault/` & `assets/`).")
     parser.add_argument("--root", default=str(REPO_ROOT), help="Repository root directory")
@@ -1551,6 +1696,12 @@ def main(argv: list[str] | None = None) -> int:
     p_sync = sub.add_parser("sync-oks", help="Bridge verified anti-pattern cards into kb/oks/drafts/ (Mode-B safe)")
     p_sync.add_argument("--kb", default="kb/oks")
     p_sync.add_argument("--check", action="store_true", help="Exit 1 if drafts are out of sync without writing")
+
+    p_refresh = sub.add_parser("refresh", help="Selective Compound-Engineering-style refresh & stale/blamed card check")
+    p_refresh.add_argument("--ttl-days", type=int, default=DEFAULT_TTL_DAYS)
+    p_refresh.add_argument("--runs-dir", default="runs")
+    p_refresh.add_argument("--apply-stale", action="store_true", help="Demote verified cards with missing anchors, expired TTL, or human blame to status: stale")
+    p_refresh.add_argument("--json", action="store_true")
 
     args = parser.parse_args(argv)
     root = Path(args.root).resolve()
@@ -1701,6 +1852,27 @@ def main(argv: list[str] | None = None) -> int:
                 f"OK: captured Human Fixup Diff `{res['candidate_id']}` ({res['changed_lines']} line(s), "
                 f"{len(res['modified_files'])} file(s)) -> {res['draft_path']} & {res['evolution_path']}"
             )
+        return 0
+
+    if args.command == "refresh":
+        report = refresh_vault(
+            root,
+            vault_rel=args.vault,
+            runs_rel=args.runs_dir,
+            ttl_days=args.ttl_days,
+            apply_stale=args.apply_stale,
+        )
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            c = report["counts"]
+            print(
+                f"REFRESH ({report['total_cards']} cards): keep={c['keep']}, "
+                f"needs_review={c['needs_review']}, demote_stale={c['demote_stale']}, "
+                f"missing_anchor={c['missing_anchor']}"
+            )
+            if report["demoted_ids"]:
+                print("Demoted to stale:", ", ".join(report["demoted_ids"]))
         return 0
 
     if args.command == "sync-oks":

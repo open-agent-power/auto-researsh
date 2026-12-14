@@ -24,5 +24,5 @@ stateDiagram-v2
 ```
 
 ## Tradeoffs & Non-Goals
-- **Embedded SQLite WAL + JSON Proof Bundles**: Eliminates external broker ops for single-node Producer-Mode while remaining schema-compatible with PostgreSQL promotion.
+- **Embedded SQLite WAL + JSON Proof Bundles** (PocketBase PRAGMA hardening): Sets `busy_timeout(10000)` before `WAL`, `journal_size_limit(200MB)`, `foreign_keys(ON)`, `temp_store(MEMORY)`, and `cache_size(-32MB)` on `internal/store/sqlite.go`, keeping single-node Producer-Mode lock-free while preserving Postgres portability.
 - **Non-Goal**: Credential issuance belongs to `01-iam-workspace`; monetary reservation accounting belongs to `02-billing-quota-ledger`.

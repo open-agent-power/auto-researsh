@@ -14,7 +14,7 @@
    - **`ui-craft/`（4–5 张）**：视觉层次与排版留白、去 AI 紫青味（anti-slop）、五态完整性（加载/空态/正常/报错/局部失败）、高质感数据看板与表单体验；
    - **`backend-arch/`（4 张）**：分层边界与依赖倒置、SQLite WAL/事务与幂等账本、显式错误分类与超时重试熔断、并发 `-race` 与密钥隔离；
    - **`fullstack-recipes/`（3 张）**：REST/SSE 契约演进、异步长任务断点恢复、外部模型/工具薄适配与精简 Docker；
-   - **`eval-and-qa/`（3 张）**：外部行为 TDD、Playwright 语义级主流程 E2E + 九宫格截帧对比、A/B 真实指标对照方法；
+   - **`eval-and-qa/`（3 张）**：外部行为 TDD、Playwright 语义级主流程 E2E + Before/After 视觉对比、A/B 真实指标对照方法；
    - **`anti-patterns/`（4–5 张 · `1.8x` 优先召回）**：假数据演戏 UI、删改回归断言、过度抽象套壳、全局可变状态、硬编码路径/状态撕裂。
 2. **每张卡的硬标准**：必须带**具体适用栈（`applies_to`）、明确不适用条件（`when_not_to_use`）、正反代码/样式样例、客观验收项与 `code_anchors`**；同步挂接 `sync_oks` 与死链检腐校验。
 

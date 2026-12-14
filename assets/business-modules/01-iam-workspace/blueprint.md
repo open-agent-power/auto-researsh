@@ -24,6 +24,6 @@ sequenceDiagram
 ```
 
 ## Tradeoffs & Non-Goals
-- **Modular Monolith over External IdP Proxy**: Keeps membership and API-key checks local in SQLite/Postgres with sub-millisecond latency; OIDC federation plugs in via `iam_users.external_subject` without coupling core authz.
+- **Modular Monolith over External IdP Proxy** (PocketBase `core/db_connect.go` pattern): Keeps membership and API-key checks local in SQLite (`busy_timeout` before `WAL`, `foreign_keys=ON`, `temp_store=MEMORY`, dual read/write connection pools) with sub-millisecond latency; OIDC plugs in via `external_subject`.
 - **No Attribute-Based Policy DSL**: Fixed hierarchical workspace roles (`owner`, `admin`, `member`, `viewer`) plus explicit API key scopes avoid opaque permission graphs.
 - **Non-Goal**: Billing seat enforcement belongs to `02-billing-quota-ledger`, communicated via domain events.

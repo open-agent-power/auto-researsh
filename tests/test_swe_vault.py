@@ -427,6 +427,87 @@ Legacy timeout card that should be hidden by TTL gate unless include_stale is se
             self.assertEqual(evo["run_id"], "swe-run-999")
             self.assertEqual(evo["human_fixup_lines"], res["changed_lines"])
 
+    def test_refresh_flags_and_demotes_blamed_expired_and_missing_anchor_cards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir(parents=True)
+            (root / "src" / "keep.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "runs").mkdir(parents=True)
+            (root / "vault" / "backend-arch").mkdir(parents=True)
+
+            def write_card(name: str, cid: str, updated: str, anchor: str) -> Path:
+                p = root / "vault" / "backend-arch" / f"{name}.md"
+                p.write_text(
+                    "\n".join(
+                        [
+                            "---",
+                            f"id: {cid}",
+                            f"title: Card {cid}",
+                            "asset_type: backend-arch",
+                            "vertical: swe-backend",
+                            "status: verified",
+                            "applies_to: [python]",
+                            "when_not_to_use: never",
+                            "tags: [python]",
+                            f"code_anchors: [{anchor}]",
+                            "provenance: unit test",
+                            "references: [https://docs.python.org/3/]",
+                            f"updated: {updated}",
+                            "---",
+                            f"# Card {cid}",
+                            "Guidance body with python sqlite details.",
+                            "",
+                        ]
+                    ),
+                    encoding="utf-8",
+                )
+                return p
+
+            clean_p = write_card("01-clean", "card-clean", "2026-12-10", "src/keep.py")
+            blamed_p = write_card("02-blamed", "card-blamed", "2026-12-10", "src/keep.py")
+            expired_p = write_card("03-expired", "card-expired", "2025-01-01", "src/keep.py")
+            missing_p = write_card("04-missing", "card-missing", "2026-12-10", "src/gone.py")
+
+            (root / "runs" / "decisions.jsonl").write_text(
+                json.dumps({"run_id": "r1", "decision": "reject", "blamed_asset_ids": ["card-blamed"]}) + "\n",
+                encoding="utf-8",
+            )
+            (root / "runs" / "asset-telemetry.jsonl").write_text(
+                json.dumps({"hit_ids": ["card-clean"]}) + "\n",
+                encoding="utf-8",
+            )
+
+            dry = swe_vault.refresh_vault(
+                root,
+                ttl_days=180,
+                apply_stale=False,
+                reference_date=dt.date(2026, 12, 14),
+            )
+            self.assertEqual(dry["counts"]["keep"], 1)
+            self.assertEqual(dry["counts"]["demote_stale"], 3)
+            self.assertEqual(dry["counts"]["missing_anchor"], 1)
+            self.assertEqual(dry["demoted_ids"], [])
+
+            applied = swe_vault.refresh_vault(
+                root,
+                ttl_days=180,
+                apply_stale=True,
+                reference_date=dt.date(2026, 12, 14),
+            )
+            self.assertEqual(sorted(applied["demoted_ids"]), ["card-blamed", "card-expired", "card-missing"])
+            self.assertIn("status: verified", clean_p.read_text(encoding="utf-8"))
+            self.assertIn("status: stale", blamed_p.read_text(encoding="utf-8"))
+            self.assertIn("status: stale", expired_p.read_text(encoding="utf-8"))
+            self.assertIn("status: stale", missing_p.read_text(encoding="utf-8"))
+
+            hits = swe_vault.recall_cards(
+                root,
+                query="python sqlite",
+                stack="python",
+                reference_date=dt.date(2026, 12, 14),
+            )
+            self.assertEqual([h["id"] for h in hits], ["card-clean"])
+
 
 if __name__ == "__main__":
     unittest.main()

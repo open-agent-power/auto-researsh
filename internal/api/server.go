@@ -28,10 +28,11 @@ import (
 
 // Config configures local artifact roots served by the R3 HTTP/SSE console backend.
 type Config struct {
-	RunsDir  string
-	KBDir    string
-	WebDir   string
-	RepoRoot string
+	RunsDir       string
+	KBDir         string
+	WebDir        string
+	RepoRoot      string
+	AllowDispatch bool
 }
 
 // RunSummary aggregates execution, blind-judge, and R1 intent-alignment signals for one run bundle.
@@ -88,6 +89,7 @@ func NewHandler(cfg Config) http.Handler {
 type server struct {
 	cfg        Config
 	decisionMu sync.Mutex
+	dispatchMu sync.Mutex
 }
 
 func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -159,6 +161,13 @@ func (s *server) handleRunEvents(w http.ResponseWriter, r *http.Request, runID s
 	}
 	runDir, ok := dirByID[runID]
 	if !ok {
+		dispatchDir := filepath.Join(s.cfg.RunsDir, "dispatch", runID)
+		if info, statErr := os.Stat(filepath.Join(dispatchDir, "trace.jsonl")); statErr == nil && info.Mode().IsRegular() {
+			runDir = dispatchDir
+			ok = true
+		}
+	}
+	if !ok {
 		writeErr(w, http.StatusNotFound, "run_id not found: "+runID)
 		return
 	}
@@ -177,12 +186,12 @@ func (s *server) handleRunEvents(w http.ResponseWriter, r *http.Request, runID s
 		w.WriteHeader(http.StatusOK)
 		flusher, hasFlush := w.(http.Flusher)
 		for _, rawLine := range events {
-			fmt.Fprintf(w, "event: trace\ndata: %s\n\n", string(rawLine))
+			fmt.Fprintf(w, "event: trace\ndata: %s\n\n", enrichAGUIEventLine(rawLine))
 			if hasFlush {
 				flusher.Flush()
 			}
 		}
-		fmt.Fprintf(w, "event: done\ndata: {\"run_id\":%q,\"count\":%d}\n\n", runID, len(events))
+		fmt.Fprintf(w, "event: done\ndata: {\"run_id\":%q,\"count\":%d,\"ag_ui_type\":\"RUN_FINISHED\"}\n\n", runID, len(events))
 		if hasFlush {
 			flusher.Flush()
 		}
@@ -626,10 +635,17 @@ func listAvailableDispatchArtifacts(dir string) []string {
 }
 
 func (s *server) handleDispatch(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+	switch r.Method {
+	case http.MethodGet:
+		s.handleGetDispatch(w)
+	case http.MethodPost:
+		s.handleCreateDispatch(w, r)
+	default:
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
 	}
+}
+
+func (s *server) handleGetDispatch(w http.ResponseWriter) {
 	dispatchRoot := filepath.Join(s.cfg.RunsDir, "dispatch")
 	entries, err := os.ReadDir(dispatchRoot)
 	if errors.Is(err, os.ErrNotExist) {
@@ -676,6 +692,254 @@ func (s *server) handleDispatch(w http.ResponseWriter, r *http.Request) {
 		"total":      len(records),
 		"dispatches": records,
 	})
+}
+
+// DispatchQueueRecord represents one durable queued work item created via opt-in POST /api/v1/dispatch.
+type DispatchQueueRecord struct {
+	RequestID   string                 `json:"request_id"`
+	RunID       string                 `json:"run_id"`
+	TaskID      string                 `json:"task_id"`
+	Title       string                 `json:"title"`
+	Stack       string                 `json:"stack"`
+	Source      string                 `json:"source"`
+	Status      string                 `json:"status"`
+	AGUIType    string                 `json:"ag_ui_type"`
+	TargetPaths []string               `json:"target_paths,omitempty"`
+	Triage      sweflow.TriageDecision `json:"triage"`
+	QueuedAt    string                 `json:"queued_at"`
+}
+
+// MapAGUIEventType maps internal trace/stage records to AG-UI lifecycle event names.
+func MapAGUIEventType(raw json.RawMessage) string {
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return "CUSTOM"
+	}
+	for _, key := range []string{"ag_ui_type", "stage", "event_type", "type", "status"} {
+		val, _ := obj[key].(string)
+		norm := strings.ToUpper(strings.TrimSpace(val))
+		switch norm {
+		case "RUN_STARTED", "INTAKE", "DISPATCH_QUEUED", "QUEUED":
+			return "RUN_STARTED"
+		case "STEP_STARTED", "PREFLIGHT", "EXECUTING", "VERIFYING", "SELF_HEAL":
+			return "STEP_STARTED"
+		case "TOOL_CALL_START", "TOOL_CALL", "TOOL_EXEC", "ACI":
+			return "TOOL_CALL_START"
+		case "TOOL_CALL_RESULT", "TOOL_RESULT":
+			return "TOOL_CALL_RESULT"
+		case "STATE_DELTA":
+			return "STATE_DELTA"
+		case "RUN_FINISHED", "DELIVERED", "COMPLETED", "DONE":
+			return "RUN_FINISHED"
+		case "RUN_ERROR", "TRIPPED", "ERROR", "FAILED":
+			return "RUN_ERROR"
+		}
+	}
+	return "CUSTOM"
+}
+
+func enrichAGUIEventLine(raw json.RawMessage) string {
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) == nil && obj != nil {
+		if _, exists := obj["ag_ui_type"]; !exists {
+			obj["ag_ui_type"] = MapAGUIEventType(raw)
+			if encoded, err := json.Marshal(obj); err == nil {
+				return string(encoded)
+			}
+		}
+	}
+	return string(raw)
+}
+
+func (s *server) handleCreateDispatch(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.AllowDispatch {
+		writeErr(w, http.StatusForbidden, "dispatch write endpoint is disabled; start ar serve with --enable-dispatch to allow")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	defer r.Body.Close()
+
+	var req struct {
+		RequestID     string   `json:"request_id"`
+		RunID         string   `json:"run_id"`
+		TaskID        string   `json:"task_id"`
+		Title         string   `json:"title"`
+		Prompt        string   `json:"prompt"`
+		Stack         string   `json:"stack"`
+		TargetPaths   []string `json:"target_paths"`
+		OwnedPaths    []string `json:"owned_paths"`
+		Source        string   `json:"source"`
+		RequestedTier string   `json:"requested_tier"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request body exceeds 1MB limit")
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "invalid JSON payload")
+		return
+	}
+
+	reqID := strings.TrimSpace(req.RequestID)
+	if reqID == "" {
+		writeErr(w, http.StatusBadRequest, "request_id is required")
+		return
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		writeErr(w, http.StatusBadRequest, "title is required")
+		return
+	}
+	taskID := strings.TrimSpace(req.TaskID)
+	if taskID == "" {
+		taskID = "SWE-QUEUE"
+	}
+	stack := strings.TrimSpace(req.Stack)
+	if stack == "" {
+		stack = "go"
+	}
+	source := strings.TrimSpace(req.Source)
+	if source == "" {
+		source = "human"
+	}
+
+	triage := sweflow.Triage(sweflow.WorkItem{
+		ID:            taskID,
+		Title:         title,
+		Source:        source,
+		TrustedAuthor: true,
+		Prompt:        strings.TrimSpace(req.Prompt),
+		Stack:         stack,
+		TargetPaths:   req.TargetPaths,
+		OwnedPaths:    req.OwnedPaths,
+		RequestedTier: sweflow.RiskTier(strings.ToUpper(strings.TrimSpace(req.RequestedTier))),
+	})
+	if triage.Blocked {
+		writeErr(w, http.StatusBadRequest, triage.BlockReason)
+		return
+	}
+
+	customRunID := strings.TrimSpace(req.RunID)
+	if customRunID != "" && !isSafeID(customRunID) {
+		writeErr(w, http.StatusBadRequest, "unsafe run_id")
+		return
+	}
+
+	s.dispatchMu.Lock()
+	defer s.dispatchMu.Unlock()
+
+	queuePath := filepath.Join(s.cfg.RunsDir, "dispatch_queue.jsonl")
+	existing, err := readDispatchQueueRecords(queuePath)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, rec := range existing {
+		if rec.RequestID == reqID {
+			if rec.TaskID == taskID && rec.Title == title && rec.Stack == stack {
+				writeJSON(w, http.StatusOK, map[string]any{
+					"ok":                true,
+					"idempotent_replay": true,
+					"record":            rec,
+				})
+				return
+			}
+			writeErr(w, http.StatusConflict, fmt.Sprintf("request_id %q already queued for task_id=%s", reqID, rec.TaskID))
+			return
+		}
+	}
+
+	runID := customRunID
+	if runID == "" {
+		runID = fmt.Sprintf("swe-q-%d-%03d", time.Now().UTC().UnixNano(), len(existing)+1)
+	}
+	nowTS := time.Now().UTC().Format(time.RFC3339)
+	rec := DispatchQueueRecord{
+		RequestID:   reqID,
+		RunID:       runID,
+		TaskID:      taskID,
+		Title:       title,
+		Stack:       stack,
+		Source:      source,
+		Status:      "queued",
+		AGUIType:    "RUN_STARTED",
+		TargetPaths: triage.NormalizedOwnedPaths,
+		Triage:      triage,
+		QueuedAt:    nowTS,
+	}
+
+	dispatchDir := filepath.Join(s.cfg.RunsDir, "dispatch", runID)
+	if err := os.MkdirAll(dispatchDir, 0o755); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	plan := sweflow.DispatchPlan{
+		RunID:        runID,
+		TaskID:       taskID,
+		Title:        title,
+		Source:       source,
+		Tier:         triage.Tier,
+		FastLane:     triage.FastLane,
+		CurrentStage: sweflow.StateIntake,
+		OwnedPaths:   triage.NormalizedOwnedPaths,
+		Tickets: []sweflow.TicketNode{
+			{
+				ID:         taskID + "-T1",
+				Title:      title,
+				Stage:      sweflow.StateIntake,
+				OwnedPaths: triage.NormalizedOwnedPaths,
+			},
+		},
+		UpdatedAt: nowTS,
+	}
+	planRaw, err := json.MarshalIndent(plan, "", "  ")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dispatchDir, "plan.json"), append(planRaw, '\n'), 0o644); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	initTrace := map[string]any{
+		"type":       "RUN_STARTED",
+		"ag_ui_type": "RUN_STARTED",
+		"run_id":     runID,
+		"task_id":    taskID,
+		"stage":      string(sweflow.StateIntake),
+		"timestamp":  nowTS,
+	}
+	if err := appendJSONLine(filepath.Join(dispatchDir, "trace.jsonl"), initTrace); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := appendJSONLine(queuePath, rec); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":                true,
+		"idempotent_replay": false,
+		"record":            rec,
+	})
+}
+
+func readDispatchQueueRecords(path string) ([]DispatchQueueRecord, error) {
+	rawEvents, err := readTraceEvents(path)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DispatchQueueRecord, 0, len(rawEvents))
+	for _, raw := range rawEvents {
+		var rec DispatchQueueRecord
+		if json.Unmarshal(raw, &rec) == nil && rec.RequestID != "" {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
 }
 
 func (s *server) handleEvolution(w http.ResponseWriter, r *http.Request) {

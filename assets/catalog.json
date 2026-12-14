@@ -1,6 +1,6 @@
 {
   "schema_version": "auto-research.asset-catalog/v0.1",
-  "generated_at": "2026-12-13T16:53:10Z",
+  "generated_at": "2026-12-14T04:48:54Z",
   "telemetry_source": null,
   "summary": {
     "ui_references": 3,
@@ -8,8 +8,8 @@
     "enforcer_rules": 21,
     "vault_cards": 47,
     "health": {
-      "green": 34,
-      "yellow": 19,
+      "green": 19,
+      "yellow": 34,
       "red": 0
     }
   },
@@ -19,14 +19,14 @@
     "enforcer_rules": 21,
     "vault_cards": 47,
     "health": {
-      "green": 34,
-      "yellow": 19,
+      "green": 19,
+      "yellow": 34,
       "red": 0
     }
   },
   "health_summary": {
-    "green": 34,
-    "yellow": 19,
+    "green": 19,
+    "yellow": 34,
     "red": 0
   },
   "ui_references": [
@@ -661,7 +661,7 @@
       "path": "vault/ASSET_SCHEMA.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -717,7 +717,7 @@
       "path": "vault/anti-patterns/04-over-abstraction-global-state-and-hardcoded-env.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -731,9 +731,9 @@
       "path": "vault/anti-patterns/05-n-plus-one-and-unbounded-memory-reads.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -745,9 +745,9 @@
       "path": "vault/anti-patterns/06-context-drift-and-unbounded-prompt-growth.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -759,9 +759,9 @@
       "path": "vault/anti-patterns/07-goroutine-promise-and-resource-leaks.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -773,9 +773,9 @@
       "path": "vault/anti-patterns/08-flaky-time-dependent-and-order-coupled-tests.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 2,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -829,7 +829,7 @@
       "path": "vault/backend-arch/04-security-auth-and-untrusted-input-hardening.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -857,9 +857,9 @@
       "path": "vault/backend-arch/06-auth-jwt-rbac-and-session-hardening.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -871,9 +871,9 @@
       "path": "vault/backend-arch/07-job-queues-backpressure-and-graceful-shutdown.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -899,9 +899,9 @@
       "path": "vault/backend-arch/09-file-upload-streaming-and-content-safety.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -927,9 +927,9 @@
       "path": "vault/backend-arch/11-problem-details-and-structured-error-codes.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -941,7 +941,7 @@
       "path": "vault/eval-and-qa/01-behavior-first-tdd-and-anti-brittle-tests.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -976,7 +976,7 @@
     },
     {
       "id": "eval-04-playwright-visual-diff-and-contact-sheet",
-      "title": "Playwright 视觉像素回归、动态掩码与九宫格验片流水线",
+      "title": "Playwright 视觉像素回归、动态掩码与改前/改后对比流水线",
       "asset_type": "eval-and-qa",
       "vertical": "swe-web",
       "status": "verified",
@@ -997,9 +997,9 @@
       "path": "vault/eval-and-qa/05-api-contract-and-schema-fuzzing.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -1025,7 +1025,7 @@
       "path": "vault/fullstack-recipes/01-additive-contracts-and-sse-streaming.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 2,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1067,7 +1067,7 @@
       "path": "vault/fullstack-recipes/04-observability-structured-logs-and-triage.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1081,7 +1081,7 @@
       "path": "vault/fullstack-recipes/05-ci-release-rollback-and-merge-queue.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1095,7 +1095,7 @@
       "path": "vault/fullstack-recipes/06-github-actions-safe-outputs-and-auto-triage.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1109,9 +1109,9 @@
       "path": "vault/fullstack-recipes/07-worktree-isolation-and-merge-queue-automation.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 2,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -1123,9 +1123,9 @@
       "path": "vault/fullstack-recipes/08-live-knowledge-distillation-pipeline.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -1137,7 +1137,7 @@
       "path": "vault/fullstack-recipes/09-realtime-web-cockpit-control-plane.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 4,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1151,7 +1151,7 @@
       "path": "vault/project-profiles/auto-research-agentarts.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 3,
+      "drift_commits": 5,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1165,9 +1165,9 @@
       "path": "vault/ui-craft/01-visual-hierarchy-and-anti-slop.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -1179,7 +1179,7 @@
       "path": "vault/ui-craft/02-five-state-ui-completeness.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1193,7 +1193,7 @@
       "path": "vault/ui-craft/03-restrained-data-dashboard-and-proof-cards.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1207,9 +1207,9 @@
       "path": "vault/ui-craft/04-responsive-accessibility-and-interaction-feel.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -1221,7 +1221,7 @@
       "path": "vault/ui-craft/05-state-routing-and-render-performance.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1235,7 +1235,7 @@
       "path": "vault/ui-craft/06-react-ts-component-composition.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1249,9 +1249,9 @@
       "path": "vault/ui-craft/07-design-tokens-and-contrast-systems.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {
@@ -1263,7 +1263,7 @@
       "path": "vault/ui-craft/08-forms-validation-and-optimistic-ux.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 2,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1277,7 +1277,7 @@
       "path": "vault/ui-craft/09-high-density-tables-filtering-and-pagination.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 1,
+      "drift_commits": 3,
       "missing_anchors": 0,
       "health": "yellow",
       "hit_count": 0
@@ -1291,9 +1291,9 @@
       "path": "vault/ui-craft/10-motion-discipline-and-micro-interactions.md",
       "updated": "2026-12-13",
       "age_days": 1,
-      "drift_commits": 0,
+      "drift_commits": 1,
       "missing_anchors": 0,
-      "health": "green",
+      "health": "yellow",
       "hit_count": 0
     },
     {

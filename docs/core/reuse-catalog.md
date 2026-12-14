@@ -1,6 +1,6 @@
-# Auto Research 开源复用、前沿标杆与参考清单（v2.1）
+# Auto Research 开源复用、前沿标杆与参考清单（v2.2）
 
-> **文档状态**：`Active Reference Catalog v2.1`（2026-12-13 更新）。贯彻**“外部事实走实时权威源、本地参考源码浅克隆到仓外 `$AR_LIBRARY_DIR`、结论沉淀为轻指针资产卡、绝不把第三方源码塞进本 Git 仓”**原则。
+> **文档状态**：`Active Reference Catalog v2.2`（2026-12-14 更新）。贯彻**“外部事实走实时权威源、本地参考源码浅克隆到仓外 `$AR_LIBRARY_DIR`、结论沉淀为轻指针资产卡与原生重构代码、绝不把第三方源码塞进本 Git 仓”**原则。
 
 ---
 
@@ -12,7 +12,7 @@
 | **实时驾驶舱与交互协议** | **Vibe Kanban** / **Conductor** / **AG-UI Protocol** | 多任务看板分发 + 独立 Worktree 进度监控 + 结构化 SSE 状态流与交互式决策微件 | 升级现有 `internal/api`（SSE）+ `frontend/src/r3-console.ts` 为任务分发拓扑、进度灯与成品验收控台 |
 | **自动运维编排** | **OpenAI Symphony** / **GitHub Agentic Workflows (`gh-aw`)** | `Poll → Dispatch → Resolve → Land` + `WORKFLOW.md` + **Safe Outputs 权限隔离**（只读沙盒推理，受限作业筛查落盘） | L1 低风险运维闭环、白名单权限隔离与 Proof-of-Work 交付契约 |
 | **生产反馈闭环** | **Sentry Seer + Autofix** | 串联分布式 Trace/面包屑做根因定位 → 自动修复 PR + 外部伪造异常投毒筛查 | 线上报错与真实运行异常自动入账，严防不可信输入提示词注入 |
-| **防作弊体验验证** | **StrongDM Software Factory** + **Playwright CLI/MCP** | 仓外不可见 **Holdout Scenarios** + 满意度评测 + CI 自动截全页/关键帧视觉证据 | 仓外语义级 Holdout 防 Reward Hacking + 改造前后九宫格关键帧供人类 1 分钟审美/体验验收 |
+| **防作弊体验验证** | **StrongDM Software Factory** + **Playwright CLI/MCP** | 仓外不可见 **Holdout Scenarios** + 满意度评测 + 仅在前端改动时自动截对比图与 DOM 溢出断言 | 仓外语义级 Holdout 防 Reward Hacking + 仅 UI 变动产出改前/改后对比图，纯后端跑确定性测试/契约门禁 |
 | **Agent 评测工程** | **Anthropic《Demystifying Evals for AI Agents》** + **Promptfoo** / **Inspect AI** / **Braintrust** | Code + Model + Human 三层裁判；Capability vs Regression 双集；`pass@k` vs `pass^k`；Production-to-Eval 回路 | 日常 PR 跑 `k=1`，核心基线跑 `pass^3`；真实翻车与 `Human Fixup Diff` 一键固化为永久 Regression 用例 |
 | **双速真实演进引擎** | **Contextual Bandit + Dynamic Thompson Sampling** / **EvoAgentX**（**GEPA + TextGrad + AFlow**） | 快环用带时间衰减的贝叶斯多臂老虎机在线优化策略/记忆选择；慢环用文本错误梯度 + 帕累托演化 + 工作流图变异 | 彻底告别“写复盘文档”假进化：快环按 4 路自动信号在线更新策略权重，慢环用 `evolve_recipe.py` 经 Holdout 验证升级配方 |
 | **复利档案除腐** | **EveryInc `Compound Engineering`** + **Code-Anchored Staleness** | `/ce-compound-refresh` 定期清理；资产卡绑定 `code_anchors` 文件路径，PR 改锚定文件即触发漂移标 `stale` | 放弃易误杀的脆性多卡自动扣分，改采「代码锚点死链自动标 `stale` + 人工打回显式勾选」 |
@@ -30,16 +30,17 @@ export AR_LIBRARY_DIR="${AR_LIBRARY_DIR:-$HOME/autoresearch-library}"
 mkdir -p "$AR_LIBRARY_DIR/references" "$AR_LIBRARY_DIR/papers"
 ```
 
-### 2.1 A / B 线按需拆解的开源参考仓
+### 2.1 本地仓外已浅克隆拆解 + 按需拆解参考仓（位于 `~/autoresearch-library/references/`）
 
-| 对接模块 | 开源项目 | 许可证 | 主看方 | 拆解目标 |
+| 对接模块 | 开源项目 | 许可证（实查） | 本地路径 / 状态 | 拆解目标与已落地机制 |
 | :--- | :--- | :--- | :--- | :--- |
-| **硬控制面与事件流** | [`All-Hands-AI/OpenHands`](https://github.com/All-Hands-AI/OpenHands) | `MIT` | **A + B** | 事件溯源状态机、工具拦截中间件与安全边界设计 |
-| **实时前端协议与看板** | [`ag-ui-protocol/ag-ui`](https://github.com/ag-ui-protocol/ag-ui) / `vibe-kanban` | 核对上游许可 | **A 线主看** | 双向 SSE 状态流事件结构与多任务进度/验收卡片交互 |
-| **复利工程与档案刷新** | [`EveryInc/compound-engineering-plugin`](https://github.com/EveryInc/compound-engineering-plugin) | 核对上游许可 | **A + B** | 沉淀格式与 `/ce-compound-refresh` 过期扫描思路 |
-| **CI 评测卡口与轨迹审阅** | [`promptfoo/promptfoo`](https://github.com/promptfoo/promptfoo) / [`UKGovernmentBEIS/inspect_ai`](https://github.com/UKGovernmentBEIS/inspect_ai) | `MIT` / `MIT` | **B 线主看** | YAML 回归门禁与多轮 Agent 轨迹审阅 |
-| **双速演进与配方优化** | [`EvoAgentX/EvoAgentX`](https://github.com/EvoAgentX/EvoAgentX) / [`codelion/openevolve`](https://github.com/codelion/openevolve) / [`SakanaAI/ShinkaEvolve`](https://github.com/SakanaAI/ShinkaEvolve) / [`stanfordnlp/dspy`](https://github.com/stanfordnlp/dspy) | `MIT` / `Apache-2.0` | **A 线主看** | GEPA 帕累托演化、TextGrad 错误梯度、新颖性拒绝去重（支撑 `evolve_recipe.py`） |
-| **容器沙盒与防污染采题** | [`dagger/container-use`](https://github.com/dagger/container-use) / [`SWE-bench/SWE-smith`](https://github.com/SWE-bench/SWE-smith) / [`multi-swe-bench/multi-swe-bench`](https://github.com/multi-swe-bench/multi-swe-bench) | `Apache-2.0` / `MIT` | **B 线主看** | 强化隔离沙盒与防污染 `fail2pass` 考题构建 |
+| **Go+SQLite 单体架构与 PRAGMA** | [`pocketbase/pocketbase`](https://github.com/pocketbase/pocketbase) | **`MIT`** | `references/pocketbase`（已浅克隆） | `core/db_connect.go` 确定性 PRAGMA 顺序（`busy_timeout` 先于 `WAL` + `foreign_keys=ON` + `temp_store=MEMORY` + `cache_size`）、双连接池读写分离；已吸收进 `internal/store/sqlite.go` 与 `assets/business-modules/` |
+| **复利工程与选择性档案刷新** | [`EveryInc/compound-engineering-plugin`](https://github.com/EveryInc/compound-engineering-plugin) | **`MIT`** | `references/compound-engineering-plugin`（已浅克隆） | `refresh-and-discoverability.md` 选择性淘汰（锚点漂移/矛盾/被替代/人工打回才触发降级）+ 可发现性检查；已吸收进 `swe_vault.py refresh [--apply-stale]` |
+| **实时事件流与双向通信协议** | [`ag-ui-protocol/ag-ui`](https://github.com/ag-ui-protocol/ag-ui) | **`MIT`** | `references/ag-ui`（已浅克隆） | `sdks/community/go/pkg/core/events/` 标准化 `RUN_STARTED`/`STEP_STARTED`/`TOOL_CALL_START`/`RUN_FINISHED`/`RUN_ERROR` 与 `interrupt` 语义；已吸收进 `internal/api/server.go` SSE 与 `POST /api/v1/dispatch` |
+| **硬控制面与事件流** | [`All-Hands-AI/OpenHands`](https://github.com/All-Hands-AI/OpenHands) | `MIT` | 按需浅克隆 | 事件溯源状态机、工具拦截中间件与安全边界设计 |
+| **CI 评测卡口与轨迹审阅** | [`promptfoo/promptfoo`](https://github.com/promptfoo/promptfoo) / [`UKGovernmentBEIS/inspect_ai`](https://github.com/UKGovernmentBEIS/inspect_ai) | `MIT` / `MIT` | 按需浅克隆 | YAML 回归门禁与多轮 Agent 轨迹审阅 |
+| **双速演进与配方优化** | [`EvoAgentX/EvoAgentX`](https://github.com/EvoAgentX/EvoAgentX) / [`codelion/openevolve`](https://github.com/codelion/openevolve) / [`SakanaAI/ShinkaEvolve`](https://github.com/SakanaAI/ShinkaEvolve) / [`stanfordnlp/dspy`](https://github.com/stanfordnlp/dspy) | `MIT` / `Apache-2.0` | 按需浅克隆 | GEPA 帕累托演化、TextGrad 错误梯度、新颖性拒绝去重（支撑 `evolve_recipe.py`） |
+| **容器沙盒与防污染采题** | [`dagger/container-use`](https://github.com/dagger/container-use) / [`SWE-bench/SWE-smith`](https://github.com/SWE-bench/SWE-smith) / [`multi-swe-bench/multi-swe-bench`](https://github.com/multi-swe-bench/multi-swe-bench) | `Apache-2.0` / `MIT` | 按需浅克隆 | 强化隔离沙盒与防污染 `fail2pass` 考题构建 |
 
 ---
 
