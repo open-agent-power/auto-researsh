@@ -129,25 +129,36 @@ export function extractVisualHealth(record: unknown): VisualHealthData | null {
     : [];
 
   const status = pickString(rawVH, "status", "mode", "verdict");
-  const summary = pickString(rawVH, "summary", "message", "detail", "reason");
+  const summary = pickString(rawVH, "reason", "summary", "message", "detail");
   const mode = pickString(rawVH, "capture_mode", "mode", "engine");
   const passed = typeof rawVH?.passed === "boolean" ? rawVH.passed : undefined;
 
   const metrics: Array<{ label: string; value: string }> = [];
   if (rawVH) {
-    const dom = asRecord(rawVH.dom_health) || asRecord(rawVH.metrics) || rawVH;
+    const dom = asRecord(rawVH.dom_metrics) || asRecord(rawVH.dom_health) || asRecord(rawVH.metrics) || rawVH;
     const checksTotal = pickNumber(dom, "checks_total", "total_checks");
     const checksPassed = pickNumber(dom, "checks_passed", "passed_checks");
     if (checksTotal !== null && checksPassed !== null) {
       metrics.push({ label: "结构体检", value: String(checksPassed) + "/" + String(checksTotal) });
+    } else if (Array.isArray(rawVH.checks)) {
+      const okCount = rawVH.checks.length;
+      const errCount = Array.isArray(rawVH.errors) ? rawVH.errors.length : 0;
+      if (okCount + errCount > 0) {
+        metrics.push({ label: "结构体检", value: String(okCount) + "/" + String(okCount + errCount) });
+      }
     }
-    const consoleErrors = pickNumber(dom, "console_errors", "error_count");
+    const consoleErrors = pickNumber(dom, "console_error_count", "console_errors", "error_count");
     if (consoleErrors !== null) {
       metrics.push({ label: "控制台报错", value: String(consoleErrors) });
     }
-    const nonEmpty = dom.non_empty_root;
+    const nonEmpty = typeof dom.non_empty_root === "boolean"
+      ? dom.non_empty_root
+      : (typeof dom.non_empty_body === "boolean" ? dom.non_empty_body : dom.root_mount_present);
     if (typeof nonEmpty === "boolean") {
       metrics.push({ label: "首屏挂载", value: nonEmpty ? "正常" : "空白风险" });
+    }
+    if (typeof dom.asset_refs_valid === "boolean") {
+      metrics.push({ label: "资源引用", value: dom.asset_refs_valid ? "完整" : "有断链" });
     }
   }
 
@@ -182,10 +193,12 @@ export function extractHumanSummary(cycle: unknown): { headline: string; learned
   }
   const hsObj = asRecord(hs);
   if (hsObj) {
-    const headline = pickString(hsObj, "summary", "headline", "title") || "已完成新一轮真实任务复盘";
-    const learned = Array.isArray(hsObj.learned) ? hsObj.learned.filter((x): x is string => typeof x === "string") : [];
-    const avoided = Array.isArray(hsObj.avoided) ? hsObj.avoided.filter((x): x is string => typeof x === "string") : [];
-    const gains = pickString(hsObj, "gains", "improvement", "delta");
+    const headline = pickString(hsObj, "summary", "headline", "title", "learned_summary") || "已完成新一轮真实任务复盘";
+    const rawLearned = Array.isArray(hsObj.learned) ? hsObj.learned : hsObj.learned_items;
+    const rawAvoided = Array.isArray(hsObj.avoided) ? hsObj.avoided : hsObj.eliminated_items;
+    const learned = Array.isArray(rawLearned) ? rawLearned.filter((x): x is string => typeof x === "string") : [];
+    const avoided = Array.isArray(rawAvoided) ? rawAvoided.filter((x): x is string => typeof x === "string") : [];
+    const gains = pickString(hsObj, "gains", "metrics_summary", "improvement", "delta");
     return { headline, learned, avoided, gains };
   }
   const runs = pickNumber(obj, "runs_analyzed") ?? 0;
@@ -219,17 +232,22 @@ export function extractBenchmarksData(raw: unknown): BenchmarksViewData {
 
   let exp1: BenchmarkExpSummary | null = null;
   if (exp1Obj) {
-    const vaultRate = pickNumber(exp1Obj, "vault_catch_rate", "treatment_rate", "with_vault_rate", "treatment_pass_rate");
-    const baseRate = pickNumber(exp1Obj, "baseline_catch_rate", "baseline_rate", "bare_rate", "baseline_pass_rate");
-    const pVal = pickNumber(exp1Obj, "mcnemar_p", "p_value");
-    const ci = Array.isArray(exp1Obj.bootstrap_ci_95) ? exp1Obj.bootstrap_ci_95.filter((n): n is number => typeof n === "number") : [];
+    const vaultRate = pickNumber(exp1Obj, "candidate_interception_rate", "vault_catch_rate", "treatment_rate", "with_vault_rate", "treatment_pass_rate");
+    const baseRate = pickNumber(exp1Obj, "baseline_interception_rate", "baseline_catch_rate", "baseline_rate", "bare_rate", "baseline_pass_rate");
+    const pVal = pickNumber(exp1Obj, "mcnemar_exact_p_value", "mcnemar_p", "p_value");
+    const ciArr = Array.isArray(exp1Obj.bootstrap_ci_95) ? exp1Obj.bootstrap_ci_95.filter((n): n is number => typeof n === "number") : [];
+    const ciObj = asRecord(exp1Obj.pass_rate_delta_bootstrap_ci);
+    const ciLow = ciArr.length === 2 ? ciArr[0] : pickNumber(ciObj, "ci_low");
+    const ciHigh = ciArr.length === 2 ? ciArr[1] : pickNumber(ciObj, "ci_high");
+    const nTasks = pickNumber(exp1Obj, "n_tasks");
     const statParts: string[] = [];
-    if (pVal !== null) statParts.push("McNemar p = " + pVal.toFixed(4));
-    if (ci.length === 2) statParts.push("95% CI [" + fmtPct(ci[0]) + ", " + fmtPct(ci[1]) + "]");
+    if (nTasks !== null) statParts.push(String(nTasks) + " 组配对缺陷样本");
+    if (pVal !== null) statParts.push("McNemar p = " + pVal.toFixed(6).replace(/0+$/, "").replace(/\.$/, ""));
+    if (ciLow !== null && ciHigh !== null) statParts.push("95% CI [" + fmtPct(ciLow) + ", " + fmtPct(ciHigh) + "]");
     exp1 = {
       ready: true,
       label: "EXP-1 · 门禁与手艺库拦截对比",
-      title: pickString(exp1Obj, "title") || "SWE Vault + Enforcer vs 裸基线缺陷拦截",
+      title: pickString(exp1Obj, "title", "name") || "SWE Vault + Enforcer vs 裸基线缺陷拦截",
       primaryMetric: fmtPct(vaultRate),
       baselineMetric: "裸基线 " + fmtPct(baseRate),
       statsText: statParts.join(" · ") || pickString(exp1Obj, "verdict", "status") || "配对样本已核验",
@@ -240,7 +258,7 @@ export function extractBenchmarksData(raw: unknown): BenchmarksViewData {
   let exp3: BenchmarkExpSummary | null = null;
   if (exp3Obj) {
     const falseRecall = pickNumber(exp3Obj, "false_recall_rate", "hard_negative_false_recall_rate", "misrecall_rate");
-    const suppressRate = pickNumber(exp3Obj, "blamed_suppression_rate", "suppression_rate", "demotion_rate");
+    const suppressRate = pickNumber(exp3Obj, "blamed_demotion_rate", "blamed_suppression_rate", "suppression_rate", "demotion_rate");
     const totalQ = pickNumber(exp3Obj, "total_queries", "queries_count", "sample_count");
     const anchorHits = pickNumber(exp3Obj, "broken_anchor_detection_rate", "anchor_check_rate");
     const statParts: string[] = [];
@@ -250,7 +268,7 @@ export function extractBenchmarksData(raw: unknown): BenchmarksViewData {
     exp3 = {
       ready: true,
       label: "EXP-3 · 跨栈抗误召回与防污染",
-      title: pickString(exp3Obj, "title") || "难负例误召回率与打回降权实测",
+      title: pickString(exp3Obj, "title", "name") || "难负例误召回率与打回降权实测",
       primaryMetric: fmtPct(falseRecall),
       baselineMetric: "阈值 ≤ 5.0%",
       statsText: statParts.join(" · ") || "抗污染回归已验证",

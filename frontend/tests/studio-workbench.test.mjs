@@ -164,4 +164,67 @@ assert.ok(css.includes('[data-theme="dark"]'), "Obsidian Pro dark theme selector
 assert.ok(!/#7c3aed/i.test(css), "forbidden color must not exist in styles.css");
 assert.ok(!/transition\s*:\s*all\b/i.test(css), "forbidden transition: all must not exist in styles.css");
 
+// 9. Exact backend contract alignment (VisualHealthReport, EvolutionHumanSummary, benchmark_swe_evolution.py)
+const realVH = helpers.extractVisualHealth({
+  available_artifacts: ["visual_health.json"],
+  visual_health: {
+    status: "degraded_static_audit",
+    capture_mode: "static_audit",
+    reason: "headless Chromium/Playwright unavailable; static audit passed",
+    checks: ["html_non_empty", "root_mount_present", "asset_refs_valid"],
+    errors: [],
+    dom_metrics: {
+      non_empty_body: true,
+      root_mount_present: true,
+      asset_refs_valid: true,
+      console_error_count: 0,
+    },
+    passed: true,
+  },
+});
+assert.equal(realVH.status, "degraded_static_audit");
+assert.equal(realVH.summary, "headless Chromium/Playwright unavailable; static audit passed");
+assert.ok(realVH.metrics.some((m) => m.label === "结构体检" && m.value === "3/3"));
+assert.ok(realVH.metrics.some((m) => m.label === "资源引用" && m.value === "完整"));
+
+const realBench = helpers.extractBenchmarksData({
+  ready: true,
+  generated_at: "2026-12-14T13:12:00Z",
+  exp1: {
+    name: "Exp-1: SWE Vault + Policy-as-Code Enforcer vs Bare Baseline",
+    n_tasks: 20,
+    baseline_interception_rate: 0.1,
+    candidate_interception_rate: 1.0,
+    mcnemar_exact_p_value: 0.000008,
+    pass_rate_delta_bootstrap_ci: { mean_delta: 0.9, ci_low: 0.75, ci_high: 1.0 },
+  },
+  exp3: {
+    name: "Exp-3: Cross-Stack Hard Negatives, Broken Anchor & Blamed Card Anti-Pollution",
+    total_queries: 36,
+    false_recall_rate: 0.0,
+    broken_anchor_detection_rate: 1.0,
+    blamed_demotion_rate: 1.0,
+  },
+});
+assert.equal(realBench.ready, true);
+assert.equal(realBench.exp1.primaryMetric, "100.0%");
+assert.equal(realBench.exp1.baselineMetric, "裸基线 10.0%");
+assert.match(realBench.exp1.statsText, /McNemar p = 0\.000008/);
+assert.match(realBench.exp1.statsText, /95% CI \[75\.0%, 100\.0%\]/);
+assert.equal(realBench.exp3.primaryMetric, "0.0%");
+assert.match(realBench.exp3.statsText, /36 条跨栈难负例查询/);
+assert.match(realBench.exp3.statsText, /打回防污染 100\.0%/);
+
+const realHS = helpers.extractHumanSummary({
+  human_summary: {
+    headline: "复盘 4 次修改并产出 2 个候选",
+    learned_items: ["优先使用 SQLite WAL"],
+    eliminated_items: ["淘汰旧规则"],
+    metrics_summary: "适应度从 0.5000 提升至 0.8500",
+  },
+});
+assert.equal(realHS.learned[0], "优先使用 SQLite WAL");
+assert.equal(realHS.avoided[0], "淘汰旧规则");
+assert.equal(realHS.gains, "适应度从 0.5000 提升至 0.8500");
+
 console.log("studio workbench UI: themes, icons, markdown, split-slider helpers, benchmarks & policy checks passed");
