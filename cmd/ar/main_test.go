@@ -355,3 +355,41 @@ func TestRunFixupSubcommand(t *testing.T) {
 		t.Fatalf("expected asset-telemetry.jsonl: %v", err)
 	}
 }
+
+func TestRunScaffoldAndVisualProofSubcommands(t *testing.T) {
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoRoot := filepath.Clean(filepath.Join(origWD, "..", ".."))
+	outDir := filepath.Join(t.TempDir(), "scaffold-out")
+
+	if code := runScaffold([]string{
+		"--repo", repoRoot,
+		"--out", outDir,
+		"--project-id", "test-cli-scaffold",
+		"--ui-preset", "05",
+		"--modules", "01,06,07",
+	}); code != 0 {
+		t.Fatalf("expected runScaffold exit 0, got %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "project-harness.json")); err != nil {
+		t.Fatalf("expected project-harness.json: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outDir, "ui", "design-tokens.css")); err != nil {
+		t.Fatalf("expected design-tokens.css: %v", err)
+	}
+
+	vpOut := filepath.Join(t.TempDir(), "vproof-out")
+	if code := runVisualProof([]string{
+		"--repo", repoRoot,
+		"--out-dir", vpOut,
+		"--web-dir", filepath.Join(repoRoot, "src", "autoresearch", "web"),
+		"--run-id", "cli-vp-test",
+	}); code != 0 {
+		t.Fatalf("expected runVisualProof exit 0, got %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(vpOut, "visual_health.json")); err != nil {
+		t.Fatalf("expected visual_health.json: %v", err)
+	}
+}

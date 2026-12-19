@@ -46,12 +46,14 @@ var (
 
 // VisualProofRequest provides repository, dispatch, and modified-file context to VisualProofCapturer.
 type VisualProofRequest struct {
-	RepoRoot      string   `json:"repo_root"`
-	DispatchDir   string   `json:"dispatch_dir"`
-	RunID         string   `json:"run_id"`
-	ModifiedFiles []string `json:"modified_files,omitempty"`
-	HealthURL     string   `json:"health_url,omitempty"`
-	WebDir        string   `json:"web_dir,omitempty"`
+	RepoRoot       string   `json:"repo_root"`
+	DispatchDir    string   `json:"dispatch_dir"`
+	RunID          string   `json:"run_id"`
+	ModifiedFiles  []string `json:"modified_files,omitempty"`
+	HealthURL      string   `json:"health_url,omitempty"`
+	WebDir         string   `json:"web_dir,omitempty"`
+	OutputFilename string   `json:"output_filename,omitempty"`
+	BrowserBinary  string   `json:"browser_binary,omitempty"`
 }
 
 // DOMHealthMetrics captures structural, bundle-reference, and runtime DOM indicators.
@@ -144,17 +146,38 @@ func (c *DefaultVisualProofCapturer) Capture(ctx context.Context, req VisualProo
 
 	webDir, webRel := resolveVisualWebDir(req.RepoRoot, req.WebDir)
 	report.WebDirRel = webRel
-	metrics, checks, warnings, errs := runStaticBundleAudit(webDir)
-	report.DOMMetrics = metrics
-	report.Checks = append(report.Checks, checks...)
-	report.Warnings = append(report.Warnings, warnings...)
-	report.Errors = append(report.Errors, errs...)
-
-	probeFn := c.BrowserProbe
-	if probeFn == nil {
-		probeFn = detectLocalHeadlessBrowser
+	explicitURL := strings.TrimSpace(req.HealthURL) != ""
+	var (
+		metrics  DOMHealthMetrics
+		checks   []string
+		warnings []string
+		errs     []string
+	)
+	if !explicitURL || strings.TrimSpace(req.WebDir) != "" || fileExists(filepath.Join(webDir, "index.html")) {
+		metrics, checks, warnings, errs = runStaticBundleAudit(webDir)
+		report.DOMMetrics = metrics
+		report.Checks = append(report.Checks, checks...)
+		report.Warnings = append(report.Warnings, warnings...)
+		report.Errors = append(report.Errors, errs...)
+	} else {
+		report.DOMMetrics.AssetRefsValid = true
 	}
-	mode, binPath := probeFn()
+
+	var mode, binPath string
+	if explicitBin := strings.TrimSpace(req.BrowserBinary); explicitBin != "" && fileExists(explicitBin) {
+		binPath = explicitBin
+		if strings.Contains(strings.ToLower(filepath.Base(explicitBin)), "playwright") {
+			mode = VisualCaptureModePlaywright
+		} else {
+			mode = VisualCaptureModeChromium
+		}
+	} else {
+		probeFn := c.BrowserProbe
+		if probeFn == nil {
+			probeFn = detectLocalHeadlessBrowser
+		}
+		mode, binPath = probeFn()
+	}
 
 	if mode == "" || binPath == "" {
 		report.Status = VisualStatusDegradedStatic
@@ -171,13 +194,21 @@ func (c *DefaultVisualProofCapturer) Capture(ctx context.Context, req VisualProo
 	report.CaptureMode = mode
 	timeout := c.CommandTimeout
 	if timeout <= 0 {
-		timeout = 20 * time.Second
+		timeout = 30 * time.Second
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	afterName := "after_proof.png"
-	afterAbs := filepath.Join(req.DispatchDir, afterName)
+	outName := filepath.Base(strings.TrimSpace(req.OutputFilename))
+	if outName == "" || outName == "." || outName == ".." || outName == "/" {
+		outName = "after_proof.png"
+	}
+	outAbs := filepath.Join(req.DispatchDir, outName)
+	if strings.TrimSpace(req.DispatchDir) != "" {
+		if mkErr := os.MkdirAll(req.DispatchDir, 0o755); mkErr != nil {
+			return VisualHealthReport{}, mkErr
+		}
+	}
 
 	targetURL := strings.TrimSpace(req.HealthURL)
 	var stopSrv func()
@@ -202,7 +233,7 @@ func (c *DefaultVisualProofCapturer) Capture(ctx context.Context, req VisualProo
 		return report, nil
 	}
 
-	domHTML, capErr := captureWithBrowser(runCtx, mode, binPath, targetURL, afterAbs)
+	domHTML, capErr := captureWithBrowser(runCtx, mode, binPath, targetURL, outAbs)
 	if capErr != nil {
 		report.Status = VisualStatusDegradedStatic
 		report.CaptureMode = VisualCaptureModeStaticAudit
@@ -212,25 +243,42 @@ func (c *DefaultVisualProofCapturer) Capture(ctx context.Context, req VisualProo
 		return report, nil
 	}
 
-	if info, statErr := os.Stat(afterAbs); statErr == nil && info.Size() > 0 {
-		report.AfterProofRel = afterName
+	if info, statErr := os.Stat(outAbs); statErr == nil && info.Size() > 0 {
+		if strings.Contains(strings.ToLower(outName), "before") {
+			report.BeforeProofRel = outName
+		} else {
+			report.AfterProofRel = outName
+		}
 	}
 	if domHTML != "" {
 		domTextLen := measureDOMTextLength(domHTML)
 		report.DOMMetrics.DOMTextLength = domTextLen
+		report.DOMMetrics.NonEmptyBody = domTextLen > 0
+		if m := htmlTitleRe.FindStringSubmatch(domHTML); len(m) == 2 && strings.TrimSpace(m[1]) != "" {
+			report.DOMMetrics.TitlePresent = true
+		}
+		if rootMountRe.MatchString(domHTML) {
+			report.DOMMetrics.RootMountPresent = true
+		}
 		report.Checks = append(report.Checks, fmt.Sprintf("headless_dom_text_chars=%d", domTextLen))
-		if domTextLen == 0 && !metrics.NonEmptyBody {
+		if domTextLen == 0 {
 			report.Errors = append(report.Errors, "rendered DOM body is completely empty")
 		}
 	}
 	report.Checks = append(report.Checks, "headless_screenshot_captured")
-	report.Passed = len(report.Errors) == 0 && report.AfterProofRel != ""
+	hasShot := report.AfterProofRel != "" || report.BeforeProofRel != ""
+	report.Passed = len(report.Errors) == 0 && hasShot
 	if report.Passed {
 		report.Status = VisualStatusPassed
 	} else {
 		report.Status = VisualStatusFailed
 	}
 	return report, nil
+}
+
+func fileExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 func detectLocalHeadlessBrowser() (string, string) {
@@ -242,7 +290,54 @@ func detectLocalHeadlessBrowser() (string, string) {
 	if path, err := exec.LookPath("playwright"); err == nil && path != "" {
 		return VisualCaptureModePlaywright, path
 	}
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		pwGlobs := []string{
+			filepath.Join(home, ".cache", "ms-playwright", "chromium-*", "chrome-linux", "chrome"),
+			filepath.Join(home, ".cache", "ms-playwright", "chromium_headless_shell-*", "chrome-headless-shell-linux64", "chrome-headless-shell"),
+		}
+		for _, pat := range pwGlobs {
+			if matches, gErr := filepath.Glob(pat); gErr == nil {
+				for _, m := range matches {
+					if fileExists(m) {
+						return VisualCaptureModeChromium, m
+					}
+				}
+			}
+		}
+	}
+	// WSL2 Windows browser binaries can only be exec'd when WSLInterop binfmt is active.
+	if _, err := os.Stat("/proc/sys/fs/binfmt_misc/WSLInterop"); err == nil {
+		wslCandidates := []string{
+			"/mnt/c/Program Files/Google/Chrome/Application/chrome.exe",
+			"/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
+			"/mnt/c/Program Files/Microsoft/Edge/Application/msedge.exe",
+		}
+		for _, cand := range wslCandidates {
+			if fileExists(cand) {
+				return VisualCaptureModeChromium, cand
+			}
+		}
+	}
 	return "", ""
+}
+
+func toBrowserHostPath(ctx context.Context, binPath, localPath string) (string, error) {
+	absPath, err := filepath.Abs(localPath)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasSuffix(strings.ToLower(binPath), ".exe") {
+		return absPath, nil
+	}
+	out, err := exec.CommandContext(ctx, "wslpath", "-w", absPath).Output()
+	if err != nil {
+		return "", fmt.Errorf("wslpath -w %s: %w", absPath, err)
+	}
+	converted := strings.TrimSpace(string(out))
+	if converted == "" {
+		return "", fmt.Errorf("wslpath returned empty path for %s", absPath)
+	}
+	return converted, nil
 }
 
 func captureWithBrowser(ctx context.Context, mode, binPath, targetURL, screenshotOut string) (string, error) {
@@ -253,31 +348,47 @@ func captureWithBrowser(ctx context.Context, mode, binPath, targetURL, screensho
 		return "", nil
 	}
 
-	// Headless Chromium screenshot + DOM dump without shell interpolation.
-	var shotErr bytes.Buffer
-	shotCmd := exec.CommandContext(
-		ctx,
-		binPath,
-		"--headless",
+	shotArgPath, err := toBrowserHostPath(ctx, binPath, screenshotOut)
+	if err != nil {
+		return "", err
+	}
+	isWindowsExe := strings.HasSuffix(strings.ToLower(binPath), ".exe")
+
+	profileDir, mkErr := os.MkdirTemp("", "ar-browser-prof-*")
+	var profileFlag string
+	if mkErr == nil {
+		defer func() { _ = os.RemoveAll(profileDir) }()
+		if profHostPath, convErr := toBrowserHostPath(ctx, binPath, profileDir); convErr == nil {
+			profileFlag = "--user-data-dir=" + profHostPath
+		}
+	}
+
+	baseFlags := []string{
+		"--headless=new",
 		"--disable-gpu",
-		"--window-size=1280,800",
-		"--screenshot="+screenshotOut,
-		targetURL,
-	)
+		"--no-sandbox",
+		"--no-first-run",
+		"--disable-extensions",
+		"--hide-scrollbars",
+		"--window-size=1440,900",
+		"--virtual-time-budget=2500",
+	}
+	if isWindowsExe && profileFlag != "" {
+		baseFlags = append(baseFlags, profileFlag)
+	}
+
+	// Headless Chromium screenshot + DOM dump without shell interpolation.
+	shotArgs := append(append([]string(nil), baseFlags...), "--screenshot="+shotArgPath, targetURL)
+	var shotErr bytes.Buffer
+	shotCmd := exec.CommandContext(ctx, binPath, shotArgs...)
 	shotCmd.Stderr = &shotErr
 	if err := shotCmd.Run(); err != nil {
 		return "", fmt.Errorf("chromium screenshot: %w (%s)", err, firstNonEmptyLines(shotErr.String(), 2, 180))
 	}
 
+	domArgs := append(append([]string(nil), baseFlags...), "--dump-dom", targetURL)
 	var domOut, domErr bytes.Buffer
-	domCmd := exec.CommandContext(
-		ctx,
-		binPath,
-		"--headless",
-		"--disable-gpu",
-		"--dump-dom",
-		targetURL,
-	)
+	domCmd := exec.CommandContext(ctx, binPath, domArgs...)
 	domCmd.Stdout = &domOut
 	domCmd.Stderr = &domErr
 	if err := domCmd.Run(); err != nil {

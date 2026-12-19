@@ -374,10 +374,19 @@ def enforce_vault_rules(
     vault_rel: str = "vault",
     only_paths: list[str] | None = None,
     assets_rel: str = "assets",
+    target_root: Path | None = None,
 ) -> dict[str, Any]:
     rules = load_all_enforcer_rules(repo_root, vault_rel=vault_rel, assets_rel=assets_rel)
+    scan_root = (target_root or repo_root).resolve()
     if not rules:
-        return {"ok": True, "rules_evaluated": 0, "files_scanned": 0, "violations": [], "warnings": []}
+        return {
+            "ok": True,
+            "target_root": str(scan_root),
+            "rules_evaluated": 0,
+            "files_scanned": 0,
+            "violations": [],
+            "warnings": [],
+        }
 
     violations: list[dict[str, Any]] = []
     warnings: list[dict[str, Any]] = []
@@ -386,10 +395,10 @@ def enforce_vault_rules(
     # Pre-collect candidate files (skipping .git, node_modules, runs, .venv)
     skip_dirs = {".git", "node_modules", "runs", ".venv", "__pycache__", "bin"}
     all_files: list[str] = []
-    for p in repo_root.rglob("*"):
+    for p in scan_root.rglob("*"):
         if not p.is_file():
             continue
-        rel_parts = p.relative_to(repo_root).parts
+        rel_parts = p.relative_to(scan_root).parts
         if any(part in skip_dirs for part in rel_parts):
             continue
         rel = "/".join(rel_parts)
@@ -403,7 +412,7 @@ def enforce_vault_rules(
         found: list[dict[str, Any]] = []
 
         if kind == "go_layer_boundaries":
-            found = enforce_go_4layer_boundaries(repo_root, rule)
+            found = enforce_go_4layer_boundaries(scan_root, rule)
         elif kind == "forbid_regex":
             globs = rule.get("globs", [])
             excludes = rule.get("exclude_globs", [])
@@ -413,7 +422,7 @@ def enforce_vault_rules(
                     continue
                 if excludes and matches_any_glob(rel, excludes):
                     continue
-                text = (repo_root / rel).read_text(encoding="utf-8", errors="replace")
+                text = (scan_root / rel).read_text(encoding="utf-8", errors="replace")
                 for line_no, line in enumerate(text.splitlines(), start=1):
                     if rx.search(line):
                         found.append(
@@ -435,6 +444,7 @@ def enforce_vault_rules(
 
     return {
         "ok": len(violations) == 0,
+        "target_root": str(scan_root),
         "rules_evaluated": len(rules),
         "files_scanned": len(all_files),
         "violations": violations,
@@ -1231,6 +1241,243 @@ def freeze_ui_preset(
     }
 
 
+def _resolve_asset_dir_selector(base_dir: Path, selector: str, kind_label: str) -> Path:
+    sel = (selector or "").strip()
+    if not sel:
+        raise ValueError(f"Empty {kind_label} selector")
+    candidates = sorted([d for d in base_dir.iterdir() if d.is_dir() and not d.name.startswith(".")]) if base_dir.exists() else []
+    for cand in candidates:
+        if cand.name == sel:
+            return cand
+    prefix_matches = [cand for cand in candidates if cand.name.startswith(sel + "-") or cand.name.startswith(sel)]
+    if len(prefix_matches) == 1:
+        return prefix_matches[0]
+    if len(prefix_matches) > 1:
+        names = ", ".join(c.name for c in prefix_matches)
+        raise ValueError(f"Ambiguous {kind_label} selector `{sel}` matches multiple directories: {names}")
+    avail = ", ".join(c.name for c in candidates)
+    raise FileNotFoundError(f"Unknown {kind_label} `{sel}` (available: {avail})")
+
+
+def scaffold_project(
+    repo_root: Path,
+    out_dir: str | Path,
+    project_id: str | None = None,
+    ui_preset: str = "05-obsidian-pro-dark-studio",
+    module_selectors: list[str] | None = None,
+    overwrite: bool = False,
+    assets_rel: str = "assets",
+) -> dict[str, Any]:
+    """Instantiate selected UI preset + business modules + verified project-harness.json into out_dir."""
+    target_dir = Path(out_dir)
+    if not target_dir.is_absolute():
+        target_dir = (repo_root / target_dir).resolve()
+    else:
+        target_dir = target_dir.resolve()
+
+    if target_dir.exists() and any(target_dir.iterdir()) and not overwrite:
+        raise FileExistsError(f"Target directory already exists and is non-empty (pass --overwrite): {target_dir}")
+
+    ui_root = (repo_root / assets_rel / "ui-references").resolve()
+    preset_dir = _resolve_asset_dir_selector(ui_root, ui_preset, "UI preset")
+    resolved_preset = preset_dir.name
+
+    bm_root = (repo_root / assets_rel / "business-modules").resolve()
+    raw_selectors = [s.strip() for s in (module_selectors or ["01-iam-workspace"]) if s and s.strip()]
+    if not raw_selectors:
+        raw_selectors = ["01-iam-workspace"]
+
+    resolved_modules: list[str] = []
+    module_dirs: list[Path] = []
+    seen_mod: set[str] = set()
+    for sel in raw_selectors:
+        mdir = _resolve_asset_dir_selector(bm_root, sel, "business module")
+        if mdir.name not in seen_mod:
+            seen_mod.add(mdir.name)
+            resolved_modules.append(mdir.name)
+            module_dirs.append(mdir)
+
+    resolved_project_id = (project_id or "").strip() or to_kebab_case(target_dir.name) or "scaffolded-project"
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Freeze UI tokens & copy UI blocks
+    ui_out = target_dir / "ui"
+    freeze_res = freeze_ui_preset(repo_root, resolved_preset, ui_out, assets_rel=assets_rel)
+    blocks_src = preset_dir / "blocks"
+    blocks_copied: list[str] = []
+    if blocks_src.exists():
+        blocks_dst = ui_out / "blocks"
+        blocks_dst.mkdir(parents=True, exist_ok=True)
+        for item in sorted(blocks_src.iterdir()):
+            if item.is_file():
+                shutil.copy2(item, blocks_dst / item.name)
+                blocks_copied.append(f"ui/blocks/{item.name}")
+
+    # 2. Stage migrations, executable scaffolds & contracts, and verify SQLite WAL composition
+    migrations_dir = target_dir / "db" / "migrations"
+    migrations_dir.mkdir(parents=True, exist_ok=True)
+    contracts_dir = target_dir / "contracts"
+    contracts_dir.mkdir(parents=True, exist_ok=True)
+    scaffolds_root = target_dir / "scaffolds"
+    scaffolds_root.mkdir(parents=True, exist_ok=True)
+
+    migration_files: list[str] = []
+    scaffold_files: list[str] = []
+    contract_files: list[str] = []
+    combined_tables: list[str] = []
+
+    conn = sqlite3.connect(":memory:")
+    try:
+        conn.execute("PRAGMA foreign_keys = ON;")
+        for idx, mdir in enumerate(module_dirs, start=1):
+            schema_file = mdir / "schema.sql"
+            if not schema_file.exists():
+                raise FileNotFoundError(f"Business module `{mdir.name}` missing schema.sql")
+            sql_text = schema_file.read_text(encoding="utf-8")
+            conn.executescript(sql_text)
+
+            mig_name = f"{idx:03d}_{mdir.name.replace('-', '_')}.sql"
+            shutil.copy2(schema_file, migrations_dir / mig_name)
+            migration_files.append(f"db/migrations/{mig_name}")
+
+            api_schema = mdir / "contracts" / "api.schema.json"
+            if api_schema.exists():
+                cname = f"{mdir.name}.api.schema.json"
+                shutil.copy2(api_schema, contracts_dir / cname)
+                contract_files.append(f"contracts/{cname}")
+
+            mod_scaffolds = mdir / "scaffolds"
+            if mod_scaffolds.exists():
+                dst_mod_scaffolds = scaffolds_root / mdir.name
+                dst_mod_scaffolds.mkdir(parents=True, exist_ok=True)
+                for sfile in sorted(mod_scaffolds.iterdir()):
+                    if sfile.is_file():
+                        shutil.copy2(sfile, dst_mod_scaffolds / sfile.name)
+                        scaffold_files.append(f"scaffolds/{mdir.name}/{sfile.name}")
+
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).fetchall()
+        combined_tables = [r[0] for r in rows]
+    finally:
+        conn.close()
+
+    # 3. Write runnable stdlib migration verifier script & valid project-harness.json
+    scripts_dir = target_dir / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    verifier_path = scripts_dir / "verify_migrations.py"
+    verifier_src = '''#!/usr/bin/env python3
+"""Apply and verify scaffolded SQLite WAL migrations."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import sqlite3
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Verify SQLite migrations in db/migrations/")
+    parser.add_argument("--db", default="runs/app.sqlite3", help="Target SQLite database file")
+    parser.add_argument("--memory", action="store_true", help="Run against in-memory SQLite")
+    args = parser.parse_args()
+
+    root = Path(__file__).resolve().parents[1]
+    migrations = sorted((root / "db" / "migrations").glob("*.sql"))
+    if args.memory:
+        conn = sqlite3.connect(":memory:")
+    else:
+        db_path = (root / args.db).resolve() if not Path(args.db).is_absolute() else Path(args.db)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(db_path))
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA busy_timeout = 10000;")
+
+    try:
+        conn.execute("PRAGMA foreign_keys = ON;")
+        for mfile in migrations:
+            conn.executescript(mfile.read_text(encoding="utf-8"))
+        tables = [
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+    print(json.dumps({"ok": True, "migrations": len(migrations), "tables": tables}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+    verifier_path.write_text(verifier_src, encoding="utf-8")
+    verifier_path.chmod(0o755)
+
+    harness_doc = {
+        "schema_version": "auto-research.project-harness/v0.1",
+        "project_id": resolved_project_id,
+        "domain_pack": "swe",
+        "ui_preset": resolved_preset,
+        "enabled_business_modules": resolved_modules,
+        "mounted_verticals": ["swe-core", "swe-backend", "swe-web"],
+        "non_goal_keywords": [],
+        "immutable_judge_paths": ["project-harness.json", "contracts", "scripts/verify_migrations.py"],
+        "commands": {
+            "setup": ["python3", "scripts/verify_migrations.py", "--memory"],
+            "migrate": ["python3", "scripts/verify_migrations.py", "--db", "runs/app.sqlite3"],
+            "test": ["python3", "scripts/verify_migrations.py", "--memory"],
+        },
+        "gates": [
+            {
+                "level": "L1",
+                "name": "sqlite-migrations-check",
+                "argv": ["python3", "scripts/verify_migrations.py", "--memory"],
+                "timeout_sec": 30,
+            }
+        ],
+        "budget": {
+            "max_run_usd": 1.0,
+            "daily_cap_usd": 5.0,
+            "max_consecutive_same_error": 2,
+        },
+    }
+    harness_path = target_dir / "project-harness.json"
+    harness_path.write_text(json.dumps(harness_doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    readme_lines = [
+        f"# {resolved_project_id}",
+        "",
+        f"- UI Preset: `{resolved_preset}` (`{freeze_res['tokens_count']}` tokens frozen in `ui/design-tokens.css`)",
+        f"- Business Modules ({len(resolved_modules)}): {', '.join(f'`{m}`' for m in resolved_modules)}",
+        f"- Verified SQLite Tables ({len(combined_tables)}): {', '.join(f'`{t}`' for t in combined_tables)}",
+        "",
+        "## Quick Verify",
+        "",
+        "```bash",
+        "python3 scripts/verify_migrations.py --memory",
+        "```",
+    ]
+    (target_dir / "README.md").write_text("\n".join(readme_lines) + "\n", encoding="utf-8")
+
+    return {
+        "ok": True,
+        "out_dir": str(target_dir),
+        "project_id": resolved_project_id,
+        "ui_preset": resolved_preset,
+        "tokens_count": freeze_res["tokens_count"],
+        "modules": resolved_modules,
+        "tables_verified": combined_tables,
+        "migration_files": migration_files,
+        "scaffold_files": scaffold_files,
+        "contract_files": contract_files,
+        "ui_blocks": blocks_copied,
+        "project_harness": "project-harness.json",
+    }
+
+
 def load_telemetry_hit_counts(repo_root: Path, telemetry_rel: str = "runs/asset-telemetry.jsonl") -> tuple[dict[str, int], bool]:
     tfile = (repo_root / telemetry_rel).resolve()
     if not tfile.exists():
@@ -1772,6 +2019,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_enforce = sub.add_parser("enforce", help="Execute Policy-as-Code rules bound to vault cards & business modules")
     p_enforce.add_argument("--paths", default="", help="Optional comma-separated relative paths to scope scan")
+    p_enforce.add_argument("--target", default="", help="Optional external target repository/directory to scan (defaults to --root)")
     p_enforce.add_argument("--json", action="store_true", help="Emit JSON enforcement report")
 
     p_val_assets = sub.add_parser("validate-assets", help="Validate UI presets (W3C tokens) and business modules (live SQLite DDL)")
@@ -1806,6 +2054,14 @@ def main(argv: list[str] | None = None) -> int:
     p_freeze.add_argument("preset_id", help="UI preset directory ID under assets/ui-references/")
     p_freeze.add_argument("--out-dir", required=True, help="Target output directory for frozen tokens")
     p_freeze.add_argument("--json", action="store_true")
+
+    p_scaffold = sub.add_parser("scaffold", help="Instantiate UI preset, SQLite business modules, Go/TS scaffolds & project-harness.json")
+    p_scaffold.add_argument("--out", required=True, help="Target directory for the scaffolded project")
+    p_scaffold.add_argument("--project-id", default="", help="Optional project_id for project-harness.json")
+    p_scaffold.add_argument("--ui-preset", default="05-obsidian-pro-dark-studio", help="UI preset ID or prefix (e.g. 05)")
+    p_scaffold.add_argument("--modules", default="01-iam-workspace", help="Comma-separated module IDs or prefixes (e.g. 01,06,07)")
+    p_scaffold.add_argument("--overwrite", action="store_true", help="Allow scaffolding into non-empty directory")
+    p_scaffold.add_argument("--json", action="store_true")
 
     p_fixup = sub.add_parser("capture-fixup", help="Capture git diff into a Mode-B OKS draft and append human_fixup to evolution.jsonl")
     p_fixup.add_argument("--base", required=True, help="Base git ref (e.g. HEAD~1 or commit SHA)")
@@ -1863,7 +2119,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "enforce":
         scoped = [p.strip() for p in args.paths.split(",") if p.strip()]
-        report = enforce_vault_rules(root, vault_rel=args.vault, only_paths=scoped or None, assets_rel=args.assets)
+        target_root = Path(args.target).resolve() if getattr(args, "target", "").strip() else None
+        report = enforce_vault_rules(root, vault_rel=args.vault, only_paths=scoped or None, assets_rel=args.assets, target_root=target_root)
         if args.json:
             print(json.dumps(report, ensure_ascii=False, indent=2))
         else:
@@ -1953,6 +2210,31 @@ def main(argv: list[str] | None = None) -> int:
             print(
                 f"OK: froze UI preset `{res['preset_id']}` ({res['tokens_count']} tokens) -> "
                 f"{res['json_path']} & {res['css_path']}"
+            )
+        return 0
+
+    if args.command == "scaffold":
+        modules = [m.strip() for m in args.modules.split(",") if m.strip()]
+        try:
+            res = scaffold_project(
+                root,
+                out_dir=args.out,
+                project_id=args.project_id or None,
+                ui_preset=args.ui_preset,
+                module_selectors=modules,
+                overwrite=args.overwrite,
+                assets_rel=args.assets,
+            )
+        except (FileExistsError, FileNotFoundError, ValueError, sqlite3.Error) as exc:
+            print(f"FAIL: {exc}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            print(
+                f"OK: scaffolded `{res['project_id']}` -> {res['out_dir']} "
+                f"(ui={res['ui_preset']}, modules={len(res['modules'])}, "
+                f"tables={len(res['tables_verified'])}, scaffolds={len(res['scaffold_files'])})"
             )
         return 0
 

@@ -221,6 +221,62 @@ func TestEnginePluggableVisualProofCapturer(t *testing.T) {
 	}
 }
 
+func TestDefaultVisualProofCapturerExplicitBrowserAndExternalURL(t *testing.T) {
+	tmp := t.TempDir()
+	outDir := filepath.Join(tmp, "out")
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stubBin := filepath.Join(tmp, "fake-chromium")
+	stubScript := `#!/usr/bin/env bash
+set -eu
+for arg in "$@"; do
+  case "$arg" in
+    --screenshot=*)
+      out="${arg#--screenshot=}"
+      printf 'PNGDATA123456' > "$out"
+      exit 0
+      ;;
+    --dump-dom)
+      printf '<!doctype html><html><head><title>Ext</title></head><body><div id="app">Rendered Studio Content</div></body></html>'
+      exit 0
+      ;;
+  esac
+done
+exit 0
+`
+	if err := os.WriteFile(stubBin, []byte(stubScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// RepoRoot intentionally has no local src/autoresearch/web; HealthURL is explicitly provided.
+	cap := &DefaultVisualProofCapturer{}
+	rep, err := cap.Capture(context.Background(), VisualProofRequest{
+		RepoRoot:       tmp,
+		DispatchDir:    outDir,
+		RunID:          "run-before-ext",
+		ModifiedFiles:  []string{"frontend/index.html"},
+		HealthURL:      "http://127.0.0.1:8090/#/inbox",
+		OutputFilename: "before_proof.png",
+		BrowserBinary:  stubBin,
+	})
+	if err != nil {
+		t.Fatalf("Capture: %v", err)
+	}
+	if !rep.Passed || rep.Status != VisualStatusPassed {
+		t.Fatalf("expected passed visual report, got %+v", rep)
+	}
+	if rep.BeforeProofRel != "before_proof.png" || rep.AfterProofRel != "" {
+		t.Fatalf("expected before_proof_rel=before_proof.png, got before=%q after=%q", rep.BeforeProofRel, rep.AfterProofRel)
+	}
+	if rep.DOMMetrics.DOMTextLength == 0 || !rep.DOMMetrics.NonEmptyBody || !rep.DOMMetrics.RootMountPresent {
+		t.Fatalf("expected rendered DOM metrics from dump-dom, got %+v", rep.DOMMetrics)
+	}
+	if _, statErr := os.Stat(filepath.Join(outDir, "before_proof.png")); statErr != nil {
+		t.Fatalf("expected before_proof.png on disk: %v", statErr)
+	}
+}
+
 func TestCaptureFixupDiffGitAndFastLoop(t *testing.T) {
 	repoRoot, err := filepath.Abs("../..")
 	if err != nil {

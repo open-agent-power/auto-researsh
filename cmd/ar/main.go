@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -61,6 +63,10 @@ func main() {
 		os.Exit(runServe(os.Args[2:]))
 	case "fixup":
 		os.Exit(runFixup(os.Args[2:]))
+	case "visual-proof":
+		os.Exit(runVisualProof(os.Args[2:]))
+	case "scaffold":
+		os.Exit(runScaffold(os.Args[2:]))
 	case "check-boundaries":
 		os.Exit(runCheckBoundaries(os.Args[2:]))
 	case "-h", "--help", "help":
@@ -92,6 +98,10 @@ Usage:
                                       Start HTTP/SSE decision-console backend for trace replay, 4D Pareto & OKS Mode-B
   ar fixup --run-id <id> [--base <ref> --head <ref>] [--notes <text>] [--blamed <ids>]
                                       Capture Human Fixup Diff into Mode-B OKS draft, evolution/telemetry ledgers & refresh FastLoop
+  ar visual-proof [--url <url>] [--out-dir <dir>] [--name <png>] [--web-dir <dir>] [--browser <path>]
+                                      Capture real headless Chromium/Edge screenshot + DOM health report
+  ar scaffold --out <dir> [--project-id <id>] [--ui-preset <id>] [--modules <01,06,07>] [--overwrite]
+                                      Instantiate UI preset, SQLite WAL migrations, Go/TS scaffolds & project-harness.json
   ar check-boundaries [--root <dir>]  Verify one-way Go module import firewall`)
 }
 
@@ -800,6 +810,123 @@ func runFixup(args []string) int {
 		return 1
 	}
 	b, _ := json.MarshalIndent(res, "", "  ")
+	fmt.Println(string(b))
+	return 0
+}
+
+func runVisualProof(args []string) int {
+	fsFlags := flag.NewFlagSet("visual-proof", flag.ContinueOnError)
+	repoRoot := fsFlags.String("repo", ".", "repository root")
+	outDir := fsFlags.String("out-dir", ".", "output directory for visual_health.json and screenshot")
+	url := fsFlags.String("url", "", "optional target preview URL (defaults to ephemeral web server if omitted)")
+	name := fsFlags.String("name", "after_proof.png", "screenshot filename inside --out-dir")
+	webDir := fsFlags.String("web-dir", "", "optional web bundle directory")
+	browserBin := fsFlags.String("browser", "", "optional explicit headless chromium/playwright binary path")
+	runID := fsFlags.String("run-id", "manual-visual-proof", "run identifier recorded in visual_health.json")
+	if err := fsFlags.Parse(args); err != nil {
+		return 2
+	}
+	absOut, err := filepath.Abs(strings.TrimSpace(*outDir))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: resolve --out-dir: %v\n", err)
+		return 1
+	}
+	if err := os.MkdirAll(absOut, 0o755); err != nil {
+		fmt.Fprintf(os.Stderr, "error: mkdir --out-dir: %v\n", err)
+		return 1
+	}
+	capturer := &sweflow.DefaultVisualProofCapturer{}
+	report, err := capturer.Capture(context.Background(), sweflow.VisualProofRequest{
+		RepoRoot:       *repoRoot,
+		DispatchDir:    absOut,
+		RunID:          *runID,
+		ModifiedFiles:  []string{"frontend/index.html"},
+		HealthURL:      *url,
+		WebDir:         *webDir,
+		OutputFilename: *name,
+		BrowserBinary:  *browserBin,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 1
+	}
+	raw, _ := json.MarshalIndent(report, "", "  ")
+	_ = os.WriteFile(filepath.Join(absOut, "visual_health.json"), append(raw, '\n'), 0o644)
+	fmt.Println(string(raw))
+	if !report.Passed {
+		return 1
+	}
+	return 0
+}
+
+func runScaffold(args []string) int {
+	fsFlags := flag.NewFlagSet("scaffold", flag.ContinueOnError)
+	repoRoot := fsFlags.String("repo", ".", "repository root containing scripts/swe_vault.py and assets/")
+	outDir := fsFlags.String("out", "", "target directory for scaffolded project")
+	projectID := fsFlags.String("project-id", "", "optional project identifier")
+	uiPreset := fsFlags.String("ui-preset", "05-obsidian-pro-dark-studio", "UI preset ID or prefix")
+	modules := fsFlags.String("modules", "01-iam-workspace", "comma-separated business module IDs or prefixes")
+	overwrite := fsFlags.Bool("overwrite", false, "allow writing into existing non-empty target directory")
+	if err := fsFlags.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*outDir) == "" {
+		fmt.Fprintln(os.Stderr, "error: --out is required")
+		return 2
+	}
+	absRepo, err := filepath.Abs(strings.TrimSpace(*repoRoot))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: resolve --repo: %v\n", err)
+		return 1
+	}
+	absOut, err := filepath.Abs(strings.TrimSpace(*outDir))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: resolve --out: %v\n", err)
+		return 1
+	}
+	vaultScript := filepath.Join(absRepo, "scripts", "swe_vault.py")
+	cmdArgs := []string{
+		vaultScript,
+		"--root", absRepo,
+		"scaffold",
+		"--out", absOut,
+		"--ui-preset", strings.TrimSpace(*uiPreset),
+		"--modules", strings.TrimSpace(*modules),
+		"--json",
+	}
+	if strings.TrimSpace(*projectID) != "" {
+		cmdArgs = append(cmdArgs, "--project-id", strings.TrimSpace(*projectID))
+	}
+	if *overwrite {
+		cmdArgs = append(cmdArgs, "--overwrite")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "python3", cmdArgs...)
+	cmd.Dir = absRepo
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	outBytes, err := cmd.Output()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: swe_vault scaffold failed: %v (%s)\n", err, strings.TrimSpace(stderr.String()))
+		return 1
+	}
+
+	harness, err := sweflow.LoadProjectHarness(filepath.Join(absOut, "project-harness.json"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: scaffolded project-harness.json invalid: %v\n", err)
+		return 1
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal(outBytes, &parsed); err != nil {
+		fmt.Println(string(outBytes))
+		return 0
+	}
+	parsed["harness_validated"] = true
+	parsed["harness_schema_version"] = harness.SchemaVersion
+	b, _ := json.MarshalIndent(parsed, "", "  ")
 	fmt.Println(string(b))
 	return 0
 }

@@ -634,6 +634,53 @@ Legacy timeout card that should be hidden by TTL gate unless include_stale is se
             self.assertIn("bm-jobs-no-unbounded-retries", hit_rules)
             self.assertIn("enforcer-no-python-shell-true", hit_rules)
 
+    def test_scaffold_project_and_external_enforce_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "demo-project"
+            res = swe_vault.scaffold_project(
+                REPO_ROOT,
+                out_dir=out_dir,
+                project_id="demo-project",
+                ui_preset="05",
+                module_selectors=["01", "06", "07"],
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["ui_preset"], "05-obsidian-pro-dark-studio")
+            self.assertEqual(
+                res["modules"],
+                [
+                    "01-iam-workspace",
+                    "06-file-media-storage-and-upload",
+                    "07-async-jobs-scheduler-and-dlq",
+                ],
+            )
+            self.assertGreaterEqual(len(res["tables_verified"]), 12)
+            self.assertTrue((out_dir / "ui" / "design-tokens.css").exists())
+            self.assertTrue((out_dir / "project-harness.json").exists())
+            self.assertTrue((out_dir / "scripts" / "verify_migrations.py").exists())
+
+            # Run generated verification script inside scaffolded directory.
+            proc = subprocess.run(
+                [sys.executable, str(out_dir / "scripts" / "verify_migrations.py"), "--memory"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            # Enforce rules from REPO_ROOT against external target directory (clean -> 0 violations).
+            clean_rep = swe_vault.enforce_vault_rules(REPO_ROOT, target_root=out_dir)
+            self.assertTrue(clean_rep["ok"], f"unexpected scaffold violations: {clean_rep['violations']}")
+
+            # Inject bad file in external target and ensure --target catches it without touching REPO_ROOT.
+            (out_dir / "scripts" / "unsafe.py").write_text(
+                "import subprocess\nsubprocess.run('id', shell=True)\n",
+                encoding="utf-8",
+            )
+            dirty_rep = swe_vault.enforce_vault_rules(REPO_ROOT, target_root=out_dir)
+            self.assertFalse(dirty_rep["ok"])
+            self.assertIn("enforcer-no-python-shell-true", {v["rule_id"] for v in dirty_rep["violations"]})
+
 
 if __name__ == "__main__":
     unittest.main()
